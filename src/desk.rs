@@ -4,7 +4,8 @@ use crate::gfx::*;
 use crate::picture::{self, Cut, Ready};
 use crate::win;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use noon::dates::Date;
 use noon::editor::{Spot, pin};
 use noon::layout::{self, Desk, Element, Frame, Kind, Rect};
@@ -21,6 +22,7 @@ use windows::Win32::Graphics::Dwm::{DWMWINDOWATTRIBUTE, DwmSetWindowAttribute};
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, IUnknown, Interface, Ref, Result, implement, w};
 use windows_numerics::Vector2;
@@ -279,18 +281,66 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
         WM_ERASEBKGND => LRESULT(1),
         WM_NCHITTEST => LRESULT(HTTRANSPARENT as isize),
         // Nobody asks a window for paint that still has it.
-        WM_PAINT => unsafe { let _ = ValidateRect(Some(h), None); if GetWindowLongPtrW(h, GWLP_USERDATA) == PAINTED { win::note(win::Ev::Lost) } LRESULT(0) },
+        // While we move things ourselves, our own coming and going over one another is no loss.
+        WM_PAINT => unsafe { let _ = ValidateRect(Some(h), None); if GetWindowLongPtrW(h, GWLP_USERDATA) == PAINTED && OURS.load(Ordering::SeqCst) == 0 { win::lost() } LRESULT(0) },
         _ => unsafe { DefWindowProcW(h, m, wp, lp) },
     }
 }
 
+// ---------- a thread that is always ready ----------
+// Windows ties the mouse of a window to that of the window it lies in, and ours lie in one of Explorer's. As long as the thread that owns them is busy, the mouse of
+// everything tied to it waits. So they belong to a thread that does nothing else, and even that one is untied again right away: Noon and the mouse have nothing to do with each other.
+static OURS: AtomicU32 = AtomicU32::new(0);
+const MAKE: u32 = WM_APP + 11;
+const CLOSE: u32 = WM_APP + 12;
+const REST: u32 = WM_APP + 13;
+struct Make { ex: WINDOW_EX_STYLE, r: (i32, i32, i32, i32), parent: HWND, made: Result<HWND> }
+unsafe extern "system" fn keep(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    unsafe {
+        match m {
+            MAKE => {
+                let o = &mut *(lp.0 as *mut Make);
+                o.made = GetModuleHandleW(None).and_then(|i| CreateWindowExW(o.ex | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT, w!("NoonDesk"), w!("Noon desktop"), WS_CHILD | WS_CLIPSIBLINGS, o.r.0, o.r.1, o.r.2, o.r.3, Some(o.parent), None, Some(HINSTANCE(i.0)), None));
+                let _ = AttachThreadInput(GetCurrentThreadId(), GetWindowThreadProcessId(o.parent, None), false);
+            }
+            CLOSE => { let _ = DestroyWindow(HWND(wp.0 as _)); }
+            REST => {}
+            _ => return DefWindowProcW(h, m, wp, lp),
+        }
+        LRESULT(1)
+    }
+}
+/// The window through which that thread is asked. It starts with the first question.
+fn keeper() -> HWND {
+    static K: OnceLock<isize> = OnceLock::new();
+    HWND(*K.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _ = std::thread::Builder::new().name("desktop".into()).stack_size(128 << 10).spawn(move || unsafe {
+            let inst = GetModuleHandleW(None).map(|i| HINSTANCE(i.0)).unwrap_or_default();
+            for (name, proc) in [(w!("NoonDesk"), proc as unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT), (w!("NoonKeeper"), keep)] { RegisterClassExW(&WNDCLASSEXW { cbSize: size_of::<WNDCLASSEXW>() as u32, lpfnWndProc: Some(proc), hInstance: inst, lpszClassName: name, ..Default::default() }); }
+            let h = CreateWindowExW(WINDOW_EX_STYLE(0), w!("NoonKeeper"), w!("Noon desktop"), WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, Some(inst), None);
+            let _ = tx.send(h.map_or(0, |h| h.0 as isize));
+            let mut m = MSG::default();
+            while GetMessageW(&mut m, None, 0, 0).0 > 0 { DispatchMessageW(&m); }
+        });
+        rx.recv().unwrap_or(0)
+    }) as _)
+}
+fn close(h: HWND) { if !h.is_invalid() { unsafe { SendMessageW(keeper(), CLOSE, Some(WPARAM(h.0 as usize)), None); } } }
+/// Lives as long as we change things there.
+struct Ours;
+impl Ours { fn new() -> Self { OURS.fetch_add(1, Ordering::SeqCst); Self } }
+// Whatever that thread is in the middle of is over once it answers.
+impl Drop for Ours { fn drop(&mut self) { unsafe { SendMessageW(keeper(), REST, None, None); } OURS.fetch_sub(1, Ordering::SeqCst); } }
+
 /// The desktop behind the icons, one way or the other, and proof that it really shows.
-pub struct Layer { pub way: Way, pub place: Place, body: Body, pub verdict: Option<f32>, check_at: f64, tries: u32, expect: Vec<(POINT, u32)>, origin: POINT, replaced: bool }
+pub struct Layer { pub way: Way, pub place: Place, body: Body, pub verdict: Option<f32>, check_at: f64, tries: u32, looks: u32, expect: Vec<(POINT, u32)>, origin: POINT, replaced: bool }
 enum Body { Still(Still), Moving(Box<Moving>) }
 impl Drop for Layer {
     fn drop(&mut self) {
         unsafe {
-            for h in self.windows() { let _ = DestroyWindow(h); }
+            let _ours = Ours::new();
+            for h in self.windows() { close(h) }
             if self.replaced { return }
             let _ = RedrawWindow(Some(self.place.parent), None, None, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
         }
@@ -312,11 +362,9 @@ impl Room {
     }
     /// A window that takes no part in anything, right below the icons and above whatever was put there before. Place and size are on our screen.
     fn window(&self, ex: WINDOW_EX_STYLE, r: (i32, i32, i32, i32)) -> Result<HWND> {
-        unsafe {
-            let inst = HINSTANCE(GetModuleHandleW(None)?.0);
-            RegisterClassExW(&WNDCLASSEXW { cbSize: size_of::<WNDCLASSEXW>() as u32, lpfnWndProc: Some(proc), hInstance: inst, lpszClassName: w!("NoonDesk"), ..Default::default() });
-            CreateWindowExW(ex | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT, w!("NoonDesk"), w!("Noon desktop"), WS_CHILD | WS_CLIPSIBLINGS, self.at.x + r.0, self.at.y + r.1, r.2, r.3, Some(self.place.parent), None, Some(inst), None)
-        }
+        let mut m = Make { ex, r: (self.at.x + r.0, self.at.y + r.1, r.2, r.3), parent: self.place.parent, made: Err(E_FAIL.into()) };
+        unsafe { SendMessageW(keeper(), MAKE, None, Some(LPARAM(&raw mut m as isize))); }
+        m.made
     }
     /// A window for a finished picture with clear parts. On the desktop of 24H2 Windows ignores pictures handed over the usual way, but there it allows painted windows to have clear parts.
     fn leaf(&self, r: (i32, i32, i32, i32)) -> Result<HWND> {
@@ -376,6 +424,7 @@ impl Still {
     }
     /// Draws what changed, and only that.
     fn refresh(&mut self, mut expect: Option<&mut Vec<(POINT, u32)>>) -> Result<()> {
+        let _ours = Ours::new();
         let mut old = vec![];
         if self.drawn != self.plan.doc || self.he != self.plan.he {
             self.plan.ty = Rc::new(Type::new(Need::Only(&Plan::fonts(&self.plan.doc)))?);
@@ -386,7 +435,7 @@ impl Still {
         let mut parts = std::mem::take(&mut self.parts);
         let done: Result<Vec<()>> = parts.iter_mut().map(|p| self.draw(p, expect.as_deref_mut())).collect();
         self.parts = parts;
-        for p in old { unsafe { let _ = DestroyWindow(p.hwnd); } }
+        for p in old { close(p.hwnd) }
         // Our own coming and going over one another is no loss of paint.
         for h in self.base.iter().chain(self.parts.iter().map(|p| &p.hwnd)) { unsafe { let _ = ValidateRect(Some(*h), None); } }
         done.map(|_| ())
@@ -496,7 +545,7 @@ impl Moving {
         let hwnd = room.window(WS_EX_NOREDIRECTIONBITMAP | if room.place.raised { WS_EX_LAYERED } else { WINDOW_EX_STYLE(0) }, (0, 0, p.frame.sw as i32, p.frame.sh as i32))?;
         if room.place.raised { unsafe { let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA); } }
         let mut m = Self { p, hwnd, layers: None };
-        if let Err(e) = m.compose() { unsafe { let _ = DestroyWindow(hwnd); } return Err(e) }
+        if let Err(e) = m.compose() { close(hwnd); return Err(e) }
         room.show(hwnd);
         Ok(m)
     }
@@ -604,18 +653,20 @@ impl Moving {
 
 impl Layer {
     pub fn still(ready: Option<(&'static scene::Scene, Look, Ready)>, size: (f32, f32), unit: f32, doc: Desk, he: bool, time: (u16, u16), date: Date, now: f64) -> Result<Self> {
+        let _ours = Ours::new();
         let mut expect = vec![];
         let s = Still::new(Room::find()?, ready, size, unit, doc, he, time, date, &mut expect)?;
         let place = s.room.place.clone();
-        Ok(Self { way: Way::Still, origin: s.room.origin, place, body: Body::Still(s), verdict: None, check_at: now + 1.2, tries: 0, expect, replaced: false })
+        Ok(Self { way: Way::Still, origin: s.room.origin, place, body: Body::Still(s), verdict: None, check_at: now + 1.2, tries: 0, looks: 0, expect, replaced: false })
     }
     pub fn moving(p: Painter, now: f64) -> Result<Self> {
+        let _ours = Ours::new();
         let room = Room::find()?;
         let m = Moving::new(p, &room)?;
-        Ok(Self { way: Way::Moving, origin: room.origin, place: room.place, body: Body::Moving(Box::new(m)), verdict: None, check_at: now + 1.2, tries: 0, expect: vec![], replaced: false })
+        Ok(Self { way: Way::Moving, origin: room.origin, place: room.place, body: Body::Moving(Box::new(m)), verdict: None, check_at: now + 1.2, tries: 0, looks: 0, expect: vec![], replaced: false })
     }
     /// Goes away under the one that took its place, without a glimpse of the wallpaper in between.
-    pub fn leave(mut self, new: &Layer) { self.replaced = true; drop(self); for h in new.windows() { unsafe { let _ = ValidateRect(Some(h), None); } } }
+    pub fn leave(mut self, new: &Layer) { let _ours = Ours::new(); self.replaced = true; drop(self); for h in new.windows() { unsafe { let _ = ValidateRect(Some(h), None); } } }
     pub fn plan(&mut self) -> &mut Plan { match &mut self.body { Body::Still(s) => &mut s.plan, Body::Moving(m) => &mut m.p.plan } }
     /// After the time, the date, the language or the arrangement changed.
     pub fn refresh(&mut self) -> Result<()> {
@@ -630,18 +681,24 @@ impl Layer {
     /// Looks at the real screen, at points where only the desktop is visible, and compares with what we drew. 0..1, or None when it cannot tell.
     pub fn check(&mut self, now: f64) -> Option<f32> {
         if self.verdict.is_some() || now < self.check_at { return None }
-        self.tries += 1;
         self.check_at = now + 1.5;
+        // Looking means asking other windows and reading the screen, and the mouse of the whole computer waits for that. So only twice at first, then only while the desktop is in front, and never without end.
+        if self.looks >= 10 || self.looks >= 2 && !matches!(win::class_of(unsafe { GetForegroundWindow() }).as_str(), "Progman" | "WorkerW") { return None }
+        self.looks += 1;
         if self.expect.is_empty() {
             match &mut self.body { Body::Still(s) => { s.drawn.els.clear(); let _ = s.refresh(Some(&mut self.expect)); } Body::Moving(m) => self.expect = m.expect(self.origin).unwrap_or_default() }
+            // Nothing to know it by: then it stays unknown.
+            if self.expect.len() < 12 { self.looks = u32::MAX }
             return None;
         }
         let free: Vec<_> = self.expect.iter().filter(|(p, _)| unsafe { matches!(win::class_of(GetAncestor(WindowFromPoint(*p), GA_ROOT)).as_str(), "Progman" | "WorkerW") }).collect();
         let all = free.len();
         let near = |c: u32, want: u32| (0..3).all(|k| ((c >> (k * 8)) as u8).abs_diff((want >> (k * 8)) as u8) < 34);
-        let same = win::seen(&free.iter().map(|f| f.0).collect::<Vec<_>>()).iter().zip(&free).filter(|(c, f)| near(**c, f.1)).count();
         // Fewer than a dozen free points say nothing: a window covers the desktop.
         if all < 12 { return None }
+        let points: Vec<_> = free.iter().map(|f| f.0).collect();
+        let same = win::seen(&points).iter().zip(&free).filter(|(c, f)| near(**c, f.1)).count();
+        self.tries += 1;
         let r = same as f32 / all as f32;
         // The first frames may come late; give it two more looks before calling it hidden.
         if r > 0.6 || self.tries > 3 {
