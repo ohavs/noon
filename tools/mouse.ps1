@@ -1,5 +1,5 @@
 # How the mouse of the whole computer does while a version of Noon runs: mouse.ps1 LABEL EXE
-param([string]$Label, [string]$Exe)
+param([string]$Label, [string]$Exe, [string]$Motion = 'off')
 $ErrorActionPreference = 'Stop'
 Add-Type @'
 using System; using System.Linq; using System.Collections.Generic; using System.Diagnostics; using System.Runtime.InteropServices; using System.Text;
@@ -21,6 +21,9 @@ public class M {
   [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, Each f, IntPtr l);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool on);
+  [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e);
+  public static void Click(int x, int y) { SetCursorPos(x, y); mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero); }
   static string Cls(IntPtr h) { var s = new StringBuilder(99); GetClassName(h, s, 99); return s.ToString(); }
   static double Us(long t) { return t * 1e6 / Stopwatch.Frequency; }
   static string Say(List<double> v) { v.Sort(); return v.Count == 0 ? "-" : string.Format("mid {0:N0}  1% above {1:N0}  worst {2:N0} us", v[v.Count / 2], v[v.Count * 99 / 100], v[v.Count - 1]); }
@@ -57,11 +60,13 @@ function Drive($what, $x, $y, $w, $h) {
   "$Label | $what | busy in 3 s: noon {0:N0} ms, explorer {1:N0} ms, dwm {2:N0} ms, csrss {3:N0} ms" -f ($b.noon - $a.noon), ($b.explorer - $a.explorer), ($b.dwm - $a.dwm), ($b.csrss - $a.csrss)
 }
 $run = $null
-if ($Exe) { $run = Start-Process $Exe -PassThru; Start-Sleep 9 }
+try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null; Start-Sleep 1 } catch { }
+$data = "$env:LOCALAPPDATA\Noon"
+if ($Exe) { New-Item -ItemType Directory -Force $data | Out-Null; Set-Content "$data\settings.txt" "motion $Motion"; $run = Start-Process $Exe -ArgumentList '--for', '60' -PassThru; Start-Sleep 9 }
 $sw = [M]::GetSystemMetrics(0); $sh = [M]::GetSystemMetrics(1)
 "$Label | screen $sw x $sh, Windows $([Environment]::OSVersion.Version)"
 (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 1
-[M]::SetForegroundWindow([M]::FindWindow('Progman', $null)) | Out-Null; Start-Sleep -Milliseconds 700
+[M]::Click(960, 700); Start-Sleep -Milliseconds 900
 if ($run) { [M]::Tied($run.Id) }
 Drive 'over the desktop' 100 150 ($sw - 200) ($sh - 300)
 Drive 'over the taskbar' 100 ($sh - 30) ($sw - 200) 20
@@ -70,4 +75,4 @@ $i = [Diagnostics.Process]::GetProcessById($f.Id)
 Drive 'with a program in front' 100 150 ($sw - 200) ($sh - 300)
 Drive 'across the top' 100 0 ($sw - 200) 60
 Stop-Process -Id $f.Id -ErrorAction SilentlyContinue
-if ($run) { Get-Content "$env:LOCALAPPDATA\Noon\log.txt" -Tail 12 | ForEach-Object { "$Label | log: $_" }; Stop-Process -Id $run.Id; Start-Sleep 1; Remove-Item "$env:LOCALAPPDATA\Noon" -Recurse -Force -ErrorAction SilentlyContinue }
+if ($run) { Get-Content "$data\log.txt" -Tail 12 -ErrorAction SilentlyContinue | ForEach-Object { "$Label | log: $_" }; Stop-Process -Id $run.Id -ErrorAction SilentlyContinue; Start-Sleep 1; Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue }
