@@ -30,8 +30,14 @@ pub fn sample(g: &Gfx, view: &str) -> Data {
         media: music.then(|| Media { title: "אור ראשון".into(), artist: "להקת הבוקר".into(), pos: 74.0, dur: 214.0, playing: true, art: cover.as_ref().and_then(|c| g.bitmap(c).ok()), tint }),
         timer: Timer { total: 1500.0, left: if matches!(view, "line" | "l_music") { 1500.0 } else { 1104.0 }, run: !matches!(view, "line" | "l_music"), mode: 0 }, odo: [Spring::new(1.0), Spring::new(8.0), Spring::new(2.0), Spring::new(4.0)],
         eq: [0.5, 0.9, 0.6, 1.0, 0.4],
-        update: matches!(view, "h_update" | "focus").then(|| "0.2.0".into()), note: ("check", "עודכן לגרסה 0.2.0".into()), hover: None, down: None,
+        update: matches!(view, "h_update" | "focus").then(|| "0.2.0".into()), note: ("check", "עודכן לגרסה 0.2.0".into()), shots: shots(g, view), way: 0, count: 2.4, done: (true, view == "h_shots"), hover: None, down: None,
     }
+}
+
+/// Screenshots to show, made of our own small backgrounds.
+fn shots(g: &Gfx, view: &str) -> Vec<crate::snap::Shot> {
+    let of: &[&str] = match view { "h_shot" | "home" => &["dawn"], "h_shots" => &["dune", "night", "dawn"], _ => &[] };
+    of.iter().enumerate().filter_map(|(i, id)| { let thumb = g.dev.pics.decode(crate::picture::small(id), 260).ok()?; Some(crate::snap::Shot { id: i as u32, file: Default::default(), made: None, size: (1920, 1080), art: g.bitmap(&thumb).ok(), thumb, sheet: None, k: 1.0, at: 0.0, ready: true }) }).collect()
 }
 
 /// `--shot DIR [scale] [milliseconds after the change]`
@@ -40,7 +46,7 @@ pub fn run(dir: &str, scale: f32, after: Option<f64>) -> Result<()> {
     println!("gpu: {}  blur: {}", g.dev.gpu.name, g.can_blur());
     let (w, h) = ((view::W * scale) as u32, (view::H * scale) as u32);
     let (inner, out) = (g.target(w, h)?, g.target(w, h)?);
-    for name in ["home", "music", "focus", "r_idle", "r_music", "r_timer", "r_both", "h_vol", "h_chg", "h_low", "h_lang", "h_caps", "h_num", "h_game", "h_done", "h_update", "h_note", "quiet", "line", "l_music", "l_timer", "l_pill"] {
+    for name in ["home", "music", "focus", "r_idle", "r_music", "r_timer", "r_both", "h_vol", "h_chg", "h_low", "h_lang", "h_caps", "h_num", "h_game", "h_done", "h_update", "h_note", "h_shot", "h_shots", "h_pick", "h_count", "quiet", "line", "l_music", "l_timer", "l_pill"] {
         let d = sample(&g, name);
         let mut m = Model::new(true);
         if name.starts_with('l') { m.tuck = Tuck::Line; m.pill = name == "l_pill"; m.settle() }
@@ -52,7 +58,7 @@ pub fn run(dir: &str, scale: f32, after: Option<f64>) -> Result<()> {
             "home" | "quiet" => m.open(Page::Home, true, now),
             "music" => m.open(Page::Music, true, now),
             "focus" => { m.open(Page::Music, true, now); let n = go(&mut m, 2.0); m.open(Page::Focus, true, n) }
-            "h_vol" => m.hud(Hud::Volume, now), "h_chg" => m.hud(Hud::Charge, now), "h_low" => m.hud(Hud::LowBattery, now), "h_lang" => m.hud(Hud::Lang, now), "h_caps" => m.hud(Hud::Caps, now), "h_num" => m.hud(Hud::Num, now), "h_game" => m.hud(Hud::Game, now), "h_done" => m.hud(Hud::TimerDone, now), "h_update" => m.hud(Hud::Update, now), "h_note" => m.hud(Hud::Note, now),
+            "h_vol" => m.hud(Hud::Volume, now), "h_chg" => m.hud(Hud::Charge, now), "h_low" => m.hud(Hud::LowBattery, now), "h_lang" => m.hud(Hud::Lang, now), "h_caps" => m.hud(Hud::Caps, now), "h_num" => m.hud(Hud::Num, now), "h_game" => m.hud(Hud::Game, now), "h_done" => m.hud(Hud::TimerDone, now), "h_update" => m.hud(Hud::Update, now), "h_note" => m.hud(Hud::Note, now), "h_shot" | "h_shots" => { m.shots = view::shots(&d); m.hud(Hud::Shot, now) } "h_pick" => m.hud(Hud::Pick, now), "h_count" => m.hud(Hud::Count, now),
             _ => {}
         }
         let now = go(&mut m, after.map_or(1.2, |a| a / 1000.0));

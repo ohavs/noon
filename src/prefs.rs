@@ -46,10 +46,12 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
 
 /// What the user asked for by a press.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Want { Page(usize), Lang(bool), Startup, Auto, Check, Update, Install, Tuck(Tuck), Pill(bool), Click(bool), Volume, Keys, Caps, Num, Power, Song, Stay(u8), Game, Games, Said(bool), Desk, Pic(Pic), Scenes, Motion, Card, Edit, Report, Remove, Quit, Large, Size(u8), Close }
+pub enum Want { Page(usize), Lang(bool), Startup, Auto, Check, Update, Install, Tuck(Tuck), Pill(bool), Click(bool), Volume, Keys, Caps, Num, Power, Song, Stay(u8), Game, Games, Said(bool), Shots, ShotKey, ShotFile, ShotNow, Desk, Pic(Pic), Scenes, Motion, Card, Edit, Report, Remove, Quit, Large, Size(u8), Close }
 /// What the pages show. Asked for anew before every drawing.
 #[derive(Clone, PartialEq)]
-pub struct Facts { pub set: Settings, pub startup: Option<bool>, pub updates: bool, pub ready: Option<String>, pub rest: Option<usize>, pub games: noon::games::Notes, pub now: usize }
+pub struct Facts { pub set: Settings, pub startup: Option<bool>, pub updates: bool, pub ready: Option<String>, pub rest: Option<usize>, pub games: noon::games::Notes, pub now: usize,
+    /// Whether the shortcut for screenshots is ours and not another program's.
+    pub free: bool }
 
 const W: f32 = 730.0;
 const H: f32 = 506.0;
@@ -130,7 +132,7 @@ impl Prefs {
             IN.with(|v| v.borrow_mut().clear());
             Ok(Self {
                 c, g, s, page: 0, turned: 0.0, tab: 0.0, t0: Instant::now(), last: 0.0, hits: vec![], hover: None, down: None, at: (-1.0, -1.0), knobs: vec![], word: None, pics: [None, None, None], ours: "", own: String::new(), busy: true, dirty: true, shown: None,
-                big, stale: false, w: w as f32 / s, h: h as f32 / s, tall: [212.0, 258.0, 320.0, 960.0, 280.0, 400.0], scroll: 0.0, goal: 0.0, all: SCENES.iter().map(|_| None).collect(), tile: 0.0, begun: 0.0, pressed: None,
+                big, stale: false, w: w as f32 / s, h: h as f32 / s, tall: [212.0, 258.0, 320.0, 290.0, 960.0, 280.0, 400.0], scroll: 0.0, goal: 0.0, all: SCENES.iter().map(|_| None).collect(), tile: 0.0, begun: 0.0, pressed: None,
             })
         }
     }
@@ -199,12 +201,12 @@ impl Prefs {
         let first = self.shown.is_none();
         self.g.rtl = f.set.rtl;
         if self.word.is_none() { self.word = Some(self.g.bitmap(&self.g.dev.pics.decode(include_bytes!("../assets/word.png"), (96.0 * self.s) as u32 * 2)?)?) }
-        if self.big || self.page == 3 || self.page == 1 {
+        if self.big || self.page == DESK || self.page == 1 {
             let small = |id| self.g.dev.pics.decode(picture::small(id), (220.0 * self.s) as u32).and_then(|p| self.g.bitmap(&p)).ok();
             if self.pics[0].is_none() { self.pics[0] = small("dawn") }
             if self.ours != f.set.last { (self.pics[1], self.ours) = (small(f.set.last), f.set.last) }
             let own = wallpaper();
-            if (self.big || self.page == 3) && (self.pics[2].is_none() && self.own.is_empty() || own != self.own) { self.pics[2] = self.g.dev.pics.decode_file(&own, 420).and_then(|p| self.g.bitmap(&p)).ok(); self.own = own + " "; self.own.pop(); }
+            if (self.big || self.page == DESK) && (self.pics[2].is_none() && self.own.is_empty() || own != self.own) { self.pics[2] = self.g.dev.pics.decode_file(&own, 420).and_then(|p| self.g.bitmap(&p)).ok(); self.own = own + " "; self.own.pop(); }
         }
         let (one, from, of, _) = self.spread();
         let size = f.set.looks[1];
@@ -248,7 +250,7 @@ impl Prefs {
                         let (dy, mine, keep) = (down[c] - 28.0, p.hits.len(), g.xf);
                         g.set(shift(0.0, dy) * keep);
                         let mut end = p.page(g, i, f, pics);
-                        if i == 3 { end = p.shelf(g, end + 14.0, all, size, f) }
+                        if i == DESK { end = p.shelf(g, end + 14.0, all, size, f) }
                         g.set(keep);
                         for q in &mut p.hits[mine..] { q.1[1] += dy }
                         tall[i] = end - 28.0;
@@ -378,7 +380,7 @@ impl Pen {
     }
 
     /// One page, from its title on. Returns where it ends.
-    fn page(&mut self, g: &mut Gfx, i: usize, f: &Facts, pics: &[Option<ID2D1Bitmap1>; 3]) -> f32 { match i { 0 => self.general(g, f), 1 => self.island(g, f, pics), 2 => self.alerts(g, f), 3 => self.desk(g, f, pics), 4 => self.game(g, f), _ => self.about(g, f) } }
+    fn page(&mut self, g: &mut Gfx, i: usize, f: &Facts, pics: &[Option<ID2D1Bitmap1>; 3]) -> f32 { match i { 0 => self.general(g, f), 1 => self.island(g, f, pics), 2 => self.alerts(g, f), 3 => self.shots(g, f), DESK => self.desk(g, f, pics), 5 => self.game(g, f), _ => self.about(g, f) } }
     /// Large or small, and close, in the far corner. `x`: where that corner is.
     fn corner(&mut self, g: &mut Gfx, x: f32, big: bool) {
         for (want, icon, a) in [(Want::Close, "x", 0.0), (Want::Large, if big { "minimize-2" } else { "maximize-2" }, 34.0)] {
@@ -441,14 +443,14 @@ impl Pen {
         let (l, r) = if self.he { (l + 10.0, r) } else { (l, r - 10.0) };
         let row = |i: f32| 84.0 + i * 46.0;
         g.tile(l, row(tab), r - l, 40.0, 14.0, white(0.11));
-        for (i, (he, en)) in [("כללי", "General"), ("האי", "Island"), ("התראות", "Alerts"), ("שולחן העבודה", "Desktop"), ("מצב משחק", "Game mode"), ("אודות", "About")].iter().enumerate() {
+        for (i, (he, en)) in [("כללי", "General"), ("האי", "Island"), ("התראות", "Alerts"), ("צילום מסך", "Screenshots"), ("שולחן העבודה", "Desktop"), ("מצב משחק", "Game mode"), ("אודות", "About")].iter().enumerate() {
             let (y, on, want) = (row(i as f32), i == page, Want::Page(i));
             if self.hover == Some(want) && !on { g.tile(l, y, r - l, 40.0, 14.0, white(0.05)) }
             let c = if on { INK } else { MUTE };
             let x = if self.he { r - 13.0 - 18.0 } else { l + 13.0 };
             match i {
                 1 => { g.frame(x + 1.0, y + 12.5, 16.0, 14.5, 4.0, 1.5, c); g.fill(&shape::notch(x + 9.0, 8.0, 4.0, 2.0, 1.0, y + 12.5), c) }
-                _ => g.icon(["sliders-horizontal", "", "bell", "image", "gamepad-2", "info"][i], x, y + 11.0, 18.0, c, false),
+                _ => g.icon(["sliders-horizontal", "", "bell", "crop", "image", "gamepad-2", "info"][i], x, y + 11.0, 18.0, c, false),
             }
             g.text(self.t(he, en), if self.he { x - 10.0 } else { x + 28.0 }, y + 20.0, 14.5, 600, c, if self.he { At::Right } else { At::Left }, 120.0);
             self.hits.push((want, [l, y, r - l, 40.0]));
@@ -520,6 +522,21 @@ impl Pen {
         let (x, at) = self.start();
         g.text(self.t("כשמדליקים התראה רואים אותה מיד למעלה.", "Turn one on and it shows at the top right away."), x + if self.he { -4.0 } else { 4.0 }, y + ROW + 20.0, 12.5, 400, MUTE, at, 440.0);
         y + ROW + 28.0
+    }
+    fn shots(&mut self, g: &mut Gfx, f: &Facts) -> f32 {
+        self.title(g, self.t("צילום מסך", "Screenshots"));
+        let (y, s) = (76.0, &f.set);
+        self.group(g, y, 1);
+        self.words(g, y, self.t("צילום של אזור, חלון או כל המסך", "Take an area, a window or the screen"), self.t("הצילום מופיע באי, ומשם עורכים או גוררים אותו", "It shows on the island, to edit or drag from there"), 330.0);
+        self.button(g, y, self.t("צלם", "Take"), Want::ShotNow, true);
+        let y = y + ROW + 16.0;
+        self.group(g, y, 3);
+        self.toggle(g, y, self.t("קיצור Ctrl+Alt+S", "Shortcut Ctrl+Alt+S"), if f.free { self.t("מצלמים בכל רגע, מכל מקום", "Take one at any moment, from anywhere") } else { self.t("תוכנה אחרת כבר משתמשת בקיצור הזה", "Another program already uses this shortcut") }, Want::ShotKey, s.shot_key);
+        self.toggle(g, y + ROW, self.t("גם צילומים של Windows מופיעים באי", "Screenshots of Windows show on the island too"), "Win+Shift+S, Print Screen", Want::Shots, s.shots);
+        self.toggle(g, y + 2.0 * ROW, self.t("שמירה גם כקובץ", "Also save as a file"), self.t("כל צילום נשמר לבד בתיקיית צילומי המסך", "Each one goes to the Screenshots folder by itself"), Want::ShotFile, s.shot_file);
+        let (x, at) = self.start();
+        g.text(self.t("כל צילום מועתק מיד, אז אפשר להדביק אותו בלי ללחוץ על כלום.", "Each one is copied right away, ready to paste."), x + if self.he { -4.0 } else { 4.0 }, y + 3.0 * ROW + 20.0, 12.5, 400, MUTE, at, 450.0);
+        y + 3.0 * ROW + 28.0
     }
     fn desk(&mut self, g: &mut Gfx, f: &Facts, pics: &[Option<ID2D1Bitmap1>; 3]) -> f32 {
         self.title(g, self.t("שולחן העבודה", "Desktop"));
@@ -607,7 +624,9 @@ impl Pen {
     }
 }
 const ROW: f32 = 56.0;
-const PAGES: usize = 6;
+const PAGES: usize = 7;
+/// The page that shows backgrounds.
+const DESK: usize = 4;
 const PICTURE: f32 = 86.0;
 /// The large window: free space at both sides, between columns, and above the pages.
 const SIDES: f32 = 40.0;
@@ -637,7 +656,7 @@ pub fn shots(dir: &str, s: f32) -> Result<()> {
     for he in [true, false] {
         for page in 0..PAGES {
             let set = Settings { rtl: he, pic: Pic::Scene("dune"), last: "dune", ..Default::default() };
-            let f = Facts { set, startup: Some(true), updates: true, ready: None, rest: Some(9_437_184), games: noon::games::Notes { last: Some(("hades2".into(), true)), took: Some(1_300_000), ..Default::default() }, now: 52 << 20 };
+            let f = Facts { set, startup: Some(true), updates: true, ready: None, rest: Some(9_437_184), games: noon::games::Notes { last: Some(("hades2".into(), true)), took: Some(1_300_000), ..Default::default() }, now: 52 << 20, free: true };
             g.rtl = he;
             let mut p = Pen { he, l: 0.0, r: 0.0, hover: None, down: None, hits: vec![], knobs: vec![], k: 1.0, busy: false, first: true };
             unsafe {

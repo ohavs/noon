@@ -12,7 +12,9 @@ const GREEN: Rgba = hex(0x5fd08a, 1.0);
 const RED: Rgba = hex(0xff6b57, 1.0);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Act { Go(Page), Play, Next, Prev, Seek, Timer, Mode(u8), Ruler, Update }
+pub enum Act { Go(Page), Play, Next, Prev, Seek, Timer, Mode(u8), Ruler, Update,
+    /// Back to the screenshots at hand; one of them; and what can be done with the last.
+    Shots, Shot(u8), Edit, Keep, Clear, Way(u8), Cancel }
 #[derive(Clone, Copy)]
 pub struct Hit { pub x: f32, pub y: f32, pub w: f32, pub h: f32, pub act: Act }
 
@@ -26,6 +28,8 @@ pub struct Data {
     pub eq: [f32; 5],
     /// The newer version that waits, and the words of a passing note.
     pub update: Option<String>, pub note: (&'static str, String),
+    /// Screenshots at hand, the way to choose the next one, the seconds before it, and whether the last was copied and saved.
+    pub shots: Vec<crate::snap::Shot>, pub way: u8, pub count: f32, pub done: (bool, bool),
     pub hover: Option<Act>, pub down: Option<Act>,
 }
 
@@ -162,6 +166,13 @@ impl Ctx<'_> {
             self.g.icon("download", self.x(a + 15.0, 14.0), 18.0, 14.0, GREEN, false);
             self.start(label, a + 34.0, 25.0, 12.5, 600, GREEN, w);
             self.hit(x, 8.0, w, 34.0, Act::Update);
+        }
+        if let Some(s) = self.d.shots.last() {
+            let (over, w) = (self.d.hover == Some(Act::Shots), 34.0);
+            let x = self.x(a + if self.d.update.is_some() { self.g.width(if self.m.rtl { "עדכון" } else { "Update" }, 12.5, 600) + 54.0 } else { 8.0 }, w);
+            if let Some(b) = &s.art { self.g.photo(b, x, 13.5, w, 23.0, 6.0) }
+            self.g.frame(x + 0.6, 14.1, w - 1.2, 21.8, 5.6, 1.2, white(if over { 0.9 } else { 0.35 }));
+            self.hit(x - 5.0, 8.0, w + 10.0, 34.0, Act::Shots);
         }
         let mut e = 20.0;
         if self.d.battery.is_some() { self.battery(if self.m.rtl { e } else { self.w - e - 25.0 }, 19.0, INK); e += 35.0 }
@@ -352,6 +363,33 @@ impl Ctx<'_> {
                 let x = self.x(self.w - w - 8.0, w);
                 self.piece(How::Pop, x + w / 2.0, 20.0, |c| { c.g.bar(x, 7.6, w, 24.8, 12.4, if on { WHITE } else { white(0.14) }); c.g.text(state, x + w / 2.0, 20.0, 13.5, 700, if on { hex(0x0c0d11, 1.0) } else { INK }, At::Mid, 80.0); });
             }
+            Hud::Shot => self.shots(),
+            Hud::Pick => {
+                let of = [("square-dashed", "אזור", "Area"), ("app-window", "חלון", "Window"), ("monitor", "כל המסך", "Screen"), ("timer", "3 שנ׳", "3 sec")].map(|(i, h, e)| (i, if rtl { h } else { e }));
+                let ws = of.map(|o| self.g.width(o.1, 14.5, 500) + 49.0);
+                let mut a = (self.w - ws.iter().sum::<f32>() - 3.0 * 4.0 - 44.0) / 2.0;
+                for (i, (icon, name)) in of.into_iter().enumerate() {
+                    let (w, act) = (ws[i], Act::Way(i as u8));
+                    let x = self.x(a, w);
+                    a += w + 4.0;
+                    self.piece(How::Rise, x + w / 2.0, 29.0, |c| {
+                        let on = c.d.way == i as u8;
+                        if on || c.d.hover == Some(act) { c.g.bar(x, 9.0, w, 40.0, 14.0, white(if on { 0.17 } else { 0.08 })) }
+                        c.g.icon(icon, if rtl { x + w - 12.0 - 18.0 } else { x + 12.0 }, 20.0, 18.0, INK, false);
+                        c.g.text(name, if rtl { x + w - 37.0 } else { x + 37.0 }, 29.0, 14.5, 500, INK, if rtl { At::Right } else { At::Left }, 120.0);
+                        c.hit(x, 4.0, w, 52.0, act);
+                    });
+                }
+                let x = self.x(a + 4.0, 36.0);
+                self.piece(How::Rise, x + 18.0, 29.0, |c| c.button("x", x + 18.0, 29.0, 36.0, 17.0, Act::Cancel));
+            }
+            Hud::Count => {
+                let x = self.x(14.0, 30.0);
+                self.piece(How::Pop, x + 15.0, 26.0, |c| { c.g.ring(x, 11.0, 30.0, c.d.count / 3.0, 3.0, hex(0xff9a62, 1.0), white(0.18)); c.g.text(&format!("{:.0}", c.d.count.max(0.01).ceil()), x + 15.0, 26.0, 14.0, 700, INK, At::Mid, 30.0); });
+                self.piece(How::Rise, self.x(110.0, 0.0), 26.0, |c| { c.start(if rtl { "הצילום עוד רגע" } else { "Get ready" }, 56.0, 26.0, 14.5, 600, INK, 140.0); });
+                let x = self.x(self.w - 46.0, 36.0);
+                self.piece(How::Rise, x + 18.0, 26.0, |c| c.button("x", x + 18.0, 26.0, 34.0, 16.0, Act::Cancel));
+            }
             Hud::Lang => {
                 let (a, b) = (self.g.width(&self.d.lang.0, 14.5, 600), self.g.width(&self.d.lang.1, 14.5, 600));
                 let total = a + 14.0 + b + 26.0;
@@ -361,6 +399,53 @@ impl Ctx<'_> {
                 self.piece(How::Pop, x + b / 2.0 + 13.0, 20.0, |c| { c.g.bar(x, 7.6, b + 26.0, 24.8, 12.4, WHITE); c.g.text(&c.d.lang.1, x + b / 2.0 + 13.0, 20.0, 14.5, 600, hex(0x0c0d11, 1.0), At::Mid, 120.0); });
             }
         }
+    }
+    /// A screenshot in the island: pressed it opens, pulled it goes along.
+    fn small(&mut self, i: usize, x: f32, w: f32) {
+        let act = Act::Shot(i as u8);
+        self.piece(How::Rise, x + w / 2.0, 52.0, |c| {
+            let (h, over, down) = (crate::snap::TALL, c.d.hover == Some(act), c.d.down == Some(act));
+            let d = if down { 1.5 } else { 0.0 };
+            match c.d.shots.get(i).and_then(|s| s.art.clone()) { Some(b) => c.g.photo(&b, x + d, 14.0 + d, w - 2.0 * d, h - 2.0 * d, 12.0), None => c.g.tile(x, 14.0, w, h, 12.0, hex(0x232732, 1.0)) }
+            if over {
+                c.g.tile(x + d, 14.0 + d, w - 2.0 * d, h - 2.0 * d, 12.0, [0.03, 0.035, 0.05, 0.45]);
+                c.g.icon("pencil", x + w / 2.0 - 10.0, 42.0, 20.0, WHITE, false);
+            }
+            c.g.frame(x + 0.5, 14.5, w - 1.0, h - 1.0, 11.5, 1.0, white(if over { 0.7 } else { 0.14 }));
+            c.hit(x, 14.0, w, h, act);
+        });
+    }
+    fn shots(&mut self) {
+        let (n, rtl) = (self.d.shots.len(), self.m.rtl);
+        if n > 1 {
+            // The newest first.
+            let mut a = 14.0;
+            for i in (0..n).rev() { let w = self.d.shots[i].wide(crate::snap::TALL, EACH); let x = self.x(a, w); self.small(i, x, w); a += w + 8.0 }
+            let x = self.x(self.w - 50.0, 36.0);
+            return self.piece(How::Rise, x + 18.0, 52.0, |c| c.button("x", x + 18.0, 52.0, 38.0, 18.0, Act::Clear));
+        }
+        let Some(w) = self.d.shots.last().map(|s| s.wide(crate::snap::TALL, crate::snap::WIDE)) else { return };
+        let x = self.x(14.0, w);
+        self.small(0, x, w);
+        let a = 14.0 + w + 14.0;
+        self.piece(How::Rise, self.x(a + 70.0, 0.0), 52.0, |c| {
+            let t = |h: &'static str, e: &'static str| if rtl { h } else { e };
+            c.start(match c.d.done { (true, true) => t("הועתק ונשמר", "Copied and saved"), (true, false) => t("הצילום הועתק", "Copied"), (false, true) => t("הצילום נשמר", "Saved"), _ => t("הצילום כאן", "Your screenshot") }, a, 32.0, 16.0, 600, INK, 150.0);
+            let two = if c.d.done.1 { [t("בתיקיית צילומי", "In the Screenshots"), t("המסך", "folder")] } else { [t("לוחצים כדי לערוך,", "Click to edit,"), t("או גוררים החוצה", "or drag it out")] };
+            for (i, s) in two.into_iter().enumerate() { c.start(s, a, 53.0 + 18.5 * i as f32, 13.5, 400, MUTE, 150.0); }
+        });
+        let name = if rtl { "ערוך" } else { "Edit" };
+        let x = self.x(self.w - 58.0, 44.0);
+        self.piece(How::Rise, x + 22.0, 52.0, |c| { c.g.bar(x, 30.0, 44.0, 44.0, 14.0, white(if c.d.hover == Some(Act::Keep) { 0.15 } else { 0.08 })); let d = if c.d.down == Some(Act::Keep) { 1.0 } else { 0.0 }; c.g.icon(if c.d.done.1 { "check" } else { "download" }, x + 12.0 + d, 42.0 + d, 20.0 - 2.0 * d, INK, false); c.hit(x, 26.0, 47.0, 52.0, Act::Keep) });
+        let w = self.g.width(name, 15.0, 600) + 58.0;
+        let x = self.x(self.w - 64.0 - w, w);
+        self.piece(How::Pop, x + w / 2.0, 52.0, |c| {
+            let d = if c.d.down == Some(Act::Edit) { 1.2 } else { 0.0 };
+            c.g.bar(x + d, 30.0 + d, w - 2.0 * d, 44.0 - 2.0 * d, 14.0, if c.d.hover == Some(Act::Edit) { WHITE } else { hex(0xe9ebef, 1.0) });
+            c.g.icon("pencil", if rtl { x + w - 16.0 - 18.0 } else { x + 16.0 }, 43.0, 18.0, hex(0x0c0d11, 1.0), false);
+            c.g.text(name, if rtl { x + w - 42.0 } else { x + 42.0 }, 52.0, 15.0, 600, hex(0x0c0d11, 1.0), if rtl { At::Right } else { At::Left }, 120.0);
+            c.hit(x, 26.0, w, 52.0, Act::Edit);
+        });
     }
     fn body(&mut self) {
         match self.v {
@@ -377,6 +462,13 @@ fn nudge(s: shape::Seg, x: f32, y: f32) -> shape::Seg {
     use shape::Seg::*;
     let f = |p: shape::P| (p.0 + x, p.1 + y);
     match s { M(p) => M(f(p)), L(p) => L(f(p)), Q(a, p) => Q(f(a), f(p)), C(a, b, p) => C(f(a), f(b), f(p)), A(r, t, l, w, p) => A(r, t, l, w, f(p)), Z => Z }
+}
+
+/// How wide each is at most when there are a few.
+const EACH: f32 = 108.0;
+/// How wide the island has to be for the screenshots at hand.
+pub fn shots(d: &Data) -> f32 {
+    match &d.shots[..] { [] => 470.0, [s] => 340.0 + s.wide(crate::snap::TALL, crate::snap::WIDE), all => (70.0 + all.iter().map(|s| s.wide(crate::snap::TALL, EACH) + 8.0).sum::<f32>()).max(300.0) }
 }
 
 /// Everything inside the body, on an opaque ground; the outline is cut afterwards.

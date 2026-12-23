@@ -94,6 +94,25 @@ pub fn lay(out: &mut [u8], cover: &[u8], color: [f32; 4], hold: Option<&[u8]>) {
     }
 }
 
+/// A smaller copy of a picture without see-through parts, `max` at its longer side: every new pixel is the mean of those it stands for. `pitch`: bytes from one row to the next.
+pub fn shrink(data: &[u8], pitch: usize, (w, h): (usize, usize), max: usize) -> (usize, usize, Vec<u8>) {
+    let k = (max as f32 / w.max(h) as f32).min(1.0);
+    let (nw, nh) = (((w as f32 * k) as usize).max(1), ((h as f32 * k) as usize).max(1));
+    let mut out = Vec::with_capacity(nw * nh * 4);
+    for y in 0..nh {
+        let (top, end) = (y * h / nh, ((y + 1) * h / nh).max(y * h / nh + 1));
+        for x in 0..nw {
+            let (a, b) = (x * w / nw, ((x + 1) * w / nw).max(x * w / nw + 1));
+            let mut sum = [0u32; 3];
+            for row in top..end { for p in data[row * pitch + a * 4..row * pitch + b * 4].chunks_exact(4) { for i in 0..3 { sum[i] += p[i] as u32 } } }
+            let n = ((end - top) * (b - a)) as u32;
+            out.extend(sum.map(|v| ((v + n / 2) / n) as u8));
+            out.push(255);
+        }
+    }
+    (nw, nh, out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -133,5 +152,14 @@ mod tests {
         let mut o = [0u8, 0, 0, 0, 10, 20, 30, 255, 10, 20, 30, 255];
         lay(&mut o, &[255, 255, 128], [1.0, 0.0, 0.0, 1.0], Some(&[255, 0, 255]));
         assert_eq!(o, [0, 0, 255, 255, 10, 20, 30, 255, 5, 10, 143, 255]);
+    }
+    #[test]
+    fn a_smaller_copy_is_the_mean_and_leaves_out_what_lies_beside() {
+        // Four wide in rows of five: the fifth is another part of the screen.
+        let row = [[0u8, 0, 0, 0], [100, 0, 0, 0], [40, 80, 0, 0], [60, 80, 0, 0], [255; 4]].concat();
+        let (w, h, p) = shrink(&row.repeat(2), 20, (4, 2), 2);
+        assert_eq!((w, h, p), (2, 1, vec![50, 0, 0, 255, 50, 80, 0, 255]));
+        let (w, h, p) = shrink(&row[..16], 20, (4, 1), 900);
+        assert_eq!((w, h, p.len(), p[7]), (4, 1, 16, 255), "never larger than it is");
     }
 }

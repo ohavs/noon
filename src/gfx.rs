@@ -136,6 +136,39 @@ impl Pics {
     /// Width and height, without decoding anything.
     pub fn size(&self, bytes: &[u8]) -> Result<(u32, u32)> { let (mut w, mut h) = (0, 0); unsafe { self.open(bytes)?.GetSize(&mut w, &mut h)? } Ok((w, h)) }
     pub fn size_file(&self, path: &str) -> Result<(u32, u32)> { let (mut w, mut h) = (0, 0); unsafe { self.open_file(path)?.GetSize(&mut w, &mut h)? } Ok((w, h)) }
+    /// A picture file that is read piece by piece from top to bottom, never all at once.
+    pub fn slow(&self, path: &std::path::Path) -> Result<(IWICBitmapSource, u32, u32)> {
+        unsafe {
+            let (src, c) = (self.open_file(&path.to_string_lossy())?, self.0.CreateFormatConverter()?);
+            c.Initialize(&src, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeMedianCut)?;
+            let (mut w, mut h) = (0, 0);
+            src.GetSize(&mut w, &mut h)?;
+            Ok((c.cast()?, w, h))
+        }
+    }
+    /// One rectangle (left, top, width, height) of a picture file whose whole size becomes `full`.
+    pub fn part_file(&self, path: &std::path::Path, full: (u32, u32), r: (u32, u32, u32, u32)) -> Result<Pixels> {
+        let mut data = vec![0u8; (r.2 * r.3 * 4) as usize];
+        self.piece(&self.open_file(&path.to_string_lossy())?, full, r, WICBitmapInterpolationModeFant, &GUID_WICPixelFormat32bppPBGRA, 4, &mut data)?;
+        Ok(Pixels { w: r.2, h: r.3, data })
+    }
+    /// A new picture file. Rows go in from top to bottom, as they come.
+    pub fn png(&self, path: &std::path::Path, w: u32, h: u32) -> Result<Png> {
+        unsafe {
+            let s = self.0.CreateStream()?;
+            s.InitializeFromFilename(&HSTRING::from(path.as_os_str()), windows::Win32::Foundation::GENERIC_WRITE.0)?;
+            let e = self.0.CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null())?;
+            e.Initialize(&s, WICBitmapEncoderNoCache)?;
+            let mut f = None;
+            e.CreateNewFrame(&mut f, std::ptr::null_mut())?;
+            let f = f.ok_or_else(windows::core::Error::empty)?;
+            f.Initialize(None)?;
+            f.SetSize(w, h)?;
+            let mut kind = GUID_WICPixelFormat24bppBGR;
+            f.SetPixelFormat(&mut kind)?;
+            Ok(Png { e, f, w: w as usize, rows: vec![] })
+        }
+    }
     fn fit(&self, src: &IWICBitmapSource, max: u32) -> Result<Pixels> {
         let (mut w, mut h) = (0, 0);
         unsafe { src.GetSize(&mut w, &mut h)? }
@@ -163,6 +196,22 @@ impl Pics {
             scaled.CopyPixels(&WICRect { X: r.0 as i32, Y: r.1 as i32, Width: r.2 as i32, Height: r.3 as i32 }, r.2 * bytes, out)
         }
     }
+}
+
+/// A picture file being written.
+pub struct Png { e: IWICBitmapEncoder, f: IWICBitmapFrameEncode, w: usize, rows: Vec<u8> }
+impl Png {
+    /// The next rows, four bytes a pixel and `pitch` bytes a row. How see-through they are is left out.
+    pub fn rows(&mut self, from: &[u8], pitch: usize) -> Result<()> {
+        // Not too many at once, so that only little memory is needed.
+        for some in from.chunks(pitch * 64) {
+            self.rows.clear();
+            for r in some.chunks(pitch) { for p in r[..self.w * 4].chunks_exact(4) { self.rows.extend_from_slice(&p[..3]) } }
+            unsafe { self.f.WritePixels((some.len().div_ceil(pitch)) as u32, self.w as u32 * 3, &self.rows)? }
+        }
+        Ok(())
+    }
+    pub fn end(self) -> Result<()> { unsafe { self.f.Commit()?; self.e.Commit() } }
 }
 
 /// What a window needs for drawing: the card, the letters it uses, and pictures.
@@ -224,7 +273,7 @@ pub struct Gfx {
     pub xf: Matrix3x2,
     pub rtl: bool,
     brush: ID2D1SolidColorBrush,
-    round: ID2D1StrokeStyle1,
+    round: ID2D1StrokeStyle1, flat: ID2D1StrokeStyle1, dash: ID2D1StrokeStyle1,
     blur: Option<ID2D1Effect>,
     texts: RefCell<HashMap<(String, u32, u32), (IDWriteTextLayout, f32)>>,
     icons: RefCell<HashMap<&'static str, ID2D1PathGeometry1>>,
@@ -237,9 +286,10 @@ impl Gfx {
             let dc = dev.gpu.d2d.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
             dc.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             let brush = dc.CreateSolidColorBrush(&color(WHITE), None)?;
-            let round = dev.gpu.factory.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES1 { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 10.0, ..Default::default() }, None)?;
+            let line = |cap, dashes: Option<&[f32]>| dev.gpu.factory.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES1 { startCap: cap, endCap: cap, dashCap: cap, lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 10.0, dashStyle: if dashes.is_some() { D2D1_DASH_STYLE_CUSTOM } else { D2D1_DASH_STYLE_SOLID }, ..Default::default() }, dashes);
+            let (round, flat, dash) = (line(D2D1_CAP_STYLE_ROUND, None)?, line(D2D1_CAP_STYLE_FLAT, None)?, line(D2D1_CAP_STYLE_FLAT, Some(&[3.4, 2.8]))?);
             let blur = dc.CreateEffect(&CLSID_D2D1GaussianBlur).ok();
-            let mut g = Self { dev, dc, alpha: 1.0, xf: shift(0.0, 0.0), rtl, brush, round, blur, texts: Default::default(), icons: Default::default(), glows: Default::default() };
+            let mut g = Self { dev, dc, alpha: 1.0, xf: shift(0.0, 0.0), rtl, brush, round, flat, dash, blur, texts: Default::default(), icons: Default::default(), glows: Default::default() };
             if g.blur.is_some() && !g.try_blur().unwrap_or(false) { g.blur = None }
             Ok(g)
         }
@@ -309,6 +359,32 @@ impl Gfx {
     }
     pub fn fill(&self, segs: &[Seg], c: Rgba) { if let Ok(g) = self.geometry(segs) { unsafe { self.dc.FillGeometry(&g, self.ink(c), None) } } }
     pub fn stroke(&self, segs: &[Seg], c: Rgba, w: f32) { if let Ok(g) = self.geometry(segs) { unsafe { self.dc.DrawGeometry(&g, self.ink(c), w, &self.round) } } }
+    /// A broad line that ends straight and only darkens what is under it, like a marker on paper. `light`: under it is something dark, so it brightens instead.
+    pub fn marker(&self, segs: &[Seg], c: Rgba, w: f32, light: bool) {
+        let Ok(g) = self.geometry(segs) else { return };
+        unsafe {
+            if light { return self.dc.DrawGeometry(&g, self.ink(fade(c, 0.38)), w, &self.flat) }
+            self.dc.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_MIN);
+            self.dc.DrawGeometry(&g, self.ink(fade(c, 0.55)), w, &self.flat);
+            self.dc.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+        }
+    }
+    /// A dashed frame, seen on any ground.
+    pub fn dashes(&self, x: f32, y: f32, w: f32, h: f32, line: f32) {
+        let r = rect(x, y, w, h);
+        unsafe { self.dc.DrawRectangle(&r, self.ink([0.0, 0.0, 0.0, 0.5]), line, None); self.dc.DrawRectangle(&r, self.ink(WHITE), line, &self.dash) }
+    }
+    /// A tiny picture as large squares, with round corners.
+    pub fn mosaic(&self, b: &ID2D1Bitmap1, x: f32, y: f32, w: f32, h: f32, r: f32) {
+        unsafe {
+            let sz = b.GetSize();
+            let p = D2D1_BITMAP_BRUSH_PROPERTIES1 { extendModeX: D2D1_EXTEND_MODE_CLAMP, extendModeY: D2D1_EXTEND_MODE_CLAMP, interpolationMode: D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR };
+            let t = D2D1_BRUSH_PROPERTIES { opacity: self.alpha, transform: m(w / sz.width, 0.0, 0.0, h / sz.height, x, y) };
+            if let (Ok(br), Ok(g)) = (self.dc.CreateBitmapBrush(b, Some(&p), Some(&t)), self.geometry(&shape::tile(x, y, w, h, r))) { self.dc.FillGeometry(&g, &br, None) }
+        }
+    }
+    /// A picture as it is, without making it softer.
+    pub fn plain(&self, b: &ID2D1Bitmap1, x: f32, y: f32, w: f32, h: f32) { unsafe { self.dc.DrawBitmap(b, Some(&rect(x, y, w, h)), self.alpha, D2D1_INTERPOLATION_MODE_LINEAR, None, None) } }
     pub fn bar(&self, x: f32, y: f32, w: f32, h: f32, r: f32, c: Rgba) {
         if w <= 0.0 || h <= 0.0 { return }
         let r = r.min(w / 2.0).min(h / 2.0);
@@ -418,6 +494,18 @@ impl Gfx {
         unsafe { self.dc.PushAxisAlignedClip(&rect(x, y, w, h), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE) }
         f(self);
         unsafe { self.dc.PopAxisAlignedClip() }
+    }
+    /// Only what lies inside of a shape is drawn, all of it as see-through as `alpha` says. Costs more than `clip`, so only while something moves.
+    pub fn within(&mut self, segs: &[Seg], alpha: f32, f: impl FnOnce(&mut Self)) {
+        let Ok(g) = self.geometry(segs) else { return };
+        let all = D2D_RECT_F { left: -1e6, top: -1e6, right: 1e6, bottom: 1e6 };
+        let mut p = D2D1_LAYER_PARAMETERS1 { contentBounds: all, geometricMask: std::mem::ManuallyDrop::new(g.cast().ok()), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: Matrix3x2::identity(), opacity: alpha, opacityBrush: std::mem::ManuallyDrop::new(None), layerOptions: D2D1_LAYER_OPTIONS1_NONE };
+        unsafe {
+            self.dc.PushLayer(&p, None);
+            f(self);
+            self.dc.PopLayer();
+            std::mem::ManuallyDrop::drop(&mut p.geometricMask);
+        }
     }
     /// Soft round light, stretched from one small picture per colour.
     pub fn glow(&self, x: f32, y: f32, rx: f32, ry: f32, c: Rgba) {

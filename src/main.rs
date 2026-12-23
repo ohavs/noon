@@ -16,13 +16,21 @@ mod easel;
 #[cfg(windows)]
 mod picture;
 #[cfg(windows)]
+mod pick;
+#[cfg(windows)]
 mod prefs;
+#[cfg(windows)]
+mod retouch;
 #[cfg(windows)]
 mod services;
 #[cfg(windows)]
 mod setup;
 #[cfg(windows)]
 mod shot;
+#[cfg(windows)]
+mod shots;
+#[cfg(windows)]
+mod snap;
 #[cfg(windows)]
 mod studio;
 #[cfg(windows)]

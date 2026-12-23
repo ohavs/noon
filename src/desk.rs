@@ -481,7 +481,7 @@ impl Still {
 }
 
 /// The outlines of a line of text.
-fn outline(l: &IDWriteTextLayout, x: f32, y: f32) -> Result<Vec<Seg>> {
+pub fn outline(l: &IDWriteTextLayout, x: f32, y: f32) -> Result<Vec<Seg>> {
     type Out = Arc<Mutex<Vec<Seg>>>;
     #[implement(ID2D1SimplifiedGeometrySink)]
     struct Pen(Out, f32, f32);

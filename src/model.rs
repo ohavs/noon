@@ -9,10 +9,17 @@ pub const PAGES: [Page; 3] = [Page::Home, Page::Music, Page::Focus];
 pub enum Rest { Idle, Music, Timer }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Hud { Volume, Charge, Unplugged, LowBattery, Lang, Caps, Num, Game, TimerDone, Update, Note }
+pub enum Hud { Volume, Charge, Unplugged, LowBattery, Lang, Caps, Num, Game, TimerDone, Update, Note,
+    /// Screenshots that were just taken; choosing what to take; and the seconds before it.
+    Shot, Pick, Count }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum View { Rest(Rest), Page(Page), Hud(Hud) }
+
+impl View {
+    /// Has buttons of its own: the mouse on it opens no page, and it stays as long as the mouse does.
+    pub fn asks(self) -> bool { matches!(self, View::Hud(Hud::Update | Hud::Shot | Hud::Pick | Hud::Count)) }
+}
 
 /// Elements that fly from one view to the next instead of fading.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -65,6 +72,8 @@ pub struct Model {
     pub by_click: bool,
     /// How long moments stay, against the usual.
     pub stay: f32,
+    /// How wide the island has to be for the screenshots in it.
+    pub shots: f32,
     up: Option<f64>,
     pinned: bool, open_at: Option<f64>, close_at: Option<f64>, hud_until: Option<f64>,
 }
@@ -78,7 +87,7 @@ impl Model {
             w: Spring::new(184.0), h: Spring::new(0.0), r: Spring::new(10.0), e: Spring::new(10.0), y: Spring::new(0.0), b: Spring::new(0.0), o: Spring::new(0.0),
             view: View::Rest(Rest::Idle), born: -9.0, dir: 0.0, from_rest: false, old: None, fly: [None; 2],
             page: Page::Home, prev_page: None, rest: Rest::Idle, split: false, pill: false, rtl, hidden: false, calm: false,
-            inside: false, drag: false, tuck: Tuck::Full, by_click: false, stay: 1.0, up: None, pinned: false, open_at: None, close_at: None, hud_until: None,
+            inside: false, drag: false, tuck: Tuck::Full, by_click: false, stay: 1.0, shots: 470.0, up: None, pinned: false, open_at: None, close_at: None, hud_until: None,
         };
         m.aim();
         m
@@ -97,6 +106,9 @@ impl Model {
             View::Hud(Hud::Game) => (236.0, 42.0),
             View::Hud(Hud::Update) => (312.0, 48.0),
             View::Hud(Hud::Note) => (280.0, 40.0),
+            View::Hud(Hud::Shot) => (self.shots, 104.0),
+            View::Hud(Hud::Pick) => (446.0, 60.0),
+            View::Hud(Hud::Count) => (250.0, 52.0),
             View::Hud(_) => (268.0, 40.0),
         }
     }
@@ -193,8 +205,12 @@ impl Model {
     }
     /// A moment that comes and goes by itself. Never interrupts an open page.
     pub fn hud(&mut self, h: Hud, now: f64) {
-        if self.is_open() || self.hidden && matches!(h, Hud::Lang | Hud::Caps | Hud::Num) { return }
-        self.hud_until = Some(now + match h { Hud::TimerDone => 6.0, Hud::Update => 9.0, Hud::Note => 3.2, Hud::Game => GAME_SAYS, Hud::Lang | Hud::Caps | Hud::Num => 1.4 * self.stay as f64, Hud::Volume => 1.7 * self.stay as f64, _ => 2.6 * self.stay as f64 });
+        let small = matches!(h, Hud::Lang | Hud::Caps | Hud::Num);
+        // Screenshots are asked for, so they may take the place of a page. While one is being taken nothing else talks.
+        let shot = matches!(h, Hud::Shot | Hud::Pick | Hud::Count);
+        if self.is_open() && !shot || self.hidden && small || matches!(self.view, View::Hud(Hud::Pick | Hud::Count)) && !shot || self.view == View::Hud(Hud::Shot) && small { return }
+        if shot { (self.open_at, self.close_at, self.pinned) = (None, None, false) }
+        self.hud_until = Some(now + match h { Hud::Shot if self.inside => 1e9, Hud::Shot => 6.5 * self.stay.max(1.0) as f64, Hud::Pick | Hud::Count => 1e9, Hud::TimerDone => 6.0, Hud::Update => 9.0, Hud::Note => 3.2, Hud::Game => GAME_SAYS, Hud::Lang | Hud::Caps | Hud::Num => 1.4 * self.stay as f64, Hud::Volume => 1.7 * self.stay as f64, _ => 2.6 * self.stay as f64 });
         self.show(View::Hud(h), now);
     }
     /// Picks what the closed notch shows from what is really going on.
@@ -227,7 +243,7 @@ impl Model {
         if over {
             self.close_at = None;
             // This one has a button of its own: it waits for the mouse instead of opening a page.
-            if self.view == View::Hud(Hud::Update) { self.hud_until = None; return }
+            if self.view.asks() { self.hud_until = None; return }
             if self.is_open() { self.pinned = false; return }
             // From the line it takes a moment longer, so a mouse on its way to a window's edge opens nothing.
             self.open_at = (!self.by_click).then_some(now + if low { 0.28 } else { 0.19 });
@@ -241,7 +257,7 @@ impl Model {
             }
         } else {
             self.open_at = None;
-            if self.view == View::Hud(Hud::Update) { self.hud_until = Some(now + 2.5); return }
+            if self.view.asks() { self.hud_until = matches!(self.view, View::Hud(Hud::Update | Hud::Shot)).then_some(now + 2.5); return }
             if self.is_open() { if !self.pinned { self.close_at = Some(now + 0.26) } } else { self.aim() }
         }
     }
@@ -356,6 +372,44 @@ mod tests {
         m.pointer(None, t);
         run(&mut m, &mut t, 4.0);
         assert_eq!(m.view, View::Rest(Rest::Idle));
+    }
+    #[test]
+    fn a_screenshot_waits_under_the_mouse_and_comes_over_a_page() {
+        let (mut m, mut t) = (Model::new(true), 0.0);
+        m.open(Page::Home, true, t);
+        run(&mut m, &mut t, 1.0);
+        m.hud(Hud::Shot, t);
+        run(&mut m, &mut t, 1.0);
+        assert_eq!((m.view, m.h.v), (View::Hud(Hud::Shot), 104.0));
+        m.hud(Hud::Lang, t);
+        assert_eq!(m.view, View::Hud(Hud::Shot), "a word about the keyboard does not push it away");
+        m.pointer(Some((0.0, 40.0)), t);
+        run(&mut m, &mut t, 30.0);
+        assert_eq!(m.view, View::Hud(Hud::Shot));
+        // Another one is taken meanwhile: still under the mouse.
+        m.hud(Hud::Shot, t);
+        run(&mut m, &mut t, 30.0);
+        assert_eq!(m.view, View::Hud(Hud::Shot));
+        m.pointer(None, t);
+        run(&mut m, &mut t, 4.0);
+        assert_eq!(m.view, View::Rest(Rest::Idle));
+        m.hud(Hud::Shot, t);
+        run(&mut m, &mut t, 8.0);
+        assert_eq!(m.view, View::Rest(Rest::Idle));
+    }
+    #[test]
+    fn while_choosing_nothing_else_talks() {
+        let (mut m, mut t) = (Model::new(true), 0.0);
+        m.hud(Hud::Pick, t);
+        for h in [Hud::Volume, Hud::Lang, Hud::Update] { m.hud(h, t) }
+        run(&mut m, &mut t, 60.0);
+        m.pointer(Some((0.0, 10.0)), t);
+        run(&mut m, &mut t, 5.0);
+        m.pointer(None, t);
+        run(&mut m, &mut t, 60.0);
+        assert_eq!(m.view, View::Hud(Hud::Pick));
+        m.hud(Hud::Shot, t);
+        assert_eq!(m.view, View::Hud(Hud::Shot));
     }
     #[test]
     fn passing_over_does_nothing() {

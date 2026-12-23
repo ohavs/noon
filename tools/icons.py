@@ -1,7 +1,7 @@
 """Flattens Lucide SVG files (ISC licence) into one path string per icon -> src/icons.rs"""
 import re,sys,glob
 src,out=sys.argv[1:3]
-names="music calendar cloud-sun sliders-horizontal timer house play pause skip-forward skip-back volume-2 volume-x sun wifi bluetooth moon headphones zap image copy x check plus map-pin lock mic mic-off camera search keyboard rotate-ccw smartphone laptop bell cloud cloud-rain sunset palette globe mail archive battery-warning mouse settings-2 pin square download info arrow-big-up hash gamepad-2 maximize-2 minimize-2 pencil".split()
+names="music calendar cloud-sun sliders-horizontal timer house play pause skip-forward skip-back volume-2 volume-x sun wifi bluetooth moon headphones zap image copy x check plus map-pin lock mic mic-off camera search keyboard rotate-ccw smartphone laptop bell cloud cloud-rain sunset palette globe mail archive battery-warning mouse settings-2 pin square download info arrow-big-up hash gamepad-2 maximize-2 minimize-2 pencil mouse-pointer-2 highlighter move-up-right type crop undo-2 redo-2 trash-2 square-dashed app-window monitor".split()
 def num(a,k,d=0): m=re.search(rf'\b{k}="([^"]+)"',a); return float(m.group(1)) if m else d
 rows=[]
 for n in names:

@@ -22,7 +22,7 @@ pub static UI: AtomicIsize = AtomicIsize::new(0);
 pub fn wake() { let h = UI.load(Ordering::Relaxed); if h != 0 { unsafe { let _ = PostMessageW(Some(HWND(h as _)), WAKE, WPARAM(0), LPARAM(0)); } } }
 
 pub struct Track { pub title: String, pub artist: String, pub playing: bool, pub pos: f32, pub dur: f32, pub art: Option<Vec<u8>>, pub new: bool }
-pub enum News { Volume(f32, bool), Device, Music(Option<Track>), Update(crate::update::Found) }
+pub enum News { Volume(f32, bool), Device, Music(Option<Track>), Update(crate::update::Found), Snap(crate::snap::Mail) }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Order { Toggle, Next, Prev, Seek(f32), Look }
 

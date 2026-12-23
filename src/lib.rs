@@ -5,6 +5,7 @@ pub mod games;
 pub mod grid;
 pub mod icons;
 pub mod layout;
+pub mod marks;
 pub mod model;
 pub mod motion;
 pub mod raster;

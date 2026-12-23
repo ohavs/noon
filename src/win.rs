@@ -18,6 +18,7 @@ use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
 use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::System::DataExchange::{AddClipboardFormatListener, RemoveClipboardFormatListener};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::*;
@@ -35,7 +36,10 @@ pub fn lost() { unsafe { let _ = PostMessageW(Some(HWND(services::UI.load(std::s
 
 /// What the window procedure saw. It only notes things down; the loop acts on them, so nothing ever runs twice at once.
 #[derive(Clone, Copy, Debug)]
-pub enum Ev { Move(i32, i32), Leave, Down, Up, Wheel(f32), Beat, Power, Screen, Tray, Hotkey(i32), Colors, Lost, Update, Settings, Quit }
+pub enum Ev { Move(i32, i32), Leave, Down, Up, Wheel(f32), Beat, Power, Screen, Tray, Hotkey(i32), Colors, Lost, Update, Settings, Quit, Clip, Snap(Ask) }
+/// What was pressed on the island about screenshots. Numbers: which of them, or which way to choose.
+#[derive(Clone, Copy, Debug)]
+pub enum Ask { Begin, Edit(u8), Carry(u8), Keep, Clear, Way(u8), Cancel }
 thread_local! { static EVENTS: RefCell<Vec<Ev>> = const { RefCell::new(Vec::new()) } }
 pub fn note(e: Ev) { EVENTS.with(|v| v.borrow_mut().push(e)) }
 pub fn noted() -> Vec<Ev> { EVENTS.with(|v| std::mem::take(&mut *v.borrow_mut())) }
@@ -46,6 +50,7 @@ const KEY_OPEN: i32 = 1;
 const KEY_ESC: i32 = 2;
 pub const KEY_EDIT: i32 = 3;
 pub const KEY_GAME: i32 = 4;
+pub const KEY_SHOT: i32 = 5;
 
 unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
@@ -67,6 +72,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE => note(Ev::Screen),
             WM_HOTKEY => note(Ev::Hotkey(wp.0 as i32)),
             WM_CLOSE | WM_ENDSESSION => note(Ev::Quit),
+            WM_CLIPBOARDUPDATE => note(Ev::Clip),
             services::WAKE => {}
             SHOW => note(Ev::Settings),
             LOST => note(Ev::Lost),
@@ -280,6 +286,8 @@ pub struct Notch {
     scale: f32, mid: i32, top: i32, t0: Instant, last: f64, minute: (u16, u16), art: Option<Vec<u8>>, tint: Rgba, tag: f32, looks: u32, shown: bool,
     audio: Option<Audio>, orders: Sender<Order>, pub post: Post, news: Receiver<News>, lang: u16, plugged: Option<(u8, bool)>, dirty: bool, front: isize, seen: bool, beat: f64, level: f32, quiet: Option<f64>, gap: Option<f32>,
     /// When it came to rest, when to give memory back, and what is known about the card.
+    /// The body is another window's for now; the clipboard is listened to; the shortcut for screenshots, and whether it is free; what came back about them.
+    lent: bool, ears: bool, key: bool, pub free: bool, pub mail: Vec<crate::snap::Mail>,
     rest_at: Option<f64>, trim_at: Option<f64>, pub card: String, lamps: f64, above: f64, pub woke: Vec<f32>, pub drew: Vec<f32>,
 }
 
@@ -312,11 +320,12 @@ impl Notch {
         let d = Data {
             clock: String::new(), date: String::new(), weekday: String::new(), day: String::new(), month: String::new(), hebrew: String::new(), battery, volume, shown_volume: Spring::new(volume), muted,
             lang: Default::default(), caps: locks.0, num: locks.1, game: false, media: None, timer: Timer { total: 600.0, left: 600.0, run: false, mode: 0 }, odo: [Spring::new(1.0), Spring::new(0.0), Spring::new(0.0), Spring::new(0.0)],
-            eq: [0.0; 5], update: None, note: ("check", String::new()), hover: None, down: None,
+            eq: [0.0; 5], update: None, note: ("check", String::new()), shots: vec![], way: 0, count: 0.0, done: (false, false), hover: None, down: None,
         };
         let mut n = Self {
             stage: None, line, line_on: false, feel, felt: RECT::default(), plain, sharp: false, how, m, d, hits: vec![], at: (0.0, -99.0), last_move: None, scale, mid, top, t0: Instant::now(), last: 0.0, minute: (99, 99), art: None, tint: hex(0x8fb4ff, 1.0), tag: 0.0, looks: 0, shown: true,
             audio, orders: services::music(post.clone()), post, news, lang: services::keyboard().unwrap_or(0), plugged: battery, dirty: true, front: 0, seen: false, beat: 0.0, level: 0.0, quiet: None, gap: None,
+            lent: false, ears: false, key: false, free: true, mail: vec![],
             rest_at: None, trim_at: Some(3.0), card: String::new(), lamps: 0.0, above: 0.0, woke: vec![], drew: vec![],
         };
         n.behave(how);
@@ -360,6 +369,7 @@ impl Notch {
         if let Err(e) = self.draw_line() { crate::app::log(&format!("line: {e:?}")) }
         self.stage = None;
         if let Some(m) = &mut self.d.media { m.art = None }
+        for s in &mut self.d.shots { s.art = None }
         self.rest_at = None;
         self.trim_at = Some(self.now() + 1.0);
     }
@@ -409,10 +419,52 @@ impl Notch {
     pub fn rebuild(&mut self) {
         (self.scale, self.mid, self.top) = place();
         self.stage = None;
+        for s in &mut self.d.shots { s.art = None }
         (self.felt, self.dirty) = (RECT::default(), true);
         self.touch();
     }
+    /// What the island needs to know about the screenshots at hand: how wide it gets, and their small pictures.
+    pub fn lay(&mut self) { self.hits.clear(); self.m.shots = view::shots(&self.d); self.m.aim(); self.upload(); self.again() }
+    pub fn again(&mut self) { self.dirty = true; self.touch() }
+    /// Size of the body as it wants to be, and where it hangs: size of a unit, middle and top.
+    pub fn body(&self) -> (f32, f32) { (self.m.w.t, self.m.h.t) }
+    pub fn stand(&self) -> (f32, i32, i32) { (self.scale, self.mid, self.top) }
+    fn mine(&self) -> impl Iterator<Item = HWND> { self.stage.as_ref().map(|s| s.c.hwnd).into_iter().chain([self.line, self.feel]) }
+    /// Above every other window.
+    pub fn climb(&self) { for w in self.mine() { unsafe { let _ = SetWindowPos(w, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER); } } }
+    /// Seen by the user as always, but not by the screenshot that is taken now.
+    pub fn veil(&self, on: bool) {
+        let mut any = false;
+        for w in self.mine() { any |= unsafe { SetWindowDisplayAffinity(w, if on { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE }).is_ok() } }
+        if on && any { for _ in 0..2 { unsafe { let _ = DwmFlush(); } } }
+    }
+    /// The editor has taken over the body, at the very place, or gives it back as large as the view of a screenshot.
+    pub fn lend(&mut self, on: bool) {
+        let now = self.now();
+        (self.lent, self.m.hidden, self.m.inside) = (on, on, false);
+        if on { self.m.settle(); self.sleep() } else { self.m.hud(Hud::Shot, now); self.m.settle(); self.m.born = now }
+        (self.felt, self.dirty) = (RECT::default(), true);
+        self.touch();
+    }
+    /// Draws right now, so that no moment passes without an island.
+    pub fn at_once(&mut self) -> Result<()> { self.frame() }
+    /// Where the mouse is, after another part had it.
+    pub fn here(&mut self) {
+        let mut p = POINT::default();
+        unsafe { let _ = GetCursorPos(&mut p); }
+        (self.d.down, self.last_move) = (None, None);
+        note(if has(&self.felt, p) { Ev::Move(p.x, p.y) } else { Ev::Leave });
+        self.dirty = true;
+    }
+    /// Whether to hear about new pictures on the clipboard, and to have a shortcut for screenshots.
+    pub fn listen(&mut self, ears: bool, key: bool) {
+        unsafe {
+            if ears != self.ears { self.ears = ears; let r = if ears { AddClipboardFormatListener(self.feel) } else { RemoveClipboardFormatListener(self.feel) }; if let Err(e) = r { crate::app::log(&format!("clipboard: {e:?}")) } }
+            if key != self.key { self.key = key; if key { self.free = RegisterHotKey(Some(self.feel), KEY_SHOT, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_S.0 as u32).is_ok() } else { let _ = UnregisterHotKey(Some(self.feel), KEY_SHOT); self.free = true } }
+        }
+    }
     fn upload(&mut self) {
+        if let Some(s) = &self.stage { for p in &mut self.d.shots { if p.art.is_none() { p.art = s.g.bitmap(&p.thumb).ok() } } }
         let (Some(s), Some(m)) = (&self.stage, &mut self.d.media) else { return };
         m.art = self.art.as_ref().and_then(|a| s.g.dev.pics.decode(a, 480).ok()).and_then(|a| s.g.bitmap(&a).ok());
     }
@@ -441,6 +493,8 @@ impl Notch {
                 self.at = ((x - self.mid) as f32 / self.scale, (y - self.top) as f32 / self.scale);
                 self.m.pointer(Some(self.at), now);
                 self.drag();
+                // Pulled away while pressed: it goes along to wherever it is let go.
+                if let (Some(Act::Shot(i)), Some(p)) = (self.d.down, self.last_move) && (self.at.0 - p.0).hypot(self.at.1 - p.1) > 6.0 { (self.d.down, self.last_move) = (None, None); note(Ev::Snap(Ask::Carry(i))) }
                 let h = self.find();
                 if h != self.d.hover { self.d.hover = h; self.dirty = true }
             }
@@ -451,7 +505,7 @@ impl Notch {
                 match self.d.down {
                     Some(Act::Seek) => { self.m.drag = true; self.drag() }
                     Some(Act::Ruler) => { self.m.drag = true; self.d.timer.run = false; if self.d.timer.mode == 2 { self.d.timer.choose(0) } self.tag = self.d.timer.left / 60.0 }
-                    None if !self.m.is_open() => self.m.open(self.m.page, false, now),
+                    None if !self.m.is_open() && !self.m.view.asks() => self.m.open(self.m.page, false, now),
                     _ => {}
                 }
                 self.dirty = true;
@@ -469,7 +523,7 @@ impl Notch {
                     let mut p = POINT::default();
                     unsafe { let _ = GetCursorPos(&mut p); }
                     let r = self.felt;
-                    if !(p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom) { self.m.inside = true; self.m.pointer(None, now) }
+                    if !has(&r, p) { self.m.inside = true; self.m.pointer(None, now) }
                 } else if was.is_some() && was == self.find() { self.act(was.unwrap()) }
                 self.last_move = None;
                 self.alive();
@@ -521,7 +575,7 @@ impl Notch {
     pub fn say(&mut self, icon: &'static str, words: String) { let now = self.now(); self.d.note = (icon, words); self.m.hud(Hud::Note, now); self.dirty = true }
     fn shut(&mut self) { let now = self.now(); self.m.close(now); unsafe { let _ = UnregisterHotKey(Some(self.feel), KEY_ESC); } }
     fn find(&self) -> Option<Act> {
-        if !self.m.is_open() && self.m.view != View::Hud(Hud::Update) { return None }
+        if !self.m.is_open() && !self.m.view.asks() { return None }
         let (x, y) = (self.at.0 + view::W / 2.0, self.at.1);
         self.hits.iter().rev().find(|h| x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + h.h).map(|h| h.act)
     }
@@ -545,6 +599,13 @@ impl Notch {
             Act::Mode(m) => self.d.timer.choose(m),
             Act::Seek | Act::Ruler => {}
             Act::Update => note(Ev::Update),
+            Act::Shots => { self.d.done = (false, false); self.lay(); self.m.hud(Hud::Shot, now) }
+            Act::Shot(i) => note(Ev::Snap(Ask::Edit(i))),
+            Act::Edit => note(Ev::Snap(Ask::Edit(self.d.shots.len().saturating_sub(1) as u8))),
+            Act::Keep => note(Ev::Snap(Ask::Keep)),
+            Act::Clear => note(Ev::Snap(Ask::Clear)),
+            Act::Way(w) => note(Ev::Snap(Ask::Way(w))),
+            Act::Cancel => note(Ev::Snap(Ask::Cancel)),
         }
     }
     /// Three times a second: the few things Windows has no message for.
@@ -555,9 +616,9 @@ impl Notch {
             if h.0 as isize != self.front {
                 self.front = h.0 as isize;
                 // Another window may have climbed above us.
-                for w in self.stage.iter().map(|s| s.c.hwnd).chain([self.line, self.feel]) { let _ = SetWindowPos(w, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER); }
+                if !self.lent { self.climb() }
             }
-            let full = now > self.above && fullscreen(h);
+            let full = self.lent || now > self.above && fullscreen(h);
             if full != self.m.hidden {
                 self.m.hidden = full;
                 let mut r = RECT::default();
@@ -613,6 +674,7 @@ impl Notch {
                 }
                 News::Device => if let Some(a) = &mut self.audio { a.follow(); if let Some((v, m)) = a.level() { (self.d.volume, self.d.muted) = (v, m); self.d.shown_volume = Spring::new(v) } },
                 News::Update(crate::update::Found::Ready(v)) => if self.d.update.as_ref() != Some(&v) { self.d.update = Some(v); self.m.hud(Hud::Update, now) },
+                News::Snap(m) => self.mail.push(m),
                 News::Update(crate::update::Found::Newest) => { let v = noon::release::VERSION; self.say("check", if self.m.rtl { format!("הגרסה הכי חדשה, {v}") } else { format!("Up to date, {v}") }) }
                 News::Update(crate::update::Found::Failed) => self.say("globe", if self.m.rtl { "לא הצלחתי לבדוק כרגע" } else { "Could not check right now" }.into()),
                 News::Music(None) => { self.d.media = None; self.art = None; self.quiet = None; self.alive() }
@@ -718,6 +780,7 @@ impl Notch {
     pub fn scale(&self) -> f32 { self.scale }
 }
 
+fn has(r: &RECT, p: POINT) -> bool { p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom }
 /// Scale, centre and top of the main screen.
 fn place() -> (f32, i32, i32) {
     unsafe {
@@ -761,7 +824,7 @@ pub fn covers(h: HWND) -> bool {
         if r.left > s.left || r.top > s.top || r.right < s.right || r.bottom < s.bottom { return false }
         // A maximised window with a title bar is not a film, even when the taskbar hides itself.
         if GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0 { return false }
-        !matches!(class_of(h).as_str(), "Progman" | "WorkerW" | "Noon" | "Shell_TrayWnd" | "Windows.UI.Core.CoreWindow" | "XamlExplorerHostIslandWindow" | "MultitaskingViewFrame" | "ForegroundStaging")
+        !matches!(class_of(h).as_str(), "Progman" | "#32769" | "WorkerW" | "Noon" | "Shell_TrayWnd" | "Windows.UI.Core.CoreWindow" | "NoonPick" | "NoonDim" | "XamlExplorerHostIslandWindow" | "MultitaskingViewFrame" | "ForegroundStaging")
     }
 }
 
@@ -801,6 +864,8 @@ pub fn run(n: &mut Notch, mut other: impl FnMut(&mut Notch, &[Ev]) -> Option<f64
         let now = n.now();
         let mut wait = match n.pace() { Pace::Full => 0.1, Pace::Easy => (last + 0.030 - now).max(0.0), Pace::Until(t) => (t - now).max(0.0), Pace::Sleep => 1e6 };
         if let Some(a) = again { wait = wait.min(a) }
+        // Something was noted down while the last notes were read.
+        if EVENTS.with(|v| !v.borrow().is_empty()) { wait = 0.0 }
         let ms = if wait > 1e5 { u32::MAX } else { (wait * 1000.0).ceil() as u32 };
         // It says so for the mouse of other windows too. Then only what comes from now on counts, or we would ask again and again without a pause.
         let how = if called && !got { MSG_WAIT_FOR_MULTIPLE_OBJECTS_EX_FLAGS(0) } else { MWMO_INPUTAVAILABLE };

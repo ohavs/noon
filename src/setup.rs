@@ -139,6 +139,7 @@ pub fn uninstall(settings: bool) -> std::result::Result<(), String> {
         let p = p.join("Noon");
         for f in ["settings.txt", "settings.new", "desk.txt", "desk.new", "games.txt", "games.new", "report.txt", "report.new", "log.txt"] { let _ = std::fs::remove_file(p.join(f)); }
         crate::picture::remove(&p);
+        let _ = std::fs::remove_dir_all(p.join("shots"));
         let _ = std::fs::remove_dir(&p);
     }
     if h.exe().exists() { return Err(format!("{} could not be removed.", h.exe().display())) }
