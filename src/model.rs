@@ -11,14 +11,16 @@ pub enum Rest { Idle, Music, Timer }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Hud { Volume, Charge, Unplugged, LowBattery, Lang, Caps, Num, Game, TimerDone, Update, Note,
     /// Screenshots that were just taken; choosing what to take; and the seconds before it.
-    Shot, Pick, Count }
+    Shot, Pick, Count,
+    /// A message of another program; a Bluetooth device; the brightness; the microphone; who uses it or the camera.
+    Toast, Blue, Light, Mic, Using }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum View { Rest(Rest), Page(Page), Hud(Hud) }
 
 impl View {
     /// Has buttons of its own: the mouse on it opens no page, and it stays as long as the mouse does.
-    pub fn asks(self) -> bool { matches!(self, View::Hud(Hud::Update | Hud::Shot | Hud::Pick | Hud::Count)) }
+    pub fn asks(self) -> bool { matches!(self, View::Hud(Hud::Update | Hud::Shot | Hud::Pick | Hud::Count | Hud::Toast | Hud::Light | Hud::Mic | Hud::Using)) }
 }
 
 /// Elements that fly from one view to the next instead of fading.
@@ -58,6 +60,8 @@ impl Timer {
 pub enum Tuck { Line, Gone, Full }
 /// The line that stays: width and height.
 pub const LINE: (f32, f32) = (104.0, 4.0);
+/// The middle of the little drop, from the edge of the body.
+pub const DROP: f32 = 20.0;
 
 pub struct Model {
     pub w: Spring, pub h: Spring, pub r: Spring, pub e: Spring, pub y: Spring, pub b: Spring, pub o: Spring,
@@ -74,6 +78,10 @@ pub struct Model {
     pub stay: f32,
     /// How wide the island has to be for the screenshots in it.
     pub shots: f32,
+    /// How large a message, a word about a device, and one about the camera are; and how much higher the music page is for its bars.
+    pub toast: (f32, f32), pub blue: (f32, f32), pub using: f32, pub band: f32,
+    /// The little drop beside the island: somebody uses the camera or the microphone.
+    pub dot: bool, pub p: Spring,
     up: Option<f64>,
     pinned: bool, open_at: Option<f64>, close_at: Option<f64>, hud_until: Option<f64>,
 }
@@ -87,7 +95,7 @@ impl Model {
             w: Spring::new(184.0), h: Spring::new(0.0), r: Spring::new(10.0), e: Spring::new(10.0), y: Spring::new(0.0), b: Spring::new(0.0), o: Spring::new(0.0),
             view: View::Rest(Rest::Idle), born: -9.0, dir: 0.0, from_rest: false, old: None, fly: [None; 2],
             page: Page::Home, prev_page: None, rest: Rest::Idle, split: false, pill: false, rtl, hidden: false, calm: false,
-            inside: false, drag: false, tuck: Tuck::Full, by_click: false, stay: 1.0, shots: 470.0, up: None, pinned: false, open_at: None, close_at: None, hud_until: None,
+            inside: false, drag: false, tuck: Tuck::Full, by_click: false, stay: 1.0, shots: 470.0, toast: (470.0, 88.0), blue: (360.0, 82.0), using: 340.0, band: 0.0, dot: false, p: Spring::new(0.0), up: None, pinned: false, open_at: None, close_at: None, hud_until: None,
         };
         m.aim();
         m
@@ -98,7 +106,7 @@ impl Model {
             View::Rest(Rest::Music) => (236.0, 36.0),
             View::Rest(Rest::Timer) => (212.0, 36.0),
             View::Page(Page::Home) => (650.0, 226.0),
-            View::Page(Page::Music) => (470.0, 236.0),
+            View::Page(Page::Music) => (470.0, 236.0 + self.band),
             View::Page(Page::Focus) => (560.0, 214.0),
             View::Hud(Hud::Volume) => (320.0, 46.0),
             View::Hud(Hud::Lang) => (200.0, 40.0),
@@ -109,6 +117,11 @@ impl Model {
             View::Hud(Hud::Shot) => (self.shots, 104.0),
             View::Hud(Hud::Pick) => (446.0, 60.0),
             View::Hud(Hud::Count) => (250.0, 52.0),
+            View::Hud(Hud::Toast) => self.toast,
+            View::Hud(Hud::Blue) => self.blue,
+            View::Hud(Hud::Light) => (340.0, 50.0),
+            View::Hud(Hud::Mic) => (286.0, 50.0),
+            View::Hud(Hud::Using) => (self.using, 58.0),
             View::Hud(_) => (268.0, 40.0),
         }
     }
@@ -145,11 +158,13 @@ impl Model {
         self.y.to(if self.hidden { -h - 24.0 } else if low && self.tuck == Tuck::Gone { -h - 3.0 } else if self.pill { if low { 3.0 } else { 12.0 } } else { 0.0 });
         self.e.to(if self.pill { -self.r.t } else if open { 17.0 } else if low { 1.1 } else { 10.0 });
         self.o.to(if open || hud { 1.0 } else { 0.0 });
+        self.p.tune(0.42, 0.8);
+        self.p.to(if self.dot && !self.hidden && matches!(self.view, View::Rest(_)) { 1.0 } else { 0.0 });
         self.b.to(if self.split && matches!(self.view, View::Rest(_)) && !self.hidden && !low { 1.0 } else { 0.0 });
         if self.calm { for s in self.springs() { s.snap() } }
     }
-    fn springs(&mut self) -> [&mut Spring; 7] {
-        [&mut self.w, &mut self.h, &mut self.r, &mut self.e, &mut self.y, &mut self.b, &mut self.o]
+    fn springs(&mut self) -> [&mut Spring; 8] {
+        [&mut self.w, &mut self.h, &mut self.r, &mut self.e, &mut self.y, &mut self.b, &mut self.o, &mut self.p]
     }
 
     /// Where a shared element sits in a view, for the width the body has right now.
@@ -182,7 +197,8 @@ impl Model {
             _ => 0.0,
         };
         self.from_rest = !matches!(self.view, View::Page(_));
-        self.old = (!self.calm).then_some((self.view, now));
+        // Out of the line nothing was seen, so nothing leaves.
+        self.old = (!self.calm && !self.low()).then_some((self.view, now));
         self.view = v;
         self.born = if self.calm { -9.0 } else { now };
         for i in 0..2 {
@@ -208,9 +224,11 @@ impl Model {
         let small = matches!(h, Hud::Lang | Hud::Caps | Hud::Num);
         // Screenshots are asked for, so they may take the place of a page. While one is being taken nothing else talks.
         let shot = matches!(h, Hud::Shot | Hud::Pick | Hud::Count);
-        if self.is_open() && !shot || self.hidden && small || matches!(self.view, View::Hud(Hud::Pick | Hud::Count)) && !shot || self.view == View::Hud(Hud::Shot) && small { return }
+        if self.is_open() && !shot || self.hidden && small || matches!(self.view, View::Hud(Hud::Pick | Hud::Count)) && !shot || matches!(self.view, View::Hud(Hud::Shot | Hud::Toast)) && small { return }
+        // Nor does one that the mouse is on give way to one that comes by itself.
+        if self.inside && self.view.asks() && View::Hud(h) != self.view && matches!(h, Hud::Toast | Hud::Blue | Hud::Using) { return }
         if shot { (self.open_at, self.close_at, self.pinned) = (None, None, false) }
-        self.hud_until = Some(now + match h { Hud::Shot if self.inside => 1e9, Hud::Shot => 6.5 * self.stay.max(1.0) as f64, Hud::Pick | Hud::Count => 1e9, Hud::TimerDone => 6.0, Hud::Update => 9.0, Hud::Note => 3.2, Hud::Game => GAME_SAYS, Hud::Lang | Hud::Caps | Hud::Num => 1.4 * self.stay as f64, Hud::Volume => 1.7 * self.stay as f64, _ => 2.6 * self.stay as f64 });
+        self.hud_until = Some(now + match h { h if self.inside && View::Hud(h).asks() && h != Hud::Update => 1e9, Hud::Toast => 6.0 * self.stay.max(1.0) as f64, Hud::Blue => 4.0 * self.stay.max(1.0) as f64, Hud::Using => 3.2, Hud::Mic => 2.2, Hud::Shot => 6.5 * self.stay.max(1.0) as f64, Hud::Pick | Hud::Count => 1e9, Hud::TimerDone => 6.0, Hud::Update => 9.0, Hud::Note => 3.2, Hud::Game => GAME_SAYS, Hud::Lang | Hud::Caps | Hud::Num => 1.4 * self.stay as f64, Hud::Volume => 1.7 * self.stay as f64, _ => 2.6 * self.stay as f64 });
         self.show(View::Hud(h), now);
     }
     /// Picks what the closed notch shows from what is really going on.
@@ -231,6 +249,13 @@ impl Model {
         // Nothing is seen, but the very edge of the screen still answers.
         if self.low() && self.tuck == Tuck::Gone && !self.hidden { return (-self.w.t / 2.0, 0.0, self.w.t, 2.0) }
         (-self.w.t / 2.0, self.y.t, self.w.t, self.h.t)
+    }
+
+    /// The drop hangs at the reading start: the running timer has the other side.
+    pub fn side(&self) -> f32 { if self.rtl { 1.0 } else { -1.0 } }
+    /// Where the little drop is felt, once everything settles: left from the centre, top, width, height.
+    pub fn drop(&self) -> Option<(f32, f32, f32, f32)> {
+        (self.dot && !self.hidden && matches!(self.view, View::Rest(_))).then(|| (self.side() * (self.w.t / 2.0 + DROP) - 12.0, 0.0, 24.0, 16.0))
     }
 
     pub fn pointer(&mut self, at: Option<(f32, f32)>, now: f64) {
@@ -257,7 +282,7 @@ impl Model {
             }
         } else {
             self.open_at = None;
-            if self.view.asks() { self.hud_until = matches!(self.view, View::Hud(Hud::Update | Hud::Shot)).then_some(now + 2.5); return }
+            if self.view.asks() { self.hud_until = match self.view { View::Hud(Hud::Pick | Hud::Count) => None, View::Hud(Hud::Using) => Some(now + 0.35), View::Hud(Hud::Light | Hud::Mic) => Some(now + 1.2), _ => Some(now + 2.5) }; return }
             if self.is_open() { if !self.pinned { self.close_at = Some(now + 0.26) } } else { self.aim() }
         }
     }
@@ -279,7 +304,7 @@ impl Model {
     }
     /// Whether there is anything to draw, asked without moving anything.
     pub fn moving(&self, now: f64) -> bool {
-        [&self.w, &self.h, &self.r, &self.e, &self.y, &self.b, &self.o].iter().any(|s| !s.rest(0.03)) || self.old.is_some() || now - self.born < 1.0
+        [&self.w, &self.h, &self.r, &self.e, &self.y, &self.b, &self.o, &self.p].iter().any(|s| !s.rest(0.03)) || self.old.is_some() || now - self.born < 1.0
     }
     /// The next moment something happens by itself, so the app can sleep until then.
     pub fn next(&self) -> Option<f64> {
@@ -307,6 +332,39 @@ mod tests {
         assert!(m.is_open(), "a short slip keeps it open");
         run(&mut m, &mut t, 1.5);
         assert!(!m.is_open() && m.w.v == 184.0);
+    }
+    #[test]
+    fn a_message_waits_for_the_mouse_and_gives_way_to_nothing_small() {
+        let (mut m, mut t) = (Model::new(true), 10.0);
+        m.tuck = Tuck::Line;
+        m.hud(Hud::Toast, t);
+        run(&mut m, &mut t, 1.0);
+        m.hud(Hud::Caps, t);
+        assert_eq!(m.view, View::Hud(Hud::Toast));
+        m.pointer(Some((0.0, 20.0)), t);
+        run(&mut m, &mut t, 20.0);
+        assert_eq!(m.view, View::Hud(Hud::Toast), "stays under the mouse and opens nothing");
+        m.hud(Hud::Blue, t);
+        assert_eq!(m.view, View::Hud(Hud::Toast));
+        m.hud(Hud::Volume, t);
+        assert_eq!(m.view, View::Hud(Hud::Volume), "what the user does comes first");
+        m.hud(Hud::Toast, t);
+        m.pointer(None, t);
+        run(&mut m, &mut t, 3.5);
+        assert!(m.low());
+    }
+    #[test]
+    fn the_drop_stays_beside_the_line() {
+        let (mut m, mut t) = (Model::new(true), 10.0);
+        (m.tuck, m.dot) = (Tuck::Line, true);
+        m.aim();
+        run(&mut m, &mut t, 2.0);
+        assert_eq!((m.p.v, m.drop().unwrap().0), (1.0, 60.0));
+        assert!(!m.moving(t) && m.next().is_none(), "nothing to do while it rests");
+        m.hud(Hud::Using, t);
+        assert!(m.drop().is_none());
+        m.hidden = true;
+        assert!(m.drop().is_none());
     }
     #[test]
     fn rests_as_a_line_and_comes_back_for_the_mouse() {

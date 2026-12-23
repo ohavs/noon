@@ -46,10 +46,16 @@ pub fn keep(name: &str, text: &str) { let p = folder().join(name); let t = p.wit
 #[derive(Clone, Copy, PartialEq)]
 pub struct Settings { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub click: bool, pub volume: bool, pub lang: bool, pub caps: bool, pub num: bool, pub power: bool, pub song: bool, pub stay: u8, pub game: bool, pub desk: bool, pub pic: Pic, pub last: &'static str, pub motion: bool, pub auto: bool, pub card: bool, pub large: bool, pub looks: [u8; 2],
     /// Screenshots of Windows show in the island, there is a shortcut of our own, and each is also saved as a file.
-    pub shots: bool, pub shot_key: bool, pub shot_file: bool }
-impl Default for Settings { fn default() -> Self { Self { rtl: true, pill: false, tuck: Tuck::Line, click: false, volume: true, lang: true, caps: true, num: true, power: true, song: true, stay: 1, game: true, desk: true, pic: Pic::Scene("dawn"), last: "dawn", motion: false, auto: true, card: false, large: false, looks: [0, 1], shots: true, shot_key: true, shot_file: false } } }
+    pub shots: bool, pub shot_key: bool, pub shot_file: bool,
+    /// Messages of other programs in the island, only who wrote, and without Windows' own window for them.
+    pub toasts: bool, pub veil: bool, pub hush: bool,
+    /// Bluetooth devices, the brightness, the microphone, who uses the camera, and the look of the bars.
+    pub blue: bool, pub light: bool, pub mic: bool, pub uses: bool, pub bars: u8 }
+impl Default for Settings { fn default() -> Self { Self { rtl: true, pill: false, tuck: Tuck::Line, click: false, volume: true, lang: true, caps: true, num: true, power: true, song: true, stay: 1, game: true, desk: true, pic: Pic::Scene("dawn"), last: "dawn", motion: false, auto: true, card: false, large: false, looks: [0, 1], shots: true, shot_key: true, shot_file: false, toasts: true, veil: false, hush: false, blue: true, light: true, mic: true, uses: true, bars: 0 } } }
 /// How large backgrounds are shown to choose from, in the small window and in the large one.
 const SIZES: [&str; 3] = ["small", "middle", "large"];
+/// How the bars of the music look.
+const BARS: [&str; 4] = ["bars", "wave", "dots", "off"];
 impl Settings {
     pub fn sight(&self) -> (bool, u8) { (self.large, self.looks[self.large as usize]) }
     fn read(text: &str) -> Self {
@@ -79,6 +85,14 @@ impl Settings {
                 "shots" => s.shots = on,
                 "shot-key" => s.shot_key = on,
                 "shot-file" => s.shot_file = v == "on",
+                "messages" => s.toasts = on,
+                "messages-hidden" => s.veil = v == "on",
+                "messages-only-here" => s.hush = v == "on",
+                "bluetooth" => s.blue = on,
+                "brightness" => s.light = on,
+                "microphone" => s.mic = on,
+                "camera" => s.uses = on,
+                "music-bars" => s.bars = BARS.iter().position(|b| *b == v).unwrap_or(0) as u8,
                 "view" => s.looks[0] = size(v),
                 "view-large" => s.looks[1] = size(v),
                 "picture" => s.pic = match scene(v) { Some(k) => Pic::Scene(k.id), None if v == "own" => Pic::Own, None => Pic::Scene("dawn") },
@@ -93,12 +107,13 @@ impl Settings {
         let on = |v| if v { "on" } else { "off" };
         [
             ("language", if self.rtl { "he" } else { "en" }), ("shape", if self.pill { "pill" } else { "attached" }), ("rest", match self.tuck { Tuck::Line => "line", Tuck::Gone => "hidden", Tuck::Full => "full" }), ("opens", if self.click { "click" } else { "hover" }),
+            ("messages", on(self.toasts)), ("messages-hidden", on(self.veil)), ("messages-only-here", on(self.hush)), ("bluetooth", on(self.blue)), ("brightness", on(self.light)), ("microphone", on(self.mic)), ("camera", on(self.uses)), ("music-bars", BARS[self.bars.min(3) as usize]),
             ("volume", on(self.volume)), ("keyboard", on(self.lang)), ("caps", on(self.caps)), ("num", on(self.num)), ("stay", ["short", "usual", "long"][self.stay as usize]), ("power", on(self.power)), ("song", on(self.song)), ("game", on(self.game)),
             ("desk", on(self.desk)), ("picture", match self.pic { Pic::Scene(id) => id, Pic::Own => "own" }), ("background", self.last), ("motion", on(self.motion)), ("updates", on(self.auto)), ("card", on(self.card)), ("large", on(self.large)), ("view", SIZES[self.looks[0] as usize]), ("view-large", SIZES[self.looks[1] as usize]), ("shots", on(self.shots)), ("shot-key", on(self.shot_key)), ("shot-file", on(self.shot_file)),
         ].iter().map(|(k, v)| format!("{k} {v}\n")).collect()
     }
     fn write(&self) { keep("settings.txt", &self.text()) }
-    fn manner(&self) -> Manner { Manner { rtl: self.rtl, pill: self.pill, tuck: self.tuck, by_click: self.click, volume: self.volume, lang: self.lang, caps: self.caps, num: self.num, power: self.power, song: self.song, stay: [0.65, 1.0, 1.9][self.stay as usize] } }
+    fn manner(&self) -> Manner { Manner { rtl: self.rtl, pill: self.pill, tuck: self.tuck, by_click: self.click, volume: self.volume, lang: self.lang, caps: self.caps, num: self.num, power: self.power, song: self.song, stay: [0.65, 1.0, 1.9][self.stay as usize], toasts: self.toasts, veil: self.veil, blue: self.blue, light: self.light, mic: self.mic, uses: self.uses, look: self.bars } }
 }
 
 /// Which Windows this is, by the number of its build.
@@ -119,6 +134,8 @@ fn reg(name: PCWSTR) -> String {
 struct App {
     set: Settings, doc: Desk, look: Look, layer: Option<Layer>, tried: Vec<(Way, String)>, minute: (u16, u16), plain: bool, frames: Vec<f32>, studio: Option<Studio>, prefs: Option<Prefs>,
     key: (i32, i32, u32, String), here: Option<Home>, ask: Option<std::sync::mpsc::Sender<()>>, leaving: bool,
+    /// The programs that send messages, how to learn who they are, and whether Windows' own window for them is off now.
+    writers: Vec<(String, String)>, find: Option<std::sync::mpsc::Receiver<Vec<(String, String)>>>, hushing: bool,
     /// The background editor, and screenshots.
     easel: Option<Easel>, shots: Shots,
     /// A background being fetched and drawn aside, when to try again after it failed, and what the layer was made from.
@@ -345,7 +362,34 @@ impl App {
     fn facts(&self, n: &Notch) -> Facts {
         // All that is ours, also what Windows put aside: the strict number. Whole tenths, so the window is drawn again only when a number on it really changes.
         let round = |b: usize| b / 104_857 * 104_857;
-        Facts { set: self.set, startup: self.here.as_ref().map(|_| setup::starts_with_windows()), updates: self.ask.is_some(), ready: n.d.update.clone(), rest: self.rest.map(|r| round(r.1)), free: n.free, games: self.games.clone(), now: round(services::memory().1) }
+        Facts { set: self.set, startup: self.here.as_ref().map(|_| setup::starts_with_windows()), updates: self.ask.is_some(), ready: n.d.update.clone(), rest: self.rest.map(|r| round(r.1)), free: n.free, mic_free: n.mic_free, access: crate::ears::ACCESS.load(std::sync::atomic::Ordering::Relaxed), writers: self.writers.iter().map(|w| (w.1.clone(), n.choice.lets(&w.0))).collect(), games: self.games.clone(), now: round(services::memory().1) }
+    }
+    /// Asks aside which programs send messages: Windows takes a while to tell their names.
+    fn writers(&mut self) {
+        if self.find.is_some() { return }
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.find = Some(rx);
+        let _ = std::thread::Builder::new().name("writers".into()).spawn(move || {
+            unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
+            let _ = tx.send(crate::ears::programs());
+            services::wake();
+            unsafe { CoUninitialize() }
+        });
+    }
+    /// Keeps Windows' own window for messages off for exactly those that show in the island, and puts back what was there before for all others.
+    fn messages(&mut self, n: &mut Notch, end: bool) {
+        if let Some(Ok(w)) = self.find.as_ref().map(|f| f.try_recv()) { (self.find, self.writers) = (None, w); self.hushing = false }
+        let new = std::mem::take(&mut n.wrote);
+        let on = !end && self.set.toasts && self.set.hush && crate::ears::ACCESS.load(std::sync::atomic::Ordering::Relaxed) == 1;
+        if new.is_empty() && on == self.hushing && !n.turned { return }
+        if on && self.writers.is_empty() { self.writers() }
+        (self.hushing, n.turned) = (on, false);
+        let was = n.choice.clone();
+        let mut keep = vec![];
+        for (k, v) in std::mem::take(&mut n.choice.hushed) { if on && n.choice.lets(&k) { keep.push((k, v)) } else { crate::ears::banner(&k, v); } }
+        if on { for k in self.writers.iter().map(|w| &w.0).chain(&new) { if n.choice.lets(k) && !keep.iter().any(|h| h.0 == *k) { let v = crate::ears::banner(k, Some(0)); if v != Some(0) { keep.push((k.clone(), v)) } } } }
+        n.choice.hushed = keep;
+        if n.choice != was { crate::app::keep("messages.txt", &n.choice.text()) }
     }
     /// Lets the settings window work and does what was pressed there. Returns when it wants to be asked again.
     fn prefs(&mut self, n: &mut Notch) -> Option<f64> {
@@ -360,6 +404,16 @@ impl App {
         let s = &mut self.set;
         match w {
             Want::Page(_) => {}
+            Want::Toasts => s.toasts ^= true,
+            Want::Veil => s.veil ^= true,
+            Want::Hush => s.hush ^= true,
+            Want::Blue => s.blue ^= true,
+            Want::Light => s.light ^= true,
+            Want::Mic => s.mic ^= true,
+            Want::Uses => s.uses ^= true,
+            Want::Bars(v) => s.bars = v,
+            Want::Writer(i) => if let Some(w) = self.writers.get(i as usize) { n.choice.turn(&w.0); n.turned = true; keep("messages.txt", &n.choice.text()) },
+            Want::Allow => unsafe { ShellExecuteW(None, w!("open"), w!("ms-settings:privacy-notifications"), None, None, SW_SHOWNORMAL); },
             Want::Close => self.prefs = None,
             Want::Large => s.large ^= true,
             Want::Size(v) => s.looks[1] = v,
@@ -404,7 +458,7 @@ impl App {
         n.listen(set.shots, set.shot_key);
         // Turning a moment on shows what it looks like, and where.
         let on = |a: bool, b: bool| a && !b;
-        let show = if on(set.volume, was.volume) || set.stay != was.stay { Some(Hud::Volume) } else if on(set.lang, was.lang) { Some(Hud::Lang) } else if on(set.caps, was.caps) { Some(Hud::Caps) } else if on(set.num, was.num) { Some(Hud::Num) } else if on(set.power, was.power) { Some(if n.d.battery.is_some_and(|b| b.1) { Hud::Charge } else { Hud::Unplugged }) } else { None };
+        let show = if on(set.volume, was.volume) || set.stay != was.stay { Some(Hud::Volume) } else if on(set.toasts, was.toasts) || set.toasts && set.veil != was.veil { Some(Hud::Toast) } else if on(set.blue, was.blue) { Some(Hud::Blue) } else if on(set.light, was.light) { Some(Hud::Light) } else if on(set.mic, was.mic) { Some(Hud::Mic) } else if on(set.uses, was.uses) { Some(Hud::Using) } else if on(set.lang, was.lang) { Some(Hud::Lang) } else if on(set.caps, was.caps) { Some(Hud::Caps) } else if on(set.num, was.num) { Some(Hud::Num) } else if on(set.power, was.power) { Some(if n.d.battery.is_some_and(|b| b.1) { Hud::Charge } else { Hud::Unplugged }) } else { None };
         if let Some(h) = show { n.example(h) }
         if set.card != was.card {
             CARD.store(set.card, std::sync::atomic::Ordering::Relaxed);
@@ -478,8 +532,11 @@ pub fn start() -> Result<()> {
     let plain = has("--plain").is_some();
     let mut n = Notch::new(set.manner(), plain)?;
     let (look, doc) = App::kept(set.pic, &Desk::default());
-    let mut app = App { set, doc, look, easel: None, shots: Shots::default(), job: None, retry: None, shows: None, redone: false, layer: None, tried: vec![], minute: (99, 99), plain, frames: vec![], studio: None, prefs: None, key: Default::default(), here, ask: None, leaving: false, watch: if has("--back-by-hand").is_some() { Watch::but_not_this() } else { Watch::default() }, games: game::notes(), bye: None, lost: -99.0, rest: None, looked: 0.0 };
+    let mut app = App { set, doc, look, writers: vec![], find: None, hushing: false, easel: None, shots: Shots::default(), job: None, retry: None, shows: None, redone: false, layer: None, tried: vec![], minute: (99, 99), plain, frames: vec![], studio: None, prefs: None, key: Default::default(), here, ask: None, leaving: false, watch: if has("--back-by-hand").is_some() { Watch::but_not_this() } else { Watch::default() }, games: game::notes(), bye: None, lost: -99.0, rest: None, looked: 0.0 };
     n.listen(app.set.shots, app.set.shot_key);
+    n.choice = noon::toast::Choice::read(&std::fs::read_to_string(folder().join("messages.txt")).unwrap_or_default());
+    // What an earlier run left silenced is put right by the first look.
+    n.turned = true;
     win::tray(n.feel(), true, 1, "Noon");
     if let Some(t) = timer { n.go_on(t) }
     let mut back = has("--back-by-hand").or(has("--game-over")).is_some();
@@ -496,6 +553,8 @@ pub fn start() -> Result<()> {
     let mut script_edit = has("--edit").is_some();
     let mut script_scenes = has("--backgrounds").is_some();
     let mut script_shot = has("--screenshot").map(|i| get(i + 1).parse::<f64>().unwrap_or(1.0));
+    #[cfg(debug_assertions)]
+    if let Some(i) = has("--moments") { crate::fake::moments(n.post.clone(), get(i + 1)) }
     #[cfg(debug_assertions)]
     let mut script_menu = has("--menu").is_some();
     app.layer(n.now());
@@ -523,7 +582,7 @@ pub fn start() -> Result<()> {
                 app.shots.on(n, &set, e, plain);
                 match e {
                     Ev::Tray => { app.menu(n); again = Some(0.0) }
-                    Ev::Settings => match &app.prefs { Some(p) => p.front(), None => match Prefs::open(app.set.rtl, app.plain, app.set.large) { Ok(p) => app.prefs = Some(p), Err(e) => log(&format!("settings: {e:?}")) } },
+                    Ev::Settings => match &app.prefs { Some(p) => p.front(), None => match Prefs::open(app.set.rtl, app.plain, app.set.large) { Ok(p) => { app.prefs = Some(p); app.writers() } Err(e) => log(&format!("settings: {e:?}")) } },
                     Ev::Hotkey(win::KEY_EDIT) => app.edit(n),
                     Ev::Hotkey(win::KEY_GAME) => app.play(n, 0),
                     Ev::Update => if app.update(n) { win::note(Ev::Quit); again = Some(0.0) },
@@ -561,6 +620,7 @@ pub fn start() -> Result<()> {
             if n.asleep() && app.prefs.is_none() && app.studio.is_none() && app.easel.is_none() && app.job.is_none() && !app.shots.busy() { if app.looked == 0.0 { app.looked = now + 8.0 } else if now >= app.looked { app.rest = Some(services::memory()); app.looked = now + 60.0 } } else { app.looked = 0.0 }
             if let Some((t, _)) = app.bye { again = Some(again.unwrap_or(1.0).min((t - now).max(0.0))) }
             if let Some(a) = app.job(n, now) { again = Some(again.unwrap_or(1.0).min(a)) }
+            app.messages(n, false);
             let (set, plain) = (app.set, app.plain);
             if let Some(a) = app.shots.run(n, &set, plain) { again = Some(again.unwrap_or(1.0).min(a)) }
             if let Some(a) = app.easel(n, now) { again = Some(again.unwrap_or(1.0).min(a)) }
@@ -598,6 +658,8 @@ pub fn start() -> Result<()> {
     };
     app.report(&n);
     win::tray(n.feel(), false, 1, "");
+    // Nobody shows messages now: Windows does again. In a game nobody should.
+    if !app.leaving { app.messages(&mut n, true) }
     app.rescue(n.now());
     app.shots.rescue(&mut n);
     (app.studio, app.prefs, app.easel, app.layer) = (None, None, None, None);

@@ -22,7 +22,9 @@ pub static UI: AtomicIsize = AtomicIsize::new(0);
 pub fn wake() { let h = UI.load(Ordering::Relaxed); if h != 0 { unsafe { let _ = PostMessageW(Some(HWND(h as _)), WAKE, WPARAM(0), LPARAM(0)); } } }
 
 pub struct Track { pub title: String, pub artist: String, pub playing: bool, pub pos: f32, pub dur: f32, pub art: Option<Vec<u8>>, pub new: bool }
-pub enum News { Volume(f32, bool), Device, Music(Option<Track>), Update(crate::update::Found), Snap(crate::snap::Mail) }
+pub enum News { Volume(f32, bool), Device, Music(Option<Track>), Update(crate::update::Found), Snap(crate::snap::Mail),
+    /// The microphone was silenced or not; the brightness now, if any screen lets us; a message of another program with its picture; who uses the camera; a Bluetooth device.
+    Mic(bool), Light(Option<f32>), Toast(noon::toast::Toast, Option<crate::gfx::Pixels>), Uses(Vec<noon::gear::Use>), Blue(crate::ears::Blue) }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Order { Toggle, Next, Prev, Seek(f32), Look }
 
@@ -39,26 +41,36 @@ impl IAudioEndpointVolumeCallback_Impl for OnVolume_Impl {
         Ok(())
     }
 }
+#[implement(IAudioEndpointVolumeCallback)]
+struct OnMic(Post);
+impl IAudioEndpointVolumeCallback_Impl for OnMic_Impl {
+    fn OnNotify(&self, d: *mut AUDIO_VOLUME_NOTIFICATION_DATA) -> Result<()> {
+        if let Some(d) = unsafe { d.as_ref() } { self.0.send(News::Mic(d.bMuted.as_bool())) }
+        Ok(())
+    }
+}
 #[implement(IMMNotificationClient)]
 struct OnDevice(Post);
 impl IMMNotificationClient_Impl for OnDevice_Impl {
     fn OnDeviceStateChanged(&self, _: &PCWSTR, _: DEVICE_STATE) -> Result<()> { Ok(()) }
     fn OnDeviceAdded(&self, _: &PCWSTR) -> Result<()> { Ok(()) }
     fn OnDeviceRemoved(&self, _: &PCWSTR) -> Result<()> { Ok(()) }
-    fn OnDefaultDeviceChanged(&self, flow: EDataFlow, role: ERole, _: &PCWSTR) -> Result<()> {
-        if flow == eRender && role == eMultimedia { self.0.send(News::Device) }
+    fn OnDefaultDeviceChanged(&self, _: EDataFlow, role: ERole, _: &PCWSTR) -> Result<()> {
+        if role == eMultimedia { self.0.send(News::Device) }
         Ok(())
     }
     fn OnPropertyValueChanged(&self, _: &PCWSTR, _: &windows::Win32::Foundation::PROPERTYKEY) -> Result<()> { Ok(()) }
 }
-pub struct Audio { all: IMMDeviceEnumerator, on: IAudioEndpointVolumeCallback, _dev: IMMNotificationClient, vol: Option<IAudioEndpointVolume>, meter: Option<IAudioMeterInformation> }
+pub struct Audio { all: IMMDeviceEnumerator, on: IAudioEndpointVolumeCallback, _dev: IMMNotificationClient, vol: Option<IAudioEndpointVolume>, meter: Option<IAudioMeterInformation>,
+    /// The microphone, only while somebody wants to know about it.
+    mic: Option<IAudioEndpointVolume>, on_mic: IAudioEndpointVolumeCallback, ears: bool }
 impl Audio {
     pub fn new(post: Post) -> Result<Self> {
         unsafe {
             let all: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
             let dev: IMMNotificationClient = OnDevice(post.clone()).into();
             let _ = all.RegisterEndpointNotificationCallback(&dev);
-            let mut a = Self { all, on: OnVolume(post).into(), _dev: dev, vol: None, meter: None };
+            let mut a = Self { all, on: OnVolume(post.clone()).into(), _dev: dev, vol: None, meter: None, mic: None, on_mic: OnMic(post).into(), ears: false };
             a.follow();
             Ok(a)
         }
@@ -72,6 +84,26 @@ impl Audio {
             self.vol = d.Activate(CLSCTX_ALL, None).ok();
             self.meter = d.Activate(CLSCTX_ALL, None).ok();
             if let Some(v) = &self.vol { let _ = v.RegisterControlChangeNotify(&self.on); }
+        }
+        self.hear(self.ears);
+    }
+    /// Listens to whether the microphone is silenced, or stops to.
+    pub fn hear(&mut self, on: bool) {
+        self.ears = on;
+        unsafe {
+            if let Some(v) = self.mic.take() { let _ = v.UnregisterControlChangeNotify(&self.on_mic); }
+            if on { self.mic = self.all.GetDefaultAudioEndpoint(eCapture, eMultimedia).ok().and_then(|d| d.Activate(CLSCTX_ALL, None).ok()); }
+            if let Some(v) = &self.mic { let _ = v.RegisterControlChangeNotify(&self.on_mic); }
+        }
+    }
+    pub fn hears(&self) -> bool { self.ears }
+    /// Whether the microphone is silenced. None: there is no microphone.
+    pub fn hushed(&self) -> Option<bool> { unsafe { self.mic.as_ref()?.GetMute().ok().map(|b| b.as_bool()) } }
+    /// Silences every microphone, or none, for all programs.
+    pub fn hush(&self, on: bool) {
+        unsafe {
+            let Ok(all) = self.all.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE) else { return };
+            for i in 0..all.GetCount().unwrap_or(0) { if let Ok(v) = all.Item(i).and_then(|d| d.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None)) { let _ = v.SetMute(on, std::ptr::null()); } }
         }
     }
     pub fn level(&self) -> Option<(f32, bool)> { let v = self.vol.as_ref()?; unsafe { Some((v.GetMasterVolumeLevelScalar().ok()?, v.GetMute().ok()?.as_bool())) } }
@@ -190,6 +222,31 @@ fn picture(r: &windows::Storage::Streams::IRandomAccessStreamReference) -> Resul
     let mut v = vec![0; n as usize];
     d.ReadBytes(&mut v)?;
     Ok(v)
+}
+
+/// Puts words on the clipboard. A code is kept out of what Windows remembers of it.
+pub fn copy(h: HWND, text: &str) -> bool {
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::DataExchange::*;
+    use windows::Win32::System::Memory::*;
+    use windows::core::w;
+    let put = |kind: u32, bytes: &[u8]| unsafe {
+        let Ok(m) = GlobalAlloc(GMEM_MOVEABLE, bytes.len()) else { return false };
+        let p = GlobalLock(m);
+        if p.is_null() { return false }
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), p.cast(), bytes.len());
+        let _ = GlobalUnlock(m);
+        SetClipboardData(kind, Some(HANDLE(m.0))).is_ok()
+    };
+    unsafe {
+        // Another program may hold it for a moment.
+        if !(0..5).any(|i| { if i > 0 { std::thread::sleep(Duration::from_millis(8)) } OpenClipboard(Some(h)).is_ok() }) { return false }
+        let _ = EmptyClipboard();
+        let ok = put(13, &text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<u8>>());
+        for n in [w!("CanIncludeInClipboardHistory"), w!("CanUploadToCloudClipboard")] { put(RegisterClipboardFormatW(n), &[0; 4]); }
+        let _ = CloseClipboard();
+        ok
+    }
 }
 
 // ---------- small questions ----------

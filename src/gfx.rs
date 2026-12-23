@@ -26,6 +26,10 @@ pub const fn hex(c: u32, a: f32) -> Rgba {
     [((c >> 16) & 255) as f32 / 255.0, ((c >> 8) & 255) as f32 / 255.0, (c & 255) as f32 / 255.0, a]
 }
 pub const fn white(a: f32) -> Rgba { [1.0, 1.0, 1.0, a] }
+/// Whether words are read from the right: by the first letter, or by the mark before it.
+fn leans(s: &str) -> bool { match s.chars().next() { Some('\u{200f}') => true, Some('\u{200e}') => false, _ => s.chars().find(|c| c.is_alphabetic()).is_some_and(|c| ('\u{590}'..='\u{6ff}').contains(&c)) } }
+/// Between two colours.
+pub fn blend(a: Rgba, b: Rgba, k: f32) -> Rgba { std::array::from_fn(|i| a[i] + (b[i] - a[i]) * k) }
 pub fn fade(c: Rgba, a: f32) -> Rgba { [c[0], c[1], c[2], c[3] * a] }
 
 /// Whether to draw with the graphics card. Its driver brings along a few hundred megabytes of its own into our process, so by default Windows draws for us on the processor.
@@ -436,7 +440,7 @@ impl Gfx {
         unsafe {
             let f = self.dev.ty.dwrite.CreateTextFormat(w!("Google Sans"), &self.dev.ty.fonts, DWRITE_FONT_WEIGHT(weight as i32), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("he-IL")).ok()?;
             f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP).ok()?;
-            let rtl = s.chars().find(|c| c.is_alphabetic()).is_some_and(|c| ('\u{590}'..='\u{6ff}').contains(&c));
+            let rtl = leans(s);
             f.SetReadingDirection(if rtl { DWRITE_READING_DIRECTION_RIGHT_TO_LEFT } else { DWRITE_READING_DIRECTION_LEFT_TO_RIGHT }).ok()?;
             let sign = self.dev.ty.dwrite.CreateEllipsisTrimmingSign(&f).ok();
             let _ = f.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 }, sign.as_ref());
@@ -459,6 +463,14 @@ impl Gfx {
             c.insert(key, (l.clone(), wd));
             Some((l, wd))
         }
+    }
+    /// Breaks words into two lines where they fit. The second keeps the direction of the whole.
+    pub fn split(&self, s: &str, size: f32, weight: u32, max: f32) -> (String, String) {
+        if self.width(s, size, weight) <= max { return (s.into(), String::new()) }
+        let mut at = 0;
+        for (i, _) in s.char_indices().filter(|c| c.1 == ' ') { if self.width(&s[..i], size, weight) > max { break } at = i }
+        if at == 0 { return (s.into(), String::new()) }
+        (s[..at].into(), format!("{}{}", if leans(s) { '\u{200f}' } else { '\u{200e}' }, s[at..].trim_start()))
     }
     /// One line of text, vertically centred on `cy`. Returns its width.
     pub fn text(&self, s: &str, x: f32, cy: f32, size: f32, weight: u32, c: Rgba, at: At, max: f32) -> f32 {

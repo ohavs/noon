@@ -33,7 +33,7 @@ function Mem($id) {
   '{0:N1} MB (all {1:N1} MB, with shared parts {2:N1} MB)' -f ($w / 1MB), ($p.PrivateMemorySize64 / 1MB), ($p.WorkingSet64 / 1MB)
 }
 # Where something in the settings window is on screen.
-function Pref($x, $y) { Point ([int]($mid - 405 + 40 + $x)) ([int]([U]::GetSystemMetrics(1) / 2 - 293 + 40 + $y)); Start-Sleep -Milliseconds 300; Click; Start-Sleep -Milliseconds 900 }
+function Pref($x, $y) { Point ([int]($mid - 405 + 40 + $x)) ([int]([U]::GetSystemMetrics(1) / 2 - 316 + 40 + $y)); Start-Sleep -Milliseconds 300; Click; Start-Sleep -Milliseconds 900 }
 # The same for the background editor.
 function Easel($x, $y) { Point ([int]($mid - 602 + $x)) ([int]([U]::GetSystemMetrics(1) / 2 - 328 + $y)); Start-Sleep -Milliseconds 200 }
 function Easel2($x, $y) { Point ([int]($mid - 602 + $x)) ([int]([U]::GetSystemMetrics(1) / 2 - 328 + $y)); Start-Sleep -Milliseconds 16 }

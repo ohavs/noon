@@ -14,7 +14,9 @@ const RED: Rgba = hex(0xff6b57, 1.0);
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Act { Go(Page), Play, Next, Prev, Seek, Timer, Mode(u8), Ruler, Update,
     /// Back to the screenshots at hand; one of them; and what can be done with the last.
-    Shots, Shot(u8), Edit, Keep, Clear, Way(u8), Cancel }
+    Shots, Shot(u8), Edit, Keep, Clear, Way(u8), Cancel,
+    /// A message: open its program, copy its code, or send it away. The brightness, and the microphone.
+    Open, Code, Shut, Slide, Mic }
 #[derive(Clone, Copy)]
 pub struct Hit { pub x: f32, pub y: f32, pub w: f32, pub h: f32, pub act: Act }
 
@@ -30,8 +32,16 @@ pub struct Data {
     pub update: Option<String>, pub note: (&'static str, String),
     /// Screenshots at hand, the way to choose the next one, the seconds before it, and whether the last was copied and saved.
     pub shots: Vec<crate::snap::Shot>, pub way: u8, pub count: f32, pub done: (bool, bool),
+    /// The bars of what plays, low tones first, and how they look: bars, a wave, dots, or none.
+    pub bars: [f32; crate::listen::BARS], pub look: u8,
+    /// Messages of other programs: the ones on show, the picture of the last, its code, whether that was copied, and whether only the program is told.
+    pub pile: noon::toast::Pile, pub sign: Option<(crate::gfx::Pixels, Option<ID2D1Bitmap1>)>, pub code: Option<String>, pub copied: bool, pub veil: bool,
+    /// The device that came or went, the brightness, whether the microphone is silenced, and who uses it or the camera.
+    pub blue: Option<crate::ears::Blue>, pub light: Spring, pub hushed: bool, pub uses: Vec<noon::gear::Use>, pub sample: bool,
     pub hover: Option<Act>, pub down: Option<Act>,
 }
+/// Green for the camera, orange for the microphone alone.
+pub fn lamp(uses: &[noon::gear::Use]) -> Rgba { if uses.iter().any(|u| u.cam) { GREEN } else { hex(0xffa042, 1.0) } }
 
 impl Data {
     /// What the resting line tells: how much of the timer is left, or how far the song is.
@@ -43,6 +53,7 @@ impl Data {
         match v {
             View::Page(Page::Focus) | View::Rest(Rest::Timer) | View::Hud(Hud::TimerDone) => TIMER,
             View::Hud(Hud::LowBattery) => RED,
+            View::Hud(Hud::Light) => hex(0xffd38a, 1.0),
             View::Hud(_) => GREEN,
             _ => self.media.as_ref().map_or(hex(0x8fb4ff, 1.0), |m| m.tint),
         }
@@ -221,6 +232,7 @@ impl Ctx<'_> {
         if self.d.media.is_some() { self.halo(s) }
         let w = 262.0;
         let x = self.x(188.0, w);
+        if self.m.band > 0.0 && self.d.media.is_some() { let (y, h) = (222.0, self.m.band + 14.0); self.piece(How::Rise, self.w / 2.0, y + h, |c| c.bars(20.0, y, c.w - 40.0, h, false)) }
         self.piece(How::Rise, x + w / 2.0, 135.0, |c| match &c.d.media {
             Some(m) => {
                 c.start(&m.title, 188.0, 81.4, 20.0, 700, INK, w);
@@ -300,6 +312,7 @@ impl Ctx<'_> {
                 });
             }
             Rest::Music => {
+                if self.d.look < 3 { let x = if self.m.rtl { 11.0 } else { self.w - 65.0 }; return self.piece(How::Rise, x + 27.0, 18.0, |c| c.bars(x, 6.0, 54.0, 24.0, true)) }
                 let x = if self.m.rtl { 13.0 } else { self.w - 38.0 };
                 self.piece(How::Rise, x + 12.5, 18.0, |c| {
                     let t = c.d.tint(c.v);
@@ -307,6 +320,125 @@ impl Ctx<'_> {
                 });
             }
             Rest::Timer => self.piece(How::Rise, self.x(self.w - 30.0, 0.0), 18.0, |c| { c.end(&mmss(c.d.timer.shown()), 14.0, 18.0, 13.5, 600, TIMER); }),
+        }
+    }
+    /// What plays, low tones on the left. Large it stands on the edge of the island, small it is as high as the cover beside it.
+    fn bars(&mut self, x: f32, y: f32, w: f32, h: f32, small: bool) {
+        let (t, all) = (self.d.tint(self.v), &self.d.bars);
+        let n = match (self.d.look, small) { (1, true) => 10, (_, true) => 5, (0, _) => 34, (1, _) => 24, _ => 30 };
+        // Fewer bars than were heard: each takes the strongest of its share.
+        let v: Vec<f32> = (0..n).map(|i| { let (a, b) = (i * all.len() / n, ((i + 1) * all.len() / n).max(i * all.len() / n + 1)); all[a..b].iter().copied().fold(0.0, f32::max) }).collect();
+        let (p, tone) = (w / n as f32, |i: usize| blend(t, [0.80, 0.90, 1.0, 1.0], 0.55 * i as f32 / n as f32));
+        match self.d.look {
+            0 => for (i, v) in v.iter().enumerate() {
+                let bw = if small { 4.0 } else { p * 0.52 };
+                let b = (v * (h - if small { 4.0 } else { 6.0 })).max(bw);
+                self.g.bar(x + i as f32 * p + (p - bw) / 2.0, if small { y + (h - b) / 2.0 } else { y + h - b - 8.0 }, bw, b + if small { 0.0 } else { 20.0 }, bw / 2.0, tone(i));
+            },
+            1 => for (k, a) in [(0.3, 0.22), (0.62, 0.4), (1.0, 1.0)].into_iter().skip(if small { 2 } else { 0 }) {
+                let m = y + if small { h / 2.0 } else { h * 0.44 };
+                let at = |i: usize| m - if i % 2 == 1 { -1.0 } else { 1.0 } * v[i] * k * h * if small { 0.8 } else { 0.74 } * (std::f32::consts::PI * (i as f32 + 0.5) / (n as f32 + 1.0)).sin().sqrt();
+                // Bent lines are cut into short straight ones: sharp turns of a drawn curve grow thorns.
+                let (mut path, mut from) = (vec![shape::Seg::M((x, m))], (x, m));
+                for i in 0..n {
+                    let (a, b) = (x + (i as f32 + 0.5) * p, x + (i as f32 + 1.5) * p);
+                    let (mid, to) = ((a, at(i)), if i == n - 1 { (x + w, m) } else { ((a + b) / 2.0, (at(i) + at(i + 1)) / 2.0) });
+                    for j in 1..=6 { let k = j as f32 / 6.0; let q = |a: f32, b: f32, c: f32| (1.0 - k) * (1.0 - k) * a + 2.0 * k * (1.0 - k) * b + k * k * c; path.push(shape::Seg::L((q(from.0, mid.0, to.0), q(from.1, mid.1, to.1)))) }
+                    from = to;
+                }
+                self.g.stroke(&path, fade(blend(t, WHITE, 0.15), a), if small { 2.2 } else { 3.0 });
+            },
+            _ => {
+                let rows = if small { 4 } else { 6 };
+                let q = ((h - if small { 0.0 } else { 12.0 }) / rows as f32).min(p);
+                for (i, v) in v.iter().enumerate() { for j in 0..rows {
+                    let on = v * rows as f32 > j as f32 + 0.2;
+                    self.g.dot(x + (i as f32 + 0.5) * p, y + (h - if small { 0.0 } else { 12.0 }) - (j as f32 + 0.5) * q, p.min(q) * 0.3, if on { tone(i) } else { white(0.12) });
+                } }
+            }
+        }
+    }
+    /// The picture of a program, or its first letter on a colour of its own.
+    fn sign(&mut self, x: f32, y: f32, s: f32) {
+        let Some(t) = self.d.pile.all.last() else { return };
+        match self.d.sign.as_ref().and_then(|s| s.1.as_ref()) {
+            Some(b) => self.g.image(b, x, y, s, s),
+            None => {
+                let c = noon::toast::colour(&t.key);
+                self.g.tile(x, y, s, s, s * 0.27, hex(c, 1.0));
+                match t.app.chars().find(|c| c.is_alphanumeric()) { Some(l) => { self.g.text(&l.to_uppercase().to_string(), x + s / 2.0, y + s / 2.0, s * 0.46, 700, WHITE, At::Mid, s); } None => self.g.icon("message-circle", x + s * 0.24, y + s * 0.24, s * 0.52, WHITE, false) }
+            }
+        }
+    }
+    fn toast(&mut self) {
+        let (h, rtl) = (self.m.size(self.v).1, self.m.rtl);
+        let (cy, n) = (h / 2.0, self.d.pile.all.len());
+        let Some(last) = self.d.pile.all.last().cloned() else { return };
+        self.hit(0.0, 0.0, self.w, h, Act::Open);
+        let x = self.x(16.0, 46.0);
+        self.piece(How::Pop, x + 23.0, cy, |c| c.sign(x, cy - 23.0, 46.0));
+        // Away with it, at the far end.
+        let shut = self.x(self.w - 46.0, 34.0);
+        let mut room = self.w - 76.0 - 56.0;
+        if self.d.code.is_some() && !self.d.veil {
+            let name = match (self.d.copied, rtl) { (true, true) => "הועתק", (true, _) => "Copied", (_, true) => "העתק קוד", _ => "Copy code" };
+            let w = self.g.width(if rtl { "העתק קוד" } else { "Copy code" }, 14.0, 700) + 54.0;
+            let bx = self.x(self.w - 54.0 - w, w);
+            room -= w + 10.0;
+            self.piece(How::Pop, bx + w / 2.0, cy, |c| {
+                let d = if c.d.down == Some(Act::Code) { 1.2 } else { 0.0 };
+                c.g.bar(bx + d, cy - 20.0 + d, w - 2.0 * d, 40.0 - 2.0 * d, 18.0, if c.d.hover == Some(Act::Code) { WHITE } else { hex(0xe9ebef, 1.0) });
+                c.g.icon(if c.d.copied { "check" } else { "copy" }, if rtl { bx + w - 32.0 } else { bx + 16.0 }, cy - 8.0, 16.0, hex(0x0c0d11, 1.0), false);
+                c.g.text(name, if rtl { bx + w - 39.0 } else { bx + 39.0 }, cy, 14.0, 700, hex(0x0c0d11, 1.0), if rtl { At::Right } else { At::Left }, w);
+                c.hit(bx - 3.0, cy - 26.0, w + 6.0, 52.0, Act::Code);
+            });
+        }
+        let one = |s: String| (s, String::new());
+        let new = match (n, rtl) { (1, true) => "הודעה חדשה".into(), (1, _) => "New message".into(), (_, true) => format!("{n} הודעות חדשות"), _ => format!("{n} new messages") };
+        let (title, (a, b)) = if self.d.veil { (if self.d.pile.one().is_some() { last.app.clone() } else { "Noon".into() }, one(new)) }
+            else if n > 1 && self.d.code.is_none() { (new, one(self.d.pile.names())) }
+            else { (if last.title.is_empty() { last.app.clone() } else { last.title.clone() }, if self.d.code.is_some() { one(noon::toast::joined(&last.body)) } else { self.g.split(&last.body, 14.0, 400, room) }) };
+        let when = n == 1 && self.d.code.is_none() && !self.d.veil;
+        self.piece(How::Rise, self.x(180.0, 0.0), cy, |c| {
+            let word = if rtl { "עכשיו" } else { "now" };
+            let side = if when { c.g.width(word, 12.5, 400) + 10.0 } else { 0.0 };
+            let top = if b.is_empty() { cy - 10.5 } else { cy - 20.0 };
+            let l = c.start(&title, 76.0, top, 15.5, 700, INK, room - side);
+            if when { c.start(word, 76.0 + l + 9.0, top + 0.5, 12.5, 400, MUTE, 80.0); }
+            if a.is_empty() { return }
+            c.start(&a, 76.0, if b.is_empty() { cy + 11.5 } else { cy + 1.5 }, 14.0, 400, if b.is_empty() && !when { MUTE } else { white(0.86) }, room);
+            if !b.is_empty() { c.start(&b, 76.0, cy + 21.0, 14.0, 400, white(0.86), room); }
+        });
+        self.piece(How::Rise, shut + 17.0, cy, |c| c.button("x", shut + 17.0, cy, 34.0, 16.0, Act::Shut));
+    }
+    fn blue(&mut self) {
+        use crate::ears::Told;
+        use noon::gear::Kind;
+        let Some(b) = self.d.blue.clone() else { return };
+        let (h, rtl) = (self.m.size(self.v).1, self.m.rtl);
+        let cy = h / 2.0;
+        let of = |f: &'static str, k: &'static str, m: &'static str| match b.kind { Kind::Ears => f, Kind::Keys => k, _ => m };
+        if b.told == Told::Off {
+            let x = self.x(18.0, 22.0);
+            self.piece(How::Rise, x + 11.0, cy, |c| c.g.icon(b.kind.icon(), x, cy - 11.0, 22.0, MUTE, false));
+            let word = if rtl { of("התנתקו", "התנתקה", "התנתק") } else { "Disconnected" };
+            let w = self.g.width(word, 13.0, 400);
+            let room = self.w - 52.0 - 20.0 - w - 12.0;
+            self.piece(How::Rise, self.x(120.0, 0.0), cy, |c| { c.start(&b.name, 52.0, cy, 15.0, 600, INK, room); });
+            return self.piece(How::Rise, self.x(self.w - 40.0, 0.0), cy, |c| { c.end(word, 20.0, cy, 13.0, 400, MUTE); });
+        }
+        let (low, x) = (b.battery.is_some_and(|v| v < 20), self.x(18.0, 40.0));
+        self.piece(How::Pop, x + 20.0, cy, |c| c.g.icon(b.kind.icon(), x, cy - 20.0, 40.0, if low { RED } else { WHITE }, false));
+        let room = self.w - 74.0 - if b.battery.is_some() { 82.0 } else { 20.0 };
+        let say = match (b.told, rtl) { (Told::Low, true) => "כדאי להטעין בקרוב", (Told::Low, _) => "Charge it soon", (_, true) => of("מחוברות", "מחוברת", "מחובר"), _ => "Connected" };
+        self.piece(How::Rise, self.x(150.0, 0.0), cy, |c| { c.start(&b.name, 74.0, cy - 11.0, 16.0, 700, INK, room); c.start(say, 74.0, cy + 12.0, 13.5, 400, MUTE, room); });
+        if let Some(v) = b.battery {
+            let x = self.x(self.w - 72.0, 54.0);
+            self.piece(How::Pop, x + 27.0, cy, |c| {
+                let k = if c.out.is_some() || c.m.calm { 1.0 } else { SOFT.at(progress(c.now, c.m.born, 0.18, 0.9)).clamp(0.0, 1.0) };
+                c.g.ring(x + 1.0, cy - 26.0, 52.0, v as f32 / 100.0 * k, 4.6, if low { RED } else { GREEN }, white(0.16));
+                c.g.text(&format!("{v}%"), x + 27.0, cy, 14.0, 700, INK, At::Mid, 50.0);
+            });
         }
     }
     fn hud(&mut self, h: Hud) {
@@ -364,6 +496,42 @@ impl Ctx<'_> {
                 self.piece(How::Pop, x + w / 2.0, 20.0, |c| { c.g.bar(x, 7.6, w, 24.8, 12.4, if on { WHITE } else { white(0.14) }); c.g.text(state, x + w / 2.0, 20.0, 13.5, 700, if on { hex(0x0c0d11, 1.0) } else { INK }, At::Mid, 80.0); });
             }
             Hud::Shot => self.shots(),
+            Hud::Toast => self.toast(),
+            Hud::Blue => self.blue(),
+            Hud::Light => {
+                let (x, v) = (self.x(18.0, 20.0), self.d.light.v.clamp(0.0, 1.0));
+                self.piece(How::Rise, x + 10.0, 25.0, |c| c.g.icon("sun", x, 15.0, 20.0, fade(INK, 0.5 + 0.5 * v), false));
+                let (w, on) = (226.0, matches!(self.d.hover, Some(Act::Slide)) || self.d.down == Some(Act::Slide));
+                let bx = self.x(50.0, w);
+                self.piece(How::Rise, bx + w / 2.0, 25.0, |c| {
+                    let t = if on { 9.0 } else { 7.0 };
+                    c.g.bar(bx, 25.0 - t / 2.0, w, t, t / 2.0, white(0.2));
+                    c.g.bar(bx, 25.0 - t / 2.0, (w * v).max(t), t, t / 2.0, WHITE);
+                    c.hit(bx - 6.0, 0.0, w + 12.0, 50.0, Act::Slide);
+                });
+                self.piece(How::Rise, self.x(self.w - 30.0, 0.0), 25.0, |c| { c.end(&format!("{:.0}", c.d.light.t.clamp(0.0, 1.0) * 100.0), 18.0, 25.0, 13.5, 700, INK); });
+            }
+            Hud::Mic => {
+                let (x, off) = (self.x(18.0, 20.0), self.d.hushed);
+                self.piece(How::Pop, x + 10.0, 25.0, |c| c.g.icon(if off { "mic-off" } else { "mic" }, x, 15.0, 20.0, if off { RED } else { GREEN }, false));
+                self.piece(How::Rise, self.x(100.0, 0.0), 25.0, |c| { c.start(if rtl { "המיקרופון" } else { "Microphone" }, 50.0, 25.0, 15.0, 600, INK, 130.0); });
+                let state = match (rtl, off) { (true, true) => "מושתק", (true, _) => "פועל", (_, true) => "Muted", _ => "On" };
+                let w = self.g.width(state, 14.0, 700) + 28.0;
+                let x = self.x(self.w - w - 10.0, w);
+                self.piece(How::Pop, x + w / 2.0, 25.0, |c| {
+                    let over = c.d.hover == Some(Act::Mic);
+                    c.g.bar(x, 10.0, w, 30.0, 15.0, if off { white(if over { 0.22 } else { 0.14 }) } else if over { WHITE } else { hex(0xe9ebef, 1.0) });
+                    c.g.text(state, x + w / 2.0, 25.0, 14.0, 700, if off { INK } else { hex(0x0c0d11, 1.0) }, At::Mid, 90.0);
+                    c.hit(x - 4.0, 2.0, w + 8.0, 46.0, Act::Mic);
+                });
+            }
+            Hud::Using => {
+                let (x, cam) = (self.x(19.0, 22.0), self.d.uses.iter().any(|u| u.cam));
+                let t = lamp(&self.d.uses);
+                self.piece(How::Pop, x + 11.0, 29.0, |c| c.g.icon(if cam { "video" } else { "mic" }, x, 18.0, 22.0, t, false));
+                let words = format!("{}{}", if rtl { "\u{200f}" } else { "" }, noon::gear::sentence(&self.d.uses, rtl));
+                self.piece(How::Rise, self.x(self.w / 2.0, 0.0), 29.0, |c| { c.start(&words, 53.0, 29.0, 15.0, 600, INK, c.w - 53.0 - 18.0); });
+            }
             Hud::Pick => {
                 let of = [("square-dashed", "אזור", "Area"), ("app-window", "חלון", "Window"), ("monitor", "כל המסך", "Screen"), ("timer", "3 שנ׳", "3 sec")].map(|(i, h, e)| (i, if rtl { h } else { e }));
                 let ws = of.map(|o| self.g.width(o.1, 14.5, 500) + 49.0);
@@ -525,7 +693,7 @@ pub fn compose(g: &mut Gfx, m: &Model, d: &Data, inner: &ID2D1Bitmap1, scale: f3
     let zoom = scale_at(scale, 0.0, 0.0) * shift(origin.0, origin.1);
     g.set(zoom);
     let (w, h, y, o) = (m.w.v, m.h.v, m.y.v, m.o.v.clamp(0.0, 1.0));
-    if h < 1.0 { return }
+    if h < 1.0 && m.p.v < 0.01 { return }
     let cx = W / 2.0;
     if o > 0.01 {
         // A soft shadow from a few wide, faint tiles: cheap, and the same on every GPU.
@@ -538,6 +706,11 @@ pub fn compose(g: &mut Gfx, m: &Model, d: &Data, inner: &ID2D1Bitmap1, scale: f3
                 if sw > 0.0 && sh > 0.0 { g.bar(cx - sw / 2.0, drop - grow, sw, sh, (m.r.v + grow).max(4.0), [0.0, 0.0, 0.0, a * o * bell * 1.5 / N as f32]) }
             }
         }
+    }
+    if m.p.v > 0.01 {
+        let (body, dot) = drop(cx + m.side() * (w / 2.0 + DROP), if m.pill { y.max(3.0) } else { 0.0 }, m.p.v, m.pill);
+        g.fill(&body, BODY);
+        g.dot(dot.0, dot.1, dot.2, lamp(&d.uses));
     }
     let s = if m.rtl { -1.0 } else { 1.0 };
     let b = m.b.v;
@@ -555,6 +728,19 @@ pub fn compose(g: &mut Gfx, m: &Model, d: &Data, inner: &ID2D1Bitmap1, scale: f3
     if let Ok(path) = g.geometry(&shape::notch(cx, w, h, m.r.v.max(0.0), m.e.v, y)) { g.stencil(&path, inner, 1.0 / scale) }
     let k = 1.0 - (h - LINE.1) / 9.0;
     if k > 0.0 && let Some((part, tint)) = d.line() { let t = line_mark(w, h, part, m.rtl); g.bar(cx + t[0], y + t[1], t[2], t[3], t[3] / 2.0, fade(tint, k.min(1.0))) }
+}
+/// How large a message is for what it says.
+pub fn toast(d: &Data) -> (f32, f32) {
+    let Some(t) = d.pile.all.last() else { return (360.0, 72.0) };
+    if d.veil { (360.0, 72.0) } else if d.code.is_some() { (470.0, 84.0) } else if d.pile.all.len() > 1 { (420.0, 76.0) } else if t.body.chars().count() > 44 { (470.0, 88.0) } else { ((190.0 + 8.0 * t.body.chars().count().max(t.title.chars().count() + 6) as f32).clamp(330.0, 470.0), 74.0) }
+}
+/// How wide the island is to say who uses the camera. Letters differ, and there is room for all.
+pub fn using(d: &Data, rtl: bool) -> f32 { (84.0 + noon::gear::sentence(&d.uses, rtl).chars().count() as f32 * 8.6).clamp(250.0, 460.0) }
+/// The little drop: its shape at rest and the dot in it, the middle at `cx`. `k`: how far it is out.
+pub fn drop(cx: f32, y: f32, k: f32, pill: bool) -> (Vec<shape::Seg>, (f32, f32, f32)) {
+    let up = (1.0 - k) * 18.0;
+    if pill { return (shape::tile(cx - 9.0, y - up, 18.0, 18.0, 9.0), (cx, y + 9.0 - up, 3.8)) }
+    (shape::notch(cx, 20.0, 15.0, 9.0, 4.0, y - up), (cx, y + 6.6 - up, 3.8))
 }
 /// Where the coloured part of the resting line is, from its middle: left, top, width, height.
 pub fn line_mark(w: f32, h: f32, part: f32, rtl: bool) -> [f32; 4] {

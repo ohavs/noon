@@ -14,6 +14,12 @@ mod gfx;
 #[cfg(windows)]
 mod easel;
 #[cfg(windows)]
+mod ears;
+#[cfg(windows)]
+mod light;
+#[cfg(windows)]
+mod listen;
+#[cfg(windows)]
 mod picture;
 #[cfg(windows)]
 mod pick;

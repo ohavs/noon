@@ -46,15 +46,19 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
 
 /// What the user asked for by a press.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Want { Page(usize), Lang(bool), Startup, Auto, Check, Update, Install, Tuck(Tuck), Pill(bool), Click(bool), Volume, Keys, Caps, Num, Power, Song, Stay(u8), Game, Games, Said(bool), Shots, ShotKey, ShotFile, ShotNow, Desk, Pic(Pic), Scenes, Motion, Card, Edit, Report, Remove, Quit, Large, Size(u8), Close }
+pub enum Want { Page(usize), Lang(bool), Startup, Auto, Check, Update, Install, Tuck(Tuck), Pill(bool), Click(bool), Volume, Keys, Caps, Num, Power, Song, Stay(u8), Game, Games, Said(bool), Shots, ShotKey, ShotFile, ShotNow, Desk, Pic(Pic), Scenes, Motion, Card, Edit, Report, Remove, Quit, Large, Size(u8), Close,
+    /// Messages: at all, only who wrote, only here, from one program, and the page of Windows that allows it. Then the other new ones.
+    Toasts, Veil, Hush, Writer(u16), Allow, Blue, Light, Mic, Uses, Bars(u8) }
 /// What the pages show. Asked for anew before every drawing.
 #[derive(Clone, PartialEq)]
 pub struct Facts { pub set: Settings, pub startup: Option<bool>, pub updates: bool, pub ready: Option<String>, pub rest: Option<usize>, pub games: noon::games::Notes, pub now: usize,
     /// Whether the shortcut for screenshots is ours and not another program's.
-    pub free: bool }
+    pub free: bool, pub mic_free: bool,
+    /// Whether Windows lets us hear messages (1 yes, 2 no), and the programs that send them: name, and whether they show.
+    pub access: u8, pub writers: Vec<(String, bool)> }
 
 const W: f32 = 730.0;
-const H: f32 = 506.0;
+const H: f32 = 552.0;
 const M: f32 = 40.0;
 const SIDE: f32 = 188.0;
 const GREEN: Rgba = hex(0x5fd08a, 1.0);
@@ -132,7 +136,7 @@ impl Prefs {
             IN.with(|v| v.borrow_mut().clear());
             Ok(Self {
                 c, g, s, page: 0, turned: 0.0, tab: 0.0, t0: Instant::now(), last: 0.0, hits: vec![], hover: None, down: None, at: (-1.0, -1.0), knobs: vec![], word: None, pics: [None, None, None], ours: "", own: String::new(), busy: true, dirty: true, shown: None,
-                big, stale: false, w: w as f32 / s, h: h as f32 / s, tall: [212.0, 258.0, 320.0, 290.0, 960.0, 280.0, 400.0], scroll: 0.0, goal: 0.0, all: SCENES.iter().map(|_| None).collect(), tile: 0.0, begun: 0.0, pressed: None,
+                big, stale: false, w: w as f32 / s, h: h as f32 / s, tall: [212.0, 314.0, 440.0, 420.0, 290.0, 960.0, 280.0, 400.0], scroll: 0.0, goal: 0.0, all: SCENES.iter().map(|_| None).collect(), tile: 0.0, begun: 0.0, pressed: None,
             })
         }
     }
@@ -155,7 +159,7 @@ impl Prefs {
         let (of, high) = grid::columns(&self.tall, n, 34.0);
         (one, (self.w - n as f32 * (one + LANE) + LANE) / 2.0, of, high)
     }
-    fn limit(&self) -> f32 { if self.big { (self.spread().3 + FIRST + 30.0 - self.h).max(0.0) } else { 0.0 } }
+    fn limit(&self) -> f32 { if self.big { (self.spread().3 + FIRST + 30.0 - self.h).max(0.0) } else { (self.tall[self.page] + 28.0 + 22.0 - H).max(0.0) } }
     pub fn front(&self) { unsafe { let _ = ShowWindow(self.c.hwnd, SW_SHOW); let _ = SetForegroundWindow(self.c.hwnd); } }
     fn find(&self, x: f32, y: f32) -> Option<Want> { let m = if self.big { 0.0 } else { M }; let (x, y) = (x / self.s - m, y / self.s - m); self.hits.iter().rev().find(|h| x >= h.1[0] && x < h.1[0] + h.1[2] && y >= h.1[1] && y < h.1[1] + h.1[3]).map(|h| h.0) }
 
@@ -191,7 +195,7 @@ impl Prefs {
                 In::Paint => self.dirty = true,
             }
         }
-        out.retain(|w| if let Want::Page(p) = w { if *p != self.page { (self.page, self.turned) = (*p, self.t0.elapsed().as_secs_f64()) } self.dirty = true; false } else { true });
+        out.retain(|w| if let Want::Page(p) = w { if *p != self.page { (self.page, self.turned, self.scroll, self.goal) = (*p, self.t0.elapsed().as_secs_f64(), 0.0, 0.0) } self.dirty = true; false } else { true });
         if self.shown.as_ref() != Some(f) { self.dirty = true }
         if self.dirty || self.busy { self.paint(f)? }
         Ok((out, if self.busy { 0.0 } else { 0.5 }))
@@ -275,12 +279,21 @@ impl Prefs {
             let keep = g.xf;
             g.set(shift(0.0, 8.0 * (1.0 - turn)) * keep);
             g.alpha = a.min(1.0) * turn;
-            p.page(g, page, f, pics);
+            // A page higher than the window moves under its edges.
+            let mine = p.hits.len();
+            if limit > 0.0 {
+                g.set(keep);
+                g.clip(p.l - 10.0, 14.0, p.r - p.l + 20.0, H - 28.0, |g| { g.set(shift(0.0, 8.0 * (1.0 - turn) - scroll) * keep); tall[page] = p.page(g, page, f, pics) - 28.0; g.set(keep) });
+                for q in &mut p.hits[mine..] { q.1[1] -= scroll; let (t, b) = (q.1[1].max(14.0), (q.1[1] + q.1[3]).min(H - 14.0)); (q.1[1], q.1[3]) = (t, (b - t).max(0.0)) }
+                let (view, all) = (H - 60.0, H - 60.0 + limit);
+                let long = view * view / all;
+                g.bar(if he { 9.0 } else { W - 13.0 }, 30.0 + (view - long) * scroll / limit, 4.0, long, 2.0, white(0.22));
+            } else { tall[page] = p.page(g, page, f, pics) - 28.0 }
             g.set(keep);
             g.alpha = 1.0;
         })?;
         // A page that got higher moves those below it, with the next picture.
-        self.busy |= p.busy || big && tall.iter().zip(&self.tall).any(|(a, b)| (a - b).abs() > 0.5);
+        self.busy |= p.busy || tall.iter().zip(&self.tall).any(|(a, b)| (a - b).abs() > 0.5);
         self.tall = tall;
         (self.hits, self.knobs) = (p.hits, p.knobs);
         (self.shown, self.dirty) = (Some(f.clone()), false);
@@ -380,7 +393,7 @@ impl Pen {
     }
 
     /// One page, from its title on. Returns where it ends.
-    fn page(&mut self, g: &mut Gfx, i: usize, f: &Facts, pics: &[Option<ID2D1Bitmap1>; 3]) -> f32 { match i { 0 => self.general(g, f), 1 => self.island(g, f, pics), 2 => self.alerts(g, f), 3 => self.shots(g, f), DESK => self.desk(g, f, pics), 5 => self.game(g, f), _ => self.about(g, f) } }
+    fn page(&mut self, g: &mut Gfx, i: usize, f: &Facts, pics: &[Option<ID2D1Bitmap1>; 3]) -> f32 { match i { 0 => self.general(g, f), 1 => self.island(g, f, pics), 2 => self.alerts(g, f), 3 => self.messages(g, f), 4 => self.shots(g, f), DESK => self.desk(g, f, pics), 6 => self.game(g, f), _ => self.about(g, f) } }
     /// Large or small, and close, in the far corner. `x`: where that corner is.
     fn corner(&mut self, g: &mut Gfx, x: f32, big: bool) {
         for (want, icon, a) in [(Want::Close, "x", 0.0), (Want::Large, if big { "minimize-2" } else { "maximize-2" }, 34.0)] {
@@ -443,14 +456,14 @@ impl Pen {
         let (l, r) = if self.he { (l + 10.0, r) } else { (l, r - 10.0) };
         let row = |i: f32| 84.0 + i * 46.0;
         g.tile(l, row(tab), r - l, 40.0, 14.0, white(0.11));
-        for (i, (he, en)) in [("כללי", "General"), ("האי", "Island"), ("התראות", "Alerts"), ("צילום מסך", "Screenshots"), ("שולחן העבודה", "Desktop"), ("מצב משחק", "Game mode"), ("אודות", "About")].iter().enumerate() {
+        for (i, (he, en)) in [("כללי", "General"), ("האי", "Island"), ("התראות", "Alerts"), ("הודעות", "Messages"), ("צילום מסך", "Screenshots"), ("שולחן העבודה", "Desktop"), ("מצב משחק", "Game mode"), ("אודות", "About")].iter().enumerate() {
             let (y, on, want) = (row(i as f32), i == page, Want::Page(i));
             if self.hover == Some(want) && !on { g.tile(l, y, r - l, 40.0, 14.0, white(0.05)) }
             let c = if on { INK } else { MUTE };
             let x = if self.he { r - 13.0 - 18.0 } else { l + 13.0 };
             match i {
                 1 => { g.frame(x + 1.0, y + 12.5, 16.0, 14.5, 4.0, 1.5, c); g.fill(&shape::notch(x + 9.0, 8.0, 4.0, 2.0, 1.0, y + 12.5), c) }
-                _ => g.icon(["sliders-horizontal", "", "bell", "crop", "image", "gamepad-2", "info"][i], x, y + 11.0, 18.0, c, false),
+                _ => g.icon(["sliders-horizontal", "", "bell", "message-circle", "crop", "image", "gamepad-2", "info"][i], x, y + 11.0, 18.0, c, false),
             }
             g.text(self.t(he, en), if self.he { x - 10.0 } else { x + 28.0 }, y + 20.0, 14.5, 600, c, if self.he { At::Right } else { At::Left }, 120.0);
             self.hits.push((want, [l, y, r - l, 40.0]));
@@ -494,10 +507,11 @@ impl Pen {
             });
         }
         let y = 94.0 + PICTURE + 30.0 + 14.0;
-        self.group(g, y, 2);
+        self.group(g, y, 3);
+        self.pick(g, y + 2.0 * ROW, self.t("אקולייזר", "Equalizer"), "", &[(self.t("פסים", "Bars"), Want::Bars(0), f.set.bars == 0), (self.t("גל", "Wave"), Want::Bars(1), f.set.bars == 1), (self.t("נקודות", "Dots"), Want::Bars(2), f.set.bars == 2), (self.t("כבוי", "Off"), Want::Bars(3), f.set.bars == 3)]);
         self.pick(g, y, self.t("צורה", "Shape"), "", &[(self.t("צמוד לקצה", "On the edge"), Want::Pill(false), !f.set.pill), (self.t("צף", "Floating"), Want::Pill(true), f.set.pill)]);
         self.pick(g, y + ROW, self.t("נפתח", "Opens"), "", &[(self.t("כשמצביעים", "When pointed at"), Want::Click(false), !f.set.click), (self.t("בלחיצה", "By a click"), Want::Click(true), f.set.click)]);
-        y + 2.0 * ROW
+        y + 3.0 * ROW
     }
     fn alerts(&mut self, g: &mut Gfx, f: &Facts) -> f32 {
         self.title(g, self.t("התראות", "Alerts"));
@@ -508,6 +522,8 @@ impl Pen {
             ("ווליום", "Volume", "volume-2", Want::Volume, s.volume), ("שיר חדש", "New song", "music", Want::Song, s.song),
             ("שפת מקלדת", "Keyboard language", "keyboard", Want::Keys, s.lang), ("טעינה וסוללה", "Battery", "zap", Want::Power, s.power),
             ("Caps Lock", "Caps Lock", "arrow-big-up", Want::Caps, s.caps), ("Num Lock", "Num Lock", "hash", Want::Num, s.num),
+            ("Bluetooth", "Bluetooth", "bluetooth", Want::Blue, s.blue), ("בהירות", "Brightness", "sun", Want::Light, s.light),
+            ("מיקרופון", "Microphone", "mic", Want::Mic, s.mic), ("מצלמה בשימוש", "Camera in use", "video", Want::Uses, s.uses),
         ].into_iter().enumerate() {
             let (x, y) = (self.x((i % 2) as f32 * (all + 10.0), all), y + (i / 2) as f32 * (rows + 8.0));
             g.tile(x, y, all, rows, 18.0, white(if self.hover == Some(want) { 0.09 } else { 0.055 }));
@@ -516,12 +532,46 @@ impl Pen {
             self.switch(g, if self.he { x + 12.0 } else { x + all - 54.0 }, y + (rows - 25.0) / 2.0, want, on);
             self.hits.push((want, [x, y, all, rows]));
         }
-        let y = y + 3.0 * (rows + 8.0) + 8.0;
+        let y = y + 5.0 * (rows + 8.0) + 8.0;
         self.group(g, y, 1);
         self.pick(g, y, self.t("כמה זמן נשארות", "How long they stay"), "", &[(self.t("קצר", "Short"), Want::Stay(0), s.stay == 0), (self.t("רגיל", "Usual"), Want::Stay(1), s.stay == 1), (self.t("ארוך", "Long"), Want::Stay(2), s.stay == 2)]);
         let (x, at) = self.start();
-        g.text(self.t("כשמדליקים התראה רואים אותה מיד למעלה.", "Turn one on and it shows at the top right away."), x + if self.he { -4.0 } else { 4.0 }, y + ROW + 20.0, 12.5, 400, MUTE, at, 440.0);
-        y + ROW + 28.0
+        let mut end = y + ROW + 20.0;
+        let mic = if f.mic_free { self.t("\u{200f}Ctrl+Alt+M משתיק את המיקרופון לכל התוכנות.", "Ctrl+Alt+M silences the microphone for all programs.") } else { self.t("תוכנה אחרת כבר משתמשת בקיצור Ctrl+Alt+M.", "Another program already uses Ctrl+Alt+M.") };
+        for (on, l) in [(s.light, self.t("\u{200f}Ctrl וגלגלת העכבר על האי משנים את הבהירות.", "Ctrl and the mouse wheel over the island change the brightness.")), (s.mic, mic)] {
+            if on { g.text(l, x + if self.he { -4.0 } else { 4.0 }, end, 12.5, 400, MUTE, at, self.r - self.l - 8.0); end += 19.0 }
+        }
+        end - 6.0
+    }
+    fn messages(&mut self, g: &mut Gfx, f: &Facts) -> f32 {
+        self.title(g, self.t("הודעות", "Messages"));
+        let (mut y, s) = (76.0, &f.set);
+        self.group(g, y, 1);
+        self.toggle(g, y, self.t("הודעות של תוכנות מופיעות באי", "Messages of programs show on the island"), self.t("לוחצים על הודעה והתוכנה נפתחת", "Press one to open its program"), Want::Toasts, s.toasts);
+        y += ROW + 14.0;
+        if !s.toasts { return y - 14.0 }
+        if f.access == 2 {
+            self.group(g, y, 1);
+            self.words(g, y, self.t("צריך אישור של Windows", "Windows has to allow it"), self.t("מדליקים שם גישה להודעות, וזה מתחיל לבד", "Turn on access to notifications there and it starts"), self.r - self.l - 150.0);
+            self.button(g, y, self.t("פתח", "Open"), Want::Allow, true);
+            return y + ROW;
+        }
+        self.group(g, y, 2);
+        self.toggle(g, y, self.t("רק מי כתב, בלי התוכן", "Only who wrote, not what"), self.t("מופיע רק שם התוכנה", "Only the name of the program shows"), Want::Veil, s.veil);
+        self.toggle(g, y + ROW, self.t("בלי החלונית של Windows", "Without the window of Windows"), self.t("כדי שלא תקפוץ פעמיים. חוזר כשמכבים או סוגרים את Noon", "So it shows once. Comes back when this or Noon is off"), Want::Hush, s.hush);
+        y += 2.0 * ROW + 24.0;
+        if f.writers.is_empty() { return y - 24.0 }
+        self.head(g, y, self.t("של מי מופיעות", "Whose show"));
+        y += 14.0;
+        let (all, rows) = ((self.r - self.l - 10.0) / 2.0, 46.0);
+        for (i, (name, on)) in f.writers.iter().enumerate() {
+            let (x, y, want) = (self.x((i % 2) as f32 * (all + 10.0), all), y + (i / 2) as f32 * (rows + 8.0), Want::Writer(i as u16));
+            g.tile(x, y, all, rows, 16.0, white(if self.hover == Some(want) { 0.09 } else { 0.055 }));
+            g.text(name, if self.he { x + all - 16.0 } else { x + 16.0 }, y + rows / 2.0, 13.5, 600, if *on { INK } else { MUTE }, if self.he { At::Right } else { At::Left }, all - 82.0);
+            self.switch(g, if self.he { x + 12.0 } else { x + all - 54.0 }, y + (rows - 25.0) / 2.0, want, *on);
+            self.hits.push((want, [x, y, all, rows]));
+        }
+        y + f.writers.len().div_ceil(2) as f32 * (rows + 8.0) - 8.0
     }
     fn shots(&mut self, g: &mut Gfx, f: &Facts) -> f32 {
         self.title(g, self.t("צילום מסך", "Screenshots"));
@@ -624,9 +674,9 @@ impl Pen {
     }
 }
 const ROW: f32 = 56.0;
-const PAGES: usize = 7;
+const PAGES: usize = 8;
 /// The page that shows backgrounds.
-const DESK: usize = 4;
+const DESK: usize = 5;
 const PICTURE: f32 = 86.0;
 /// The large window: free space at both sides, between columns, and above the pages.
 const SIDES: f32 = 40.0;
@@ -656,7 +706,7 @@ pub fn shots(dir: &str, s: f32) -> Result<()> {
     for he in [true, false] {
         for page in 0..PAGES {
             let set = Settings { rtl: he, pic: Pic::Scene("dune"), last: "dune", ..Default::default() };
-            let f = Facts { set, startup: Some(true), updates: true, ready: None, rest: Some(9_437_184), games: noon::games::Notes { last: Some(("hades2".into(), true)), took: Some(1_300_000), ..Default::default() }, now: 52 << 20, free: true };
+            let f = Facts { set, startup: Some(true), updates: true, ready: None, rest: Some(9_437_184), games: noon::games::Notes { last: Some(("hades2".into(), true)), took: Some(1_300_000), ..Default::default() }, now: 52 << 20, free: true, mic_free: true, access: 1, writers: ["WhatsApp", "Outlook", "Chrome", "Discord", "Telegram Desktop", "Microsoft Teams", "Slack", "Spotify"].iter().enumerate().map(|(i, n)| (n.to_string(), i != 7)).collect() };
             g.rtl = he;
             let mut p = Pen { he, l: 0.0, r: 0.0, hover: None, down: None, hits: vec![], knobs: vec![], k: 1.0, busy: false, first: true };
             unsafe {

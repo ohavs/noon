@@ -63,3 +63,34 @@ fn shell(raised: bool, ready: impl FnOnce()) -> windows::core::Result<()> {
     }
     Ok(())
 }
+
+/// Things that happen one after another, to see them where they cannot really happen: "4 note;9 code;14 cam".
+pub fn moments(post: crate::services::Post, plan: &str) {
+    use crate::ears::{Blue, Told};
+    use crate::services::News;
+    use noon::gear::{Kind, Use};
+    let plan: Vec<(f32, String)> = plan.split(';').filter_map(|s| { let (t, n) = s.trim().split_once(['_', ' '])?; Some((t.parse().ok()?, n.into())) }).collect();
+    std::thread::spawn(move || {
+        let (from, mut id) = (std::time::Instant::now(), 100);
+        for (t, n) in plan {
+            std::thread::sleep(std::time::Duration::from_secs_f32(t).saturating_sub(from.elapsed()));
+            id += 1;
+            let note = |app: &str, title: &str, body: &str| News::Toast(noon::toast::Toast { id, app: app.into(), key: app.into(), title: title.into(), body: body.into() }, None);
+            let blue = |name: &str, kind, battery, told| News::Blue(Blue { name: name.into(), kind, battery, told });
+            post.send(match n.as_str() {
+                "note" => note("WhatsApp", "נועה לוי", "הגעתי מוקדם, אני בבית הקפה למטה. לקחת לך משהו או לחכות שתרד?"),
+                "short" => note("Telegram", "עומר", "בסדר גמור"),
+                "code" => note("Outlook", "הבנק שלך", "קוד הכניסה: 482 913"),
+                "cam" => News::Uses(vec![Use { who: "Zoom".into(), cam: true, mic: true }]),
+                "mic" => News::Uses(vec![Use { who: "Discord".into(), cam: false, mic: true }]),
+                "nobody" => News::Uses(vec![]),
+                "on" => blue("האוזניות שלי", Kind::Ears, None, Told::On),
+                "more" => blue("האוזניות שלי", Kind::Ears, Some(86), Told::More),
+                "low" => blue("MX Master 3S", Kind::Mouse, Some(12), Told::Low),
+                "off" => blue("האוזניות שלי", Kind::Ears, None, Told::Off),
+                "dark" => News::Light(None),
+                b => match b.strip_prefix("light") { Some(v) => News::Light(v.trim().parse().ok()), None => continue },
+            });
+        }
+    });
+}

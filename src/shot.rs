@@ -1,6 +1,8 @@
 //! Draws states to picture files without opening a window. Used to compare the app with the approved design.
 use crate::gfx::*;
 use crate::view::{self, Data, Media};
+use crate::ears::{Blue, Told};
+use noon::gear::Kind;
 use noon::model::*;
 use noon::motion::Spring;
 use windows::Win32::Graphics::Direct2D::*;
@@ -23,7 +25,7 @@ pub fn save(g: &Gfx, b: &ID2D1Bitmap1, w: u32, h: u32, path: &str) -> Result<()>
 pub fn sample(g: &Gfx, view: &str) -> Data {
     let cover = g.dev.pics.decode(crate::picture::small("dawn"), 480).ok();
     let tint = cover.as_ref().map_or(WHITE, |c| c.accent());
-    let music = !matches!(view, "r_idle" | "r_timer" | "quiet" | "line" | "l_timer" | "l_pill");
+    let music = !matches!(view, "r_idle" | "r_timer" | "quiet" | "line" | "l_timer" | "l_pill" | "l_cam" | "l_using" | "r_cam" | "g_cam");
     Data {
         clock: "10:42".into(), date: "ג׳ 23.12".into(), weekday: "יום שלישי".into(), day: "23".into(), month: "דצמבר 2026".into(), hebrew: "י״ג בטבת".into(),
         battery: Some((82, view == "h_chg")), volume: 0.64, shown_volume: Spring::new(0.64), muted: false, lang: ("English".into(), "עברית".into()), caps: view == "h_caps", num: false, game: true,
@@ -31,9 +33,33 @@ pub fn sample(g: &Gfx, view: &str) -> Data {
         timer: Timer { total: 1500.0, left: if matches!(view, "line" | "l_music") { 1500.0 } else { 1104.0 }, run: !matches!(view, "line" | "l_music"), mode: 0 }, odo: [Spring::new(1.0), Spring::new(8.0), Spring::new(2.0), Spring::new(4.0)],
         eq: [0.5, 0.9, 0.6, 1.0, 0.4],
         update: matches!(view, "h_update" | "focus").then(|| "0.2.0".into()), note: ("check", "עודכן לגרסה 0.2.0".into()), shots: shots(g, view), way: 0, count: 2.4, done: (true, view == "h_shots"), hover: None, down: None,
+        // A song in the middle of a loud moment.
+        bars: std::array::from_fn(|i| { let p = i as f32 / 33.0; (0.95 - 0.55 * p) * (0.45 + 0.55 * (i as f32 * 1.9).sin().abs()) * if i < 5 { 1.0 } else { 0.8 } }),
+        look: match view { "music_wave" | "r_wave" => 1, "music_dots" | "r_dots" => 2, _ => 0 }, pile: pile(view), sign: None, copied: view == "t_copied", veil: view == "t_veil",
+        code: matches!(view, "t_code" | "t_copied").then(|| "482913".into()),
+        blue: match view {
+            "b_on" => Some(("האוזניות שלי", Kind::Ears, Some(86), Told::On)), "b_low" => Some(("MX Master 3S", Kind::Mouse, Some(12), Told::Low)), "b_off" => Some(("האוזניות שלי", Kind::Ears, None, Told::Off)), "b_plain" => Some(("Galaxy S24 Ultra של הבית", Kind::Phone, None, Told::On)), _ => None,
+        }.map(|(name, kind, battery, told)| Blue { name: name.into(), kind, battery, told }),
+        light: Spring::new(0.7), hushed: view == "h_hushed", sample: false,
+        uses: match view { "h_cam" | "l_cam" | "r_cam" | "g_cam" => noon::gear::uses(vec!["Zoom".into()], vec!["Zoom".into()]), "h_using" | "l_using" => noon::gear::uses(vec![], vec!["Discord".into()]), _ => vec![] },
     }
 }
 
+/// Messages to show.
+fn pile(view: &str) -> noon::toast::Pile {
+    let mut p = noon::toast::Pile::default();
+    let of: &[(&str, &str, &str)] = match view {
+        "t_long" => &[("WhatsApp", "נועה לוי", "הגעתי מוקדם, אני בבית הקפה למטה. לקחת לך משהו או לחכות שתרד?")],
+        "t_mixed" => &[("Microsoft Teams", "Design review", "Can we move the meeting to 15:30? The room is taken until then and I want everyone there")],
+        "t_short" => &[("Telegram", "עומר", "בסדר גמור")],
+        "t_many" => &[("WhatsApp", "קבוצת הבניין", "a"), ("WhatsApp", "עומר", "b"), ("WhatsApp", "נועה", "c"), ("WhatsApp", "נועה", "d")],
+        "t_veil" => &[("WhatsApp", "נועה", "סוד")],
+        "t_code" | "t_copied" => &[("Outlook", "הבנק שלך", "קוד הכניסה: 482 913")],
+        _ => &[],
+    };
+    for (i, (app, title, body)) in of.iter().enumerate() { p.add(noon::toast::Toast { id: i as u32 + 1, app: app.to_string(), key: app.to_string(), title: title.to_string(), body: body.to_string() }, i > 0) }
+    p
+}
 /// Screenshots to show, made of our own small backgrounds.
 fn shots(g: &Gfx, view: &str) -> Vec<crate::snap::Shot> {
     let of: &[&str] = match view { "h_shot" | "home" => &["dawn"], "h_shots" => &["dune", "night", "dawn"], _ => &[] };
@@ -46,17 +72,24 @@ pub fn run(dir: &str, scale: f32, after: Option<f64>) -> Result<()> {
     println!("gpu: {}  blur: {}", g.dev.gpu.name, g.can_blur());
     let (w, h) = ((view::W * scale) as u32, (view::H * scale) as u32);
     let (inner, out) = (g.target(w, h)?, g.target(w, h)?);
-    for name in ["home", "music", "focus", "r_idle", "r_music", "r_timer", "r_both", "h_vol", "h_chg", "h_low", "h_lang", "h_caps", "h_num", "h_game", "h_done", "h_update", "h_note", "h_shot", "h_shots", "h_pick", "h_count", "quiet", "line", "l_music", "l_timer", "l_pill"] {
+    for name in ["home", "music", "focus", "r_idle", "r_music", "r_timer", "r_both", "h_vol", "h_chg", "h_low", "h_lang", "h_caps", "h_num", "h_game", "h_done", "h_update", "h_note", "h_shot", "h_shots", "h_pick", "h_count", "quiet", "line", "l_music", "l_timer", "l_pill",
+        "music_wave", "music_dots", "r_wave", "r_dots", "t_long", "t_mixed", "t_short", "t_many", "t_veil", "t_code", "t_copied", "b_on", "b_low", "b_off", "b_plain", "h_light", "h_mic", "h_hushed", "h_cam", "h_using", "l_cam", "l_using", "r_cam", "g_cam"] {
         let d = sample(&g, name);
         let mut m = Model::new(true);
+        (m.band, m.dot) = (62.0, !d.uses.is_empty());
+        (m.toast, m.using) = (view::toast(&d), view::using(&d, true));
+        if let Some(b) = &d.blue { m.blue = match b.told { Told::Off => (300.0, 58.0), _ if b.battery.is_none() => (310.0, 74.0), _ => (360.0, 82.0) } }
+        if name == "g_cam" { m.tuck = Tuck::Gone; m.settle() }
         if name.starts_with('l') { m.tuck = Tuck::Line; m.pill = name == "l_pill"; m.settle() }
         let mut t = 0.0;
         let mut go = |m: &mut Model, secs: f64| { let end = t + secs; while t < end { t += 1.0 / 120.0; m.tick(t, 1.0 / 120.0); } t };
-        m.activity(d.media.is_some(), matches!(name, "r_timer" | "r_both" | "focus" | "l_timer"), 0.0);
+        m.activity(d.media.is_some(), matches!(name, "r_timer" | "r_both" | "focus" | "l_timer" | "l_cam"), 0.0);
         let now = go(&mut m, 2.0);
         match name {
             "home" | "quiet" => m.open(Page::Home, true, now),
-            "music" => m.open(Page::Music, true, now),
+            "t_long" | "t_mixed" | "t_short" | "t_many" | "t_veil" | "t_code" | "t_copied" => m.hud(Hud::Toast, now), "b_on" | "b_low" | "b_off" | "b_plain" => m.hud(Hud::Blue, now),
+            "h_light" => m.hud(Hud::Light, now), "h_mic" | "h_hushed" => m.hud(Hud::Mic, now), "h_cam" | "h_using" => m.hud(Hud::Using, now),
+            "music" | "music_wave" | "music_dots" => m.open(Page::Music, true, now),
             "focus" => { m.open(Page::Music, true, now); let n = go(&mut m, 2.0); m.open(Page::Focus, true, n) }
             "h_vol" => m.hud(Hud::Volume, now), "h_chg" => m.hud(Hud::Charge, now), "h_low" => m.hud(Hud::LowBattery, now), "h_lang" => m.hud(Hud::Lang, now), "h_caps" => m.hud(Hud::Caps, now), "h_num" => m.hud(Hud::Num, now), "h_game" => m.hud(Hud::Game, now), "h_done" => m.hud(Hud::TimerDone, now), "h_update" => m.hud(Hud::Update, now), "h_note" => m.hud(Hud::Note, now), "h_shot" | "h_shots" => { m.shots = view::shots(&d); m.hud(Hud::Shot, now) } "h_pick" => m.hud(Hud::Pick, now), "h_count" => m.hud(Hud::Count, now),
             _ => {}

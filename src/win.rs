@@ -1,5 +1,8 @@
 //! The notch as a living window: one window that is only seen, one that is only felt, and a loop that sleeps whenever nothing moves.
+use crate::ears::{Ears, Say};
 use crate::gfx::*;
+use crate::light::{Do, Light};
+use crate::listen::Listen;
 use crate::services::{self, Audio, News, Order, Post};
 use crate::view::{self, Act, Data, Hit, Media};
 use std::cell::RefCell;
@@ -36,7 +39,9 @@ pub fn lost() { unsafe { let _ = PostMessageW(Some(HWND(services::UI.load(std::s
 
 /// What the window procedure saw. It only notes things down; the loop acts on them, so nothing ever runs twice at once.
 #[derive(Clone, Copy, Debug)]
-pub enum Ev { Move(i32, i32), Leave, Down, Up, Wheel(f32), Beat, Power, Screen, Tray, Hotkey(i32), Colors, Lost, Update, Settings, Quit, Clip, Snap(Ask) }
+pub enum Ev { Move(i32, i32), Leave, Down, Up, Wheel(f32, bool), Beat, Power, Screen, Tray, Hotkey(i32), Colors, Lost, Update, Settings, Quit, Clip, Snap(Ask),
+    /// The brightness Windows told us, in hundredths; a Bluetooth device came or went; something was plugged in; a message to open.
+    Bright(u32), Radio(u64, bool), Devices }
 /// What was pressed on the island about screenshots. Numbers: which of them, or which way to choose.
 #[derive(Clone, Copy, Debug)]
 pub enum Ask { Begin, Edit(u8), Carry(u8), Keep, Clear, Way(u8), Cancel }
@@ -51,6 +56,7 @@ const KEY_ESC: i32 = 2;
 pub const KEY_EDIT: i32 = 3;
 pub const KEY_GAME: i32 = 4;
 pub const KEY_SHOT: i32 = 5;
+const KEY_MIC: i32 = 6;
 
 unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
@@ -65,10 +71,30 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             WM_MOUSELEAVE => note(Ev::Leave),
             WM_LBUTTONDOWN => { SetCapture(h); let p = xy(); note(Ev::Move(p.x, p.y)); note(Ev::Down) }
             WM_LBUTTONUP => { let _ = ReleaseCapture(); note(Ev::Up) }
-            WM_MOUSEWHEEL => note(Ev::Wheel((wp.0 >> 16) as i16 as f32 / 120.0)),
+            WM_MOUSEWHEEL => note(Ev::Wheel((wp.0 >> 16) as i16 as f32 / 120.0, wp.0 & 8 != 0)),
             WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
             WM_TIMER => note(Ev::Beat),
-            WM_POWERBROADCAST => { note(Ev::Power); return LRESULT(1) }
+            WM_POWERBROADCAST => {
+                if wp.0 as u32 == PBT_POWERSETTINGCHANGE {
+                    let p = &*(lp.0 as *const windows::Win32::System::Power::POWERBROADCAST_SETTING);
+                    if p.PowerSetting == crate::light::BRIGHT && p.DataLength >= 4 { note(Ev::Bright((&raw const p.Data).cast::<u32>().read_unaligned())) }
+                } else { note(Ev::Power) }
+                return LRESULT(1);
+            }
+            WM_DEVICECHANGE => {
+                match wp.0 as u32 {
+                    DBT_DEVNODES_CHANGED => note(Ev::Devices),
+                    // Only the radio is held by us. Whoever takes it away waits until we let go.
+                    DBT_DEVICEQUERYREMOVE | DBT_DEVICEREMOVECOMPLETE if lp.0 != 0 && (*(lp.0 as *const DEV_BROADCAST_HDR)).dbch_devicetype == DBT_DEVTYP_HANDLE => crate::ears::let_go(),
+                    DBT_CUSTOMEVENT if lp.0 != 0 => {
+                        let b = lp.0 as *const DEV_BROADCAST_HANDLE;
+                        // The address of the device, the kind of link, and whether it is there now.
+                        if (*b).dbch_devicetype == DBT_DEVTYP_HANDLE.0 && (*b).dbch_eventguid == crate::ears::LINK { let d = (&raw const (*b).dbch_data).cast::<u8>(); if d.add(8).read() != 2 { note(Ev::Radio(d.cast::<u64>().read_unaligned(), d.add(9).read() != 0)) } }
+                    }
+                    _ => {}
+                }
+                return LRESULT(1);
+            }
             WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE => note(Ev::Screen),
             WM_HOTKEY => note(Ev::Hotkey(wp.0 as i32)),
             WM_CLOSE | WM_ENDSESSION => note(Ev::Quit),
@@ -274,19 +300,25 @@ impl Stage {
 
 /// How the notch behaves, as chosen in the settings.
 #[derive(Clone, Copy, PartialEq)]
-pub struct Manner { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub by_click: bool, pub volume: bool, pub lang: bool, pub caps: bool, pub num: bool, pub power: bool, pub song: bool, pub stay: f32 }
+pub struct Manner { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub by_click: bool, pub volume: bool, pub lang: bool, pub caps: bool, pub num: bool, pub power: bool, pub song: bool, pub stay: f32,
+    /// Messages of other programs, and whether only the program is told; Bluetooth; the brightness; the microphone; who uses the camera; how the bars look.
+    pub toasts: bool, pub veil: bool, pub blue: bool, pub light: bool, pub mic: bool, pub uses: bool, pub look: u8 }
 
 pub struct Notch {
     /// Everything that needs the graphics card. Exists only while there is something to show, and a little after.
     stage: Option<Stage>,
     /// The thin line that is there the rest of the time.
     line: HWND, line_on: bool,
-    feel: HWND, felt: RECT, plain: bool, sharp: bool, how: Manner,
+    feel: HWND, felt: RECT, cut: bool, plain: bool, sharp: bool, how: Manner,
     pub m: Model, pub d: Data, hits: Vec<Hit>, at: (f32, f32), last_move: Option<(f32, f32)>,
     scale: f32, mid: i32, top: i32, t0: Instant, last: f64, minute: (u16, u16), art: Option<Vec<u8>>, tint: Rgba, tag: f32, looks: u32, shown: bool,
     audio: Option<Audio>, orders: Sender<Order>, pub post: Post, news: Receiver<News>, lang: u16, plugged: Option<(u8, bool)>, dirty: bool, front: isize, seen: bool, beat: f64, level: f32, quiet: Option<f64>, gap: Option<f32>,
     /// When it came to rest, when to give memory back, and what is known about the card.
     /// The body is another window's for now; the clipboard is listened to; the shortcut for screenshots, and whether it is free; what came back about them.
+    /// What listens to Windows, to the music and to the screens, and only when there is a reason to; whose messages stay away; and the programs that wrote just now.
+    hears: Ears, sound: Option<Listen>, deaf: f64, unseen: f64, lights: Light, pub choice: noon::toast::Choice, pub wrote: Vec<String>, pub turned: bool,
+    /// A message that waits for its turn; when a copied code may go; since when Windows tells the brightness, and what it said last; the shortcut of the microphone.
+    waits: bool, copied_at: Option<f64>, told: Option<windows::Win32::System::Power::HPOWERNOTIFY>, bright: Option<u32>, calm_until: f64, key_mic: bool, pub mic_free: bool,
     lent: bool, ears: bool, key: bool, pub free: bool, pub mail: Vec<crate::snap::Mail>,
     rest_at: Option<f64>, trim_at: Option<f64>, pub card: String, lamps: f64, above: f64, pub woke: Vec<f32>, pub drew: Vec<f32>,
 }
@@ -321,10 +353,12 @@ impl Notch {
             clock: String::new(), date: String::new(), weekday: String::new(), day: String::new(), month: String::new(), hebrew: String::new(), battery, volume, shown_volume: Spring::new(volume), muted,
             lang: Default::default(), caps: locks.0, num: locks.1, game: false, media: None, timer: Timer { total: 600.0, left: 600.0, run: false, mode: 0 }, odo: [Spring::new(1.0), Spring::new(0.0), Spring::new(0.0), Spring::new(0.0)],
             eq: [0.0; 5], update: None, note: ("check", String::new()), shots: vec![], way: 0, count: 0.0, done: (false, false), hover: None, down: None,
+            bars: [0.0; crate::listen::BARS], look: how.look, pile: Default::default(), sign: None, code: None, copied: false, veil: how.veil, blue: None, light: Spring::new(0.5), hushed: false, uses: vec![], sample: false,
         };
         let mut n = Self {
-            stage: None, line, line_on: false, feel, felt: RECT::default(), plain, sharp: false, how, m, d, hits: vec![], at: (0.0, -99.0), last_move: None, scale, mid, top, t0: Instant::now(), last: 0.0, minute: (99, 99), art: None, tint: hex(0x8fb4ff, 1.0), tag: 0.0, looks: 0, shown: true,
+            stage: None, line, line_on: false, feel, felt: RECT::default(), cut: false, plain, sharp: false, how, m, d, hits: vec![], at: (0.0, -99.0), last_move: None, scale, mid, top, t0: Instant::now(), last: 0.0, minute: (99, 99), art: None, tint: hex(0x8fb4ff, 1.0), tag: 0.0, looks: 0, shown: true,
             audio, orders: services::music(post.clone()), post, news, lang: services::keyboard().unwrap_or(0), plugged: battery, dirty: true, front: 0, seen: false, beat: 0.0, level: 0.0, quiet: None, gap: None,
+            hears: Ears::default(), sound: None, deaf: 0.0, unseen: 0.0, lights: Light::default(), choice: Default::default(), wrote: vec![], turned: false, waits: false, copied_at: None, told: None, bright: None, calm_until: 0.0, key_mic: false, mic_free: true,
             lent: false, ears: false, key: false, free: true, mail: vec![],
             rest_at: None, trim_at: Some(3.0), card: String::new(), lamps: 0.0, above: 0.0, woke: vec![], drew: vec![],
         };
@@ -339,6 +373,17 @@ impl Notch {
         self.how = how;
         (self.m.rtl, self.m.pill, self.m.tuck, self.m.by_click, self.m.stay) = (how.rtl, how.pill, how.tuck, how.by_click, how.stay);
         if let Some(s) = &mut self.stage { s.g.rtl = how.rtl }
+        (self.d.look, self.d.veil) = (how.look, how.veil);
+        self.m.band = if how.look < 3 { 62.0 } else { 0.0 };
+        if !how.uses { self.d.uses.clear(); self.m.dot = false }
+        self.hears.want(crate::ears::Wants { toasts: how.toasts, uses: how.uses, blue: how.blue }, &self.post, self.feel);
+        if let Some(a) = &mut self.audio && how.mic != a.hears() { a.hear(how.mic); self.d.hushed = a.hushed().unwrap_or(false) }
+        unsafe {
+            if how.mic != self.key_mic { self.key_mic = how.mic; if how.mic { self.mic_free = RegisterHotKey(Some(self.feel), KEY_MIC, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_M.0 as u32).is_ok() } else { let _ = UnregisterHotKey(Some(self.feel), KEY_MIC); self.mic_free = true } }
+            if how.light != self.told.is_some() {
+                match self.told.take() { Some(t) => { let _ = windows::Win32::System::Power::UnregisterPowerSettingNotification(t); } None => { self.bright = None; self.told = windows::Win32::System::Power::RegisterPowerSettingNotification(HANDLE(self.feel.0), &crate::light::BRIGHT, DEVICE_NOTIFY_WINDOW_HANDLE).ok() } }
+            }
+        }
         self.minute = (99, 99);
         self.words();
         self.m.aim();
@@ -370,20 +415,27 @@ impl Notch {
         self.stage = None;
         if let Some(m) = &mut self.d.media { m.art = None }
         for s in &mut self.d.shots { s.art = None }
+        if let Some(s) = &mut self.d.sign { s.1 = None }
+        // The words were read. Nothing of them stays.
+        if !self.waits && self.m.view != View::Hud(Hud::Toast) { self.d.pile.all.clear(); (self.d.sign, self.d.code) = (None, None) }
         self.rest_at = None;
         self.trim_at = Some(self.now() + 1.0);
     }
     /// The resting line, in a small window of its own.
     fn draw_line(&mut self) -> Result<()> {
-        let on = self.m.low() && self.m.tuck == Tuck::Line && !self.m.hidden;
+        let (line, dot) = (self.m.tuck == Tuck::Line, self.m.drop().is_some());
+        let on = self.m.low() && (line || dot) && !self.m.hidden;
         if on {
             let (s, (w, h)) = (self.scale, LINE);
-            let y = self.m.y.t;
-            let (pw, ph) = (((w + 24.0) * s).ceil() as usize, ((h + y) * s).ceil() as usize + 1);
+            let y = if line { self.m.y.t } else { 0.0 };
+            let (pw, ph) = if dot { (((w + 2.0 * DROP + 36.0) * s).ceil() as usize, (24.0 * s).ceil() as usize) } else { (((w + 24.0) * s).ceil() as usize, ((h + y) * s).ceil() as usize + 1) };
             let mut r = Raster::new(pw, ph);
-            r.path(&shape::notch(0.0, w, h, self.m.r.t, self.m.e.t, y), s, pw as f32 / 2.0, 0.0);
+            if line { r.path(&shape::notch(0.0, w, h, self.m.r.t, self.m.e.t, y), s, pw as f32 / 2.0, 0.0); }
+            let beside = view::drop(self.m.side() * (self.m.w.t / 2.0 + DROP), if self.m.pill { y.max(3.0) } else { 0.0 }, 1.0, self.m.pill);
+            if dot { r.path(&beside.0, s, pw as f32 / 2.0, 0.0) }
             let body = r.cover();
-            let mark = self.d.line().map(|(part, tint)| {
+            let lamp = dot.then(|| { let (x, y, d) = beside.1; let mut r = Raster::new(pw, ph); r.path(&shape::tile(x - d, y - d, 2.0 * d, 2.0 * d, d), s, pw as f32 / 2.0, 0.0); (r.cover(), view::lamp(&self.d.uses)) });
+            let mark = self.d.line().filter(|_| line).map(|(part, tint)| {
                 let t = view::line_mark(w, h, part, self.m.rtl);
                 let mut r = Raster::new(pw, ph);
                 r.path(&shape::tile(t[0], y + t[1], t[2], t[3], t[3] / 2.0), s, pw as f32 / 2.0, 0.0);
@@ -391,7 +443,7 @@ impl Notch {
             });
             pixels(self.line, pw as i32, ph as i32, Some(POINT { x: self.mid - pw as i32 / 2, y: self.top }), |out| {
                 lay(out, &body, BODY, None);
-                if let Some((c, tint)) = &mark { lay(out, c, *tint, None) }
+                for (c, tint) in mark.iter().chain(&lamp) { lay(out, c, *tint, None) }
                 Ok(())
             })?;
         }
@@ -410,9 +462,21 @@ impl Notch {
     fn touch(&mut self) {
         let (l, t, w, h) = self.m.bounds();
         let s = self.scale;
-        let r = RECT { left: self.mid + (l * s) as i32, top: self.top + (t * s).min(0.0) as i32, right: self.mid + ((l + w) * s) as i32, bottom: self.top + ((t + h) * s) as i32 };
-        if r == self.felt { return }
+        let mut r = RECT { left: self.mid + (l * s) as i32, top: self.top + (t * s).min(0.0) as i32, right: self.mid + ((l + w) * s) as i32, bottom: self.top + ((t + h) * s) as i32 };
+        let drop = self.m.drop().map(|(l, t, w, h)| RECT { left: self.mid + (l * s) as i32, top: self.top + (t * s) as i32, right: self.mid + ((l + w) * s) as i32, bottom: self.top + ((t + h) * s) as i32 });
+        let body = r;
+        if let Some(d) = drop { r = RECT { left: r.left.min(d.left), top: r.top.min(d.top), right: r.right.max(d.right), bottom: r.bottom.max(d.bottom) } }
+        if r == self.felt && drop.is_some() == self.cut { return }
         self.felt = r;
+        // Beside the drop there is nothing of ours, so nothing there may be felt.
+        if drop.is_some() || self.cut {
+            self.cut = drop.is_some();
+            unsafe {
+                let part = |q: RECT| CreateRectRgn(q.left - r.left, q.top - r.top, q.right - r.left, q.bottom - r.top);
+                let whole = drop.map(|d| { let (a, b) = (part(body), part(d)); CombineRgn(Some(a), Some(a), Some(b), RGN_OR); let _ = DeleteObject(b.into()); a });
+                SetWindowRgn(self.feel, whole, false);
+            }
+        }
         unsafe { let _ = SetWindowPos(self.feel, Some(HWND_TOPMOST), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | if self.m.hidden { SWP_HIDEWINDOW } else { SWP_SHOWWINDOW }); }
     }
     /// Starts drawing anew, wherever the screen is now.
@@ -420,6 +484,7 @@ impl Notch {
         (self.scale, self.mid, self.top) = place();
         self.stage = None;
         for s in &mut self.d.shots { s.art = None }
+        if let Some(s) = &mut self.d.sign { s.1 = None }
         (self.felt, self.dirty) = (RECT::default(), true);
         self.touch();
     }
@@ -465,6 +530,7 @@ impl Notch {
     }
     fn upload(&mut self) {
         if let Some(s) = &self.stage { for p in &mut self.d.shots { if p.art.is_none() { p.art = s.g.bitmap(&p.thumb).ok() } } }
+        if let (Some(s), Some(p)) = (&self.stage, &mut self.d.sign) && p.1.is_none() { p.1 = s.g.bitmap(&p.0).ok() }
         let (Some(s), Some(m)) = (&self.stage, &mut self.d.media) else { return };
         m.art = self.art.as_ref().and_then(|a| s.g.dev.pics.decode(a, 480).ok()).and_then(|a| s.g.bitmap(&a).ok());
     }
@@ -491,6 +557,7 @@ impl Notch {
         match e {
             Ev::Move(x, y) => {
                 self.at = ((x - self.mid) as f32 / self.scale, (y - self.top) as f32 / self.scale);
+                if let Some((x, y, w, h)) = self.m.drop() && self.d.down.is_none() && (x..x + w).contains(&self.at.0) && (y..y + h).contains(&self.at.1) && !self.d.uses.is_empty() { self.m.using = view::using(&self.d, self.m.rtl); self.m.hud(Hud::Using, now) }
                 self.m.pointer(Some(self.at), now);
                 self.drag();
                 // Pulled away while pressed: it goes along to wherever it is let go.
@@ -505,6 +572,7 @@ impl Notch {
                 match self.d.down {
                     Some(Act::Seek) => { self.m.drag = true; self.drag() }
                     Some(Act::Ruler) => { self.m.drag = true; self.d.timer.run = false; if self.d.timer.mode == 2 { self.d.timer.choose(0) } self.tag = self.d.timer.left / 60.0 }
+                    Some(Act::Slide) => { self.m.drag = true; self.drag() }
                     None if !self.m.is_open() && !self.m.view.asks() => self.m.open(self.m.page, false, now),
                     _ => {}
                 }
@@ -529,14 +597,21 @@ impl Notch {
                 self.alive();
                 self.dirty = true;
             }
-            Ev::Wheel(n) => if self.m.is_open() {
+            Ev::Wheel(n, true) | Ev::Wheel(n, _) if self.m.view == View::Hud(Hud::Light) || matches!(e, Ev::Wheel(_, true)) => if self.how.light { self.lights.ask(Do::Add(n * 0.05), &self.post) },
+            Ev::Wheel(n, _) => if self.m.is_open() {
                 let i = PAGES.iter().position(|p| *p == self.m.page).unwrap_or(0) as i32 - n.signum() as i32;
                 if now - self.m.born > 0.25 && let Some(p) = PAGES.get(i as usize) { self.m.open(*p, false, now) }
             } else if let Some(a) = &self.audio { a.set(self.d.volume + n * 0.04) },
             Ev::Hotkey(KEY_OPEN) => if self.m.is_open() { self.shut() } else { self.m.open(self.m.page, true, now); unsafe { let _ = RegisterHotKey(Some(self.feel), KEY_ESC, MOD_NOREPEAT, VK_ESCAPE.0 as u32); } },
             Ev::Hotkey(KEY_ESC) => self.shut(),
+            Ev::Hotkey(KEY_MIC) => self.hush(),
+            Ev::Radio(a, on) => self.hears.say(Say::Radio(a, on)),
+            Ev::Devices => self.hears.say(Say::Devices),
+            // Said once when we begin to listen, and also when the cable is pulled: that is not somebody turning it.
+            Ev::Bright(v) => if self.bright.replace(v).is_some_and(|w| w != v) && now > self.calm_until && self.d.down != Some(Act::Slide) && (self.d.light.t - v as f32 / 100.0).abs() > 0.012 { self.shine(v as f32 / 100.0) },
             Ev::Power => {
                 let b = services::battery();
+                if b.map(|b| b.1) != self.plugged.map(|b| b.1) { self.calm_until = now + 3.0 }
                 self.d.battery = b;
                 if let (Some((_, was)), Some((v, is))) = (self.plugged, b) {
                     if !self.how.power {} else if is != was { self.m.hud(if is { Hud::Charge } else { Hud::Unplugged }, now) } else if !is && v <= 20 && self.plugged.unwrap().0 > 20 { self.m.hud(Hud::LowBattery, now) }
@@ -551,9 +626,50 @@ impl Notch {
         self.dirty |= self.m.moving(now) || was != (self.m.view, self.m.hidden);
         self.touch();
     }
-    /// A few passing words.
+    /// Silences the microphone or lets it be heard, for all programs.
+    fn hush(&mut self) {
+        let Some(a) = &self.audio else { return };
+        let now = self.now();
+        match a.hushed() {
+            Some(is) => { a.hush(!is); self.d.hushed = !is; self.m.hud(Hud::Mic, now) }
+            None => self.say("mic-off", if self.m.rtl { "לא מצאתי מיקרופון" } else { "No microphone here" }.into()),
+        }
+        self.dirty = true;
+    }
+    /// Shows how bright it is now.
+    fn shine(&mut self, v: f32) {
+        let now = self.now();
+        if self.m.view != View::Hud(Hud::Light) { self.d.light = Spring::new(v) }
+        self.d.light.tune(0.22, 1.0);
+        self.d.light.to(v);
+        self.m.hud(Hud::Light, now);
+        self.dirty = true;
+    }
+    /// Shows the messages at hand: now, or when what is on is over.
+    fn ring(&mut self) {
+        let now = self.now();
+        if self.d.pile.all.is_empty() { self.waits = false; return }
+        self.waits = self.m.is_open() || self.m.hidden || matches!(self.m.view, View::Hud(Hud::Shot | Hud::Pick | Hud::Count | Hud::Light | Hud::Mic | Hud::Update));
+        if !self.waits { self.m.toast = view::toast(&self.d); self.m.aim(); self.m.hud(Hud::Toast, now) }
+        self.dirty = true;
+    }
+    /// The messages were dealt with. Those that were opened also leave the list of Windows.
+    fn over(&mut self, read: bool) {
+        if read { self.hears.say(Say::Gone(self.d.pile.all.iter().map(|t| t.id).collect())) }
+        let now = self.now();
+        (self.waits, self.copied_at) = (false, None);
+        if self.m.view == View::Hud(Hud::Toast) { self.m.inside = false; self.m.close(now) }
+    }
     /// Shows a moment as an example, right when it is chosen in the settings.
     pub fn example(&mut self, h: Hud) {
+        let he = self.m.rtl;
+        match h {
+            Hud::Blue => { self.d.blue = Some(crate::ears::Blue { name: if he { "האוזניות שלי" } else { "My headphones" }.into(), kind: noon::gear::Kind::Ears, battery: Some(86), told: crate::ears::Told::On }); self.m.blue = (360.0, 82.0) }
+            Hud::Using => { if self.d.uses.is_empty() { self.d.uses = vec![noon::gear::Use { who: if he { "תוכנה" } else { "A program" }.into(), cam: true, mic: true }]; self.d.sample = true } self.m.using = view::using(&self.d, he) }
+            Hud::Toast => { self.d.pile.add(noon::toast::Toast { id: 0, app: "Noon".into(), key: "noon".into(), title: if he { "נועה" } else { "Noa" }.into(), body: if he { "ככה נראית הודעה באי. לוחצים והתוכנה נפתחת" } else { "This is how a message looks. Press it to open the program" }.into() }, false); (self.d.sign, self.d.code) = (None, None); self.m.toast = view::toast(&self.d) }
+            Hud::Mic => self.d.hushed = self.audio.as_ref().and_then(|a| a.hushed()).unwrap_or(false),
+            _ => {}
+        }
         if h == Hud::Lang { self.d.lang = (services::language(0x409), services::language(0x40d)) }
         let now = self.now();
         self.m.hud(h, now);
@@ -583,6 +699,7 @@ impl Notch {
         if !self.m.drag { return }
         match self.d.down {
             Some(Act::Seek) => if let (Some(m), Some(h)) = (&mut self.d.media, self.hits.iter().find(|h| h.act == Act::Seek)) { m.pos = ((self.at.0 + view::W / 2.0 - h.x - 4.0) / (h.w - 8.0)).clamp(0.0, 1.0) * m.dur },
+            Some(Act::Slide) => if let Some(h) = self.hits.iter().find(|h| h.act == Act::Slide) { let v = ((self.at.0 + view::W / 2.0 - h.x - 6.0) / (h.w - 12.0)).clamp(0.0, 1.0); if (v - self.d.light.t).abs() > 0.004 { self.d.light = Spring::new(v); self.lights.ask(Do::Set(v), &self.post) } },
             Some(Act::Ruler) => if let Some(p) = self.last_move && p != self.at { self.tag = (self.tag - (self.at.0 - p.0) / 11.0).clamp(1.0, 90.0); self.d.timer.total = self.tag * 60.0; self.d.timer.left = self.d.timer.total; self.last_move = Some(self.at) },
             _ => {}
         }
@@ -597,7 +714,11 @@ impl Notch {
             Act::Prev => { let _ = self.orders.send(Order::Prev); }
             Act::Timer => { let t = &mut self.d.timer; if t.left <= 0.0 { t.left = t.total } t.run = !t.run }
             Act::Mode(m) => self.d.timer.choose(m),
-            Act::Seek | Act::Ruler => {}
+            Act::Seek | Act::Ruler | Act::Slide => {}
+            Act::Mic => self.hush(),
+            Act::Shut => self.over(false),
+            Act::Open => { if let Some(t) = self.d.pile.all.last() && t.id != 0 { crate::ears::open(t.key.clone()) } self.over(true) }
+            Act::Code => if let Some(c) = &self.d.code { self.d.copied = services::copy(self.feel, c); if self.d.copied { self.copied_at = Some(now + 1.1) } },
             Act::Update => note(Ev::Update),
             Act::Shots => { self.d.done = (false, false); self.lay(); self.m.hud(Hud::Shot, now) }
             Act::Shot(i) => note(Ev::Snap(Ask::Edit(i))),
@@ -648,6 +769,10 @@ impl Notch {
             if if caps { self.how.caps } else { self.how.num } { self.m.hud(if caps { Hud::Caps } else { Hud::Num }, now); self.dirty = true }
         }
         if self.quiet.is_some_and(|q| now >= q) { self.quiet = None; self.alive() }
+        if self.copied_at.is_some_and(|t| now >= t) { self.over(false) }
+        // Nobody sees the bars any more, so nobody listens either.
+        if self.sound.is_some() && now > self.unseen + 1.5 { self.sound = None }
+        if self.d.sample && self.m.view != View::Hud(Hud::Using) { self.d.uses.clear(); self.d.sample = false }
         self.prove(now);
         if self.stage.is_none() && self.trim_at.is_some_and(|t| now >= t) { self.trim_at = None; services::trim() }
     }
@@ -670,11 +795,43 @@ impl Notch {
                     (self.d.volume, self.d.muted) = (v, mute);
                     self.d.shown_volume.tune(0.22, 1.0);
                     self.d.shown_volume.to(v);
-                    if new && self.how.volume { self.m.hud(Hud::Volume, now) }
+                    if new && self.how.volume { self.waits |= self.m.view == View::Hud(Hud::Toast); self.m.hud(Hud::Volume, now) }
                 }
                 News::Device => if let Some(a) = &mut self.audio { a.follow(); if let Some((v, m)) = a.level() { (self.d.volume, self.d.muted) = (v, m); self.d.shown_volume = Spring::new(v) } },
                 News::Update(crate::update::Found::Ready(v)) => if self.d.update.as_ref() != Some(&v) { self.d.update = Some(v); self.m.hud(Hud::Update, now) },
                 News::Snap(m) => self.mail.push(m),
+                News::Mic(off) => if off != self.d.hushed { self.d.hushed = off; if self.how.mic { self.m.hud(Hud::Mic, now) } },
+                News::Light(Some(v)) => if self.d.down != Some(Act::Slide) { self.bright = Some((v * 100.0).round() as u32); self.shine(v) },
+                News::Light(None) => self.say("sun", if self.m.rtl { "המסך הזה לא מאפשר" } else { "This screen does not allow it" }.into()),
+                News::Uses(u) => {
+                    let more = u.iter().any(|n| !self.d.uses.iter().any(|o| o.who == n.who && (o.cam || !n.cam) && (o.mic || !n.mic)));
+                    (self.d.uses, self.d.sample) = (u, false);
+                    self.m.dot = !self.d.uses.is_empty();
+                    self.m.using = view::using(&self.d, self.m.rtl);
+                    if more { self.m.hud(Hud::Using, now) } else if self.m.view == View::Hud(Hud::Using) && !self.m.dot { self.m.close(now) }
+                    self.m.aim();
+                }
+                News::Blue(b) => {
+                    use crate::ears::Told;
+                    // The battery is often known only a little later: then it joins what is on show, or says nothing.
+                    let shown = self.m.view == View::Hud(Hud::Blue) && self.d.blue.as_ref().is_some_and(|o| o.name == b.name);
+                    if b.told == Told::More { if let Some(o) = self.d.blue.as_mut().filter(|_| shown) { o.battery = b.battery; self.m.blue = (360.0, 82.0); self.m.aim() } continue }
+                    self.m.blue = if b.told == Told::Off { (300.0, 58.0) } else if b.battery.is_some() { (360.0, 82.0) } else { (310.0, 74.0) };
+                    self.d.blue = Some(b);
+                    self.m.aim();
+                    self.m.hud(Hud::Blue, now);
+                }
+                News::Toast(t, art) => {
+                    if !self.choice.lets(&t.key) || !self.how.toasts { continue }
+                    if !self.wrote.contains(&t.key) { self.wrote.push(t.key.clone()) }
+                    let joins = self.waits || self.m.view == View::Hud(Hud::Toast);
+                    self.d.code = noon::toast::code(&t.title, &t.body);
+                    (self.d.copied, self.copied_at) = (false, None);
+                    self.d.sign = art.map(|a| (a, None));
+                    self.d.pile.add(t, joins);
+                    self.upload();
+                    self.ring();
+                }
                 News::Update(crate::update::Found::Newest) => { let v = noon::release::VERSION; self.say("check", if self.m.rtl { format!("הגרסה הכי חדשה, {v}") } else { format!("Up to date, {v}") }) }
                 News::Update(crate::update::Found::Failed) => self.say("globe", if self.m.rtl { "לא הצלחתי לבדוק כרגע" } else { "Could not check right now" }.into()),
                 News::Music(None) => { self.d.media = None; self.art = None; self.quiet = None; self.alive() }
@@ -701,7 +858,9 @@ impl Notch {
         let (now, low) = (self.now(), self.m.low() || self.m.hidden);
         let music = self.d.media.as_ref().is_some_and(|m| m.playing);
         let shown = !low && matches!(self.m.view, View::Rest(Rest::Music) | View::Page(Page::Home | Page::Music));
-        if music && shown || self.level > 0.01 && !low && self.m.view == View::Rest(Rest::Music) { return Pace::Easy }
+        if let Some(t) = self.copied_at && now >= t { return Pace::Full }
+        if self.waits && matches!(self.m.view, View::Rest(_)) && !self.m.hidden { return Pace::Full }
+        if music && shown || shown && self.d.bars.iter().any(|b| *b > 0.01) || self.level > 0.01 && !low && self.m.view == View::Rest(Rest::Music) { return Pace::Easy }
         let mut t = self.m.next();
         let mut at = |n: f64| t = Some(t.map_or(n, |t| t.min(n)));
         // On the line only whole steps can be seen: a pixel of the song, a pixel of the timer.
@@ -710,6 +869,24 @@ impl Notch {
         if low && !self.m.hidden && self.m.tuck == Tuck::Line && music && !self.d.timer.active() { at(self.last + step(self.d.media.as_ref().map_or(0.0, |m| m.dur)).max(2.0)) }
         if self.stage.is_some() && let Some(r) = self.rest_at { at(r + linger()) }
         t.map_or(Pace::Sleep, Pace::Until)
+    }
+    /// The bars follow what plays. Listens only while they are seen, and a moment longer in case the mouse comes right back.
+    fn tune(&mut self, now: f64, step: f32) {
+        let plays = self.d.media.as_ref().is_some_and(|m| m.playing);
+        let seen = self.d.look < 3 && !self.m.low() && !self.m.hidden && matches!(self.m.view, View::Rest(Rest::Music) | View::Page(Page::Music));
+        if seen && plays { self.unseen = now }
+        if self.sound.as_ref().is_some_and(|s| s.over()) { (self.sound, self.deaf) = (None, now + 4.0) }
+        if seen && plays && self.sound.is_none() && now >= self.deaf { self.sound = Listen::new() }
+        if self.sound.is_some() && now > self.unseen + 1.5 { self.sound = None }
+        if !seen { return }
+        let mut to = [0.0; crate::listen::BARS];
+        match &self.sound {
+            Some(s) if plays && s.heard() => to = s.bars(),
+            // Not every player lets its sound be heard. Then at least how loud it is moves them.
+            _ if plays => { let l = self.audio.as_ref().map_or(0.0, |a| a.loud()).sqrt(); for (i, b) in to.iter_mut().enumerate() { let k = i as f64; *b = l * (1.0 - 0.45 * i as f32 / crate::listen::BARS as f32) * (0.55 + 0.45 * ((now * (5.0 + k * 0.37 % 4.0) + k * 1.7).sin() * (now * 2.3 + k * 0.6).cos()) as f32) } }
+            _ => {}
+        }
+        noon::sound::follow(&mut self.d.bars, &to, step);
     }
     /// Moves everything on by the time that really passed, and draws it.
     fn frame(&mut self) -> Result<()> {
@@ -732,7 +909,11 @@ impl Notch {
         }
         self.d.shown_volume.step(step);
         if self.d.shown_volume.rest(0.002) { self.d.shown_volume.snap() } else { moving = true }
-        if self.m.view == View::Rest(Rest::Music) {
+        if self.waits && matches!(self.m.view, View::Rest(_)) && !self.m.hidden { self.ring() }
+        self.d.light.step(step);
+        if self.d.light.rest(0.002) { self.d.light.snap() } else { moving = true }
+        self.tune(now, step);
+        if self.m.view == View::Rest(Rest::Music) && (self.d.look > 2 || self.sound.as_ref().is_none_or(|s| !s.heard())) {
             let on = self.d.media.as_ref().is_some_and(|m| m.playing);
             let loud = if on { self.audio.as_ref().map_or(0.0, |a| a.loud()).sqrt() } else { 0.0 };
             self.level += (loud - self.level) * (1.0 - (-step / if loud > self.level { 0.03 } else { 0.16 }).exp());

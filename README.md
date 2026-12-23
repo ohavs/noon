@@ -16,7 +16,9 @@ Ctrl+Alt+S takes a screenshot of a part of the screen, a window or all of it. It
 
 <p align="center"><img src="docs/shot.jpg" alt="The notch open as an editor over the desktop: a screenshot with an arrow, a frame, numbers and a mosaic" width="720"></p>
 
-It is young: the notch, the clock, the backgrounds and the screenshots work; an equalizer by frequency, notifications, widgets and depth for any picture come next.
+Messages of other programs come down in the notch: a click opens the program, a code in one can be copied with one button, several become one, and each program can be left out. The same goes for Bluetooth devices with their battery, the brightness (Ctrl and the wheel over the notch, on external screens too), the microphone (Ctrl+Alt+M silences it everywhere) and who is using the camera, which also leaves a dot beside the line. What plays moves bars, a wave or dots. All of it sleeps until Windows says that something changed, and all of it can be turned off.
+
+It is young: widgets, a shelf for files and depth for any picture come next.
 
 ## Build
 
@@ -44,6 +46,8 @@ tools/pack.sh                                 # Noon.exe, latest.txt and the zip
 | `src/games.rs`, `game.rs` | telling a game from a film; game mode, when only the tray icon stays |
 | `src/pick.rs`, `snap.rs`, `shots.rs` | choosing a part of the screen; the picture, the clipboard and dragging it out; how these work together |
 | `src/marks.rs`, `retouch.rs` | what is drawn on a screenshot; the notch open as its editor |
+| `src/toast.rs`, `gear.rs`, `ears.rs` | messages, codes in them, what kind of device; the one thread that sleeps until Windows tells of any |
+| `src/sound.rs`, `listen.rs`, `light.rs` | sound to bars; listening to what plays, only while the bars are seen; the brightness of the screens |
 | `src/setup.rs`, `card.rs`, `update.rs` | install, remove, look for a newer version |
 | `tools/logo.py` | the logo, drawn from a few numbers |
 | `tools/terrain.py` | the mountain pictures, drawn from nothing |
