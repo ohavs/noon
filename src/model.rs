@@ -9,7 +9,7 @@ pub const PAGES: [Page; 3] = [Page::Home, Page::Music, Page::Focus];
 pub enum Rest { Idle, Music, Timer }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Hud { Volume, Charge, Unplugged, LowBattery, Lang, TimerDone, Update, Note }
+pub enum Hud { Volume, Charge, Unplugged, LowBattery, Lang, Caps, Num, TimerDone, Update, Note }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum View { Rest(Rest), Page(Page), Hud(Hud) }
@@ -60,6 +60,8 @@ pub struct Model {
     pub tuck: Tuck,
     /// Opens only by a click; the mouse alone just brings it down.
     pub by_click: bool,
+    /// How long moments stay, against the usual.
+    pub stay: f32,
     up: Option<f64>,
     pinned: bool, open_at: Option<f64>, close_at: Option<f64>, hud_until: Option<f64>,
 }
@@ -73,7 +75,7 @@ impl Model {
             w: Spring::new(184.0), h: Spring::new(0.0), r: Spring::new(10.0), e: Spring::new(10.0), y: Spring::new(0.0), b: Spring::new(0.0), o: Spring::new(0.0),
             view: View::Rest(Rest::Idle), born: -9.0, dir: 0.0, from_rest: false, old: None, fly: [None; 2],
             page: Page::Home, prev_page: None, rest: Rest::Idle, split: false, pill: false, rtl, hidden: false, calm: false,
-            inside: false, drag: false, tuck: Tuck::Full, by_click: false, up: None, pinned: false, open_at: None, close_at: None, hud_until: None,
+            inside: false, drag: false, tuck: Tuck::Full, by_click: false, stay: 1.0, up: None, pinned: false, open_at: None, close_at: None, hud_until: None,
         };
         m.aim();
         m
@@ -88,6 +90,7 @@ impl Model {
             View::Page(Page::Focus) => (560.0, 214.0),
             View::Hud(Hud::Volume) => (320.0, 46.0),
             View::Hud(Hud::Lang) => (200.0, 40.0),
+            View::Hud(Hud::Caps | Hud::Num) => (216.0, 40.0),
             View::Hud(Hud::Update) => (312.0, 48.0),
             View::Hud(Hud::Note) => (280.0, 40.0),
             View::Hud(_) => (268.0, 40.0),
@@ -186,8 +189,8 @@ impl Model {
     }
     /// A moment that comes and goes by itself. Never interrupts an open page.
     pub fn hud(&mut self, h: Hud, now: f64) {
-        if self.is_open() || self.hidden && h == Hud::Lang { return }
-        self.hud_until = Some(now + match h { Hud::Lang => 1.3, Hud::Volume => 1.7, Hud::TimerDone => 6.0, Hud::Update => 9.0, Hud::Note => 3.2, _ => 2.6 });
+        if self.is_open() || self.hidden && matches!(h, Hud::Lang | Hud::Caps | Hud::Num) { return }
+        self.hud_until = Some(now + match h { Hud::TimerDone => 6.0, Hud::Update => 9.0, Hud::Note => 3.2, Hud::Lang | Hud::Caps | Hud::Num => 1.4 * self.stay as f64, Hud::Volume => 1.7 * self.stay as f64, _ => 2.6 * self.stay as f64 });
         self.show(View::Hud(h), now);
     }
     /// Picks what the closed notch shows from what is really going on.

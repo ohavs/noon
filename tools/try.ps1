@@ -21,6 +21,12 @@ Note 'Open' (Mem $run.Id)
 Point $mid 600; Start-Sleep 2; Shot '3-closed'
 if (Dark ($mid - 250) 12) { $bad += 'the notch did not leave with the mouse' }
 Start-Sleep 14; Note 'Resting, opened once' (Mem $run.Id)
+# The lamps of the keyboard, and its language.
+foreach ($k in @(0x14, 'caps'), @(0x90, 'num')) {
+  Keys $k[0]; $t = [Diagnostics.Stopwatch]::StartNew(); while (!(Dark ($mid - 60) 8) -and $t.ElapsedMilliseconds -lt 3000) { Start-Sleep -Milliseconds 20 }
+  Note "Alert for $($k[1]) after" "$($t.ElapsedMilliseconds) ms"; if ($t.ElapsedMilliseconds -ge 3000) { $bad += "no alert for $($k[1])" }
+  Start-Sleep -Milliseconds 500; Shot "3-$($k[1])"; Keys $k[0]; Start-Sleep 4
+}
 # A second start opens the settings of the one that runs.
 $pad = Start-Process notepad -PassThru; Start-Sleep 3; Shot '3-beside'
 if (!(Dark $mid 1)) { $bad += 'the line is gone beside an ordinary window' }
@@ -28,11 +34,15 @@ $pad.Kill(); Start-Sleep 1
 Start-Process $noon; Start-Sleep 3; Shot '4-settings'
 if (!(Dark $mid 1)) { $bad += 'the line is gone while the settings are open' }
 Pref 640 150; Shot '4-island'
-Pref 640 196; Pref 275 200; Start-Sleep 2; Shot '4-night'
+# Turning an alert off and on shows it on the island.
+Pref 640 196; Pref 75 256; Pref 75 256; Shot '4-alerts'
+if (!(Dark ($mid - 60) 8)) { $bad += 'turning an alert on did not show it' }
+Start-Sleep 3
+Pref 640 242; Pref 275 200; Start-Sleep 2; Shot '4-night'
 Pref 75 200; Start-Sleep 2; Shot '4-own'; Pref 275 200; Start-Sleep 1
-Pref 640 242; Shot '4-about'
+Pref 640 288; Shot '4-about'
 Note 'Settings open' (Mem $run.Id)
-Pref 640 196; Pref 440 200
+Pref 640 242; Pref 440 200
 $w = [U]::FindWindow('NoonSettings', 'Noon'); Point ($mid - 331) ([int]([U]::GetSystemMetrics(1) / 2 - 219)); Start-Sleep -Milliseconds 300
 $t = [Diagnostics.Stopwatch]::StartNew(); Click; while ([U]::IsWindowVisible($w) -and $t.ElapsedMilliseconds -lt 4000) { Start-Sleep -Milliseconds 5 }
 Note 'Settings close in' "$($t.ElapsedMilliseconds) ms"

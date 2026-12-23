@@ -231,7 +231,7 @@ impl Stage {
 
 /// How the notch behaves, as chosen in the settings.
 #[derive(Clone, Copy, PartialEq)]
-pub struct Manner { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub by_click: bool, pub volume: bool, pub lang: bool, pub power: bool, pub song: bool }
+pub struct Manner { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub by_click: bool, pub volume: bool, pub lang: bool, pub caps: bool, pub num: bool, pub power: bool, pub song: bool, pub stay: f32 }
 
 pub struct Notch {
     /// Everything that needs the graphics card. Exists only while there is something to show, and a little after.
@@ -272,7 +272,7 @@ impl Notch {
         m.calm = calm();
         let d = Data {
             clock: String::new(), date: String::new(), weekday: String::new(), day: String::new(), month: String::new(), hebrew: String::new(), battery, volume, shown_volume: Spring::new(volume), muted,
-            lang: Default::default(), media: None, timer: Timer { total: 600.0, left: 600.0, run: false, mode: 0 }, odo: [Spring::new(1.0), Spring::new(0.0), Spring::new(0.0), Spring::new(0.0)],
+            lang: Default::default(), caps: services::locks().0, num: services::locks().1, media: None, timer: Timer { total: 600.0, left: 600.0, run: false, mode: 0 }, odo: [Spring::new(1.0), Spring::new(0.0), Spring::new(0.0), Spring::new(0.0)],
             eq: [0.0; 5], update: None, note: ("check", String::new()), hover: None, down: None,
         };
         let mut n = Self {
@@ -289,7 +289,7 @@ impl Notch {
     /// Takes on new settings while it runs.
     pub fn behave(&mut self, how: Manner) {
         self.how = how;
-        (self.m.rtl, self.m.pill, self.m.tuck, self.m.by_click) = (how.rtl, how.pill, how.tuck, how.by_click);
+        (self.m.rtl, self.m.pill, self.m.tuck, self.m.by_click, self.m.stay) = (how.rtl, how.pill, how.tuck, how.by_click, how.stay);
         if let Some(s) = &mut self.stage { s.g.rtl = how.rtl }
         self.minute = (99, 99);
         self.words();
@@ -459,6 +459,14 @@ impl Notch {
         self.touch();
     }
     /// A few passing words.
+    /// Shows a moment as an example, right when it is chosen in the settings.
+    pub fn example(&mut self, h: Hud) {
+        if h == Hud::Lang { self.d.lang = (services::language(0x409), services::language(0x40d)) }
+        let now = self.now();
+        self.m.hud(h, now);
+        self.dirty = true;
+        self.touch();
+    }
     pub fn say(&mut self, icon: &'static str, words: String) { let now = self.now(); self.d.note = (icon, words); self.m.hud(Hud::Note, now); self.dirty = true }
     fn shut(&mut self) { let now = self.now(); self.m.close(now); unsafe { let _ = UnregisterHotKey(Some(self.feel), KEY_ESC); } }
     fn find(&self) -> Option<Act> {
@@ -518,6 +526,12 @@ impl Notch {
                 if self.how.lang { self.m.hud(Hud::Lang, now); self.dirty = true }
             }
             self.lang = l;
+        }
+        let locks = services::locks();
+        if locks != (self.d.caps, self.d.num) {
+            let caps = locks.0 != self.d.caps;
+            (self.d.caps, self.d.num) = locks;
+            if if caps { self.how.caps } else { self.how.num } { self.m.hud(if caps { Hud::Caps } else { Hud::Num }, now); self.dirty = true }
         }
         if self.quiet.is_some_and(|q| now >= q) { self.quiet = None; self.alive() }
         self.prove(now);

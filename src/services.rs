@@ -12,7 +12,7 @@ use windows::Win32::Media::Audio::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::System::SystemInformation::{GetLocalTime, GetSystemTimeAsFileTime};
-use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, GetKeyboardLayout, VIRTUAL_KEY, VK_CAPITAL, VK_NUMLOCK};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, Result, implement};
 
@@ -225,6 +225,8 @@ pub fn keyboard() -> Option<u16> {
         (l != 0).then_some(l)
     }
 }
+/// Whether Caps Lock and Num Lock are on. Only their lamps: which keys are pressed is never looked at.
+pub fn locks() -> (bool, bool) { let on = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) & 1 != 0 }; (on(VK_CAPITAL), on(VK_NUMLOCK)) }
 fn locale(id: u16, what: u32) -> String {
     let mut b = [0u16; 80];
     let n = unsafe { GetLocaleInfoW(id as u32, what, Some(&mut b)) };

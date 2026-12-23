@@ -9,7 +9,7 @@ use crate::{services, setup, shot, update};
 use std::path::PathBuf;
 use noon::dates::Date;
 use noon::layout::Desk;
-use noon::model::Tuck;
+use noon::model::{Hud, Tuck};
 use noon::release::{Home, Start, VERSION, newer};
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Com::*;
@@ -39,8 +39,8 @@ fn tell(s: &str) { unsafe { MessageBoxW(None, &HSTRING::from(s), w!("Noon"), MB_
 fn keep(name: &str, text: &str) { let p = folder().join(name); let t = p.with_extension("new"); if std::fs::write(&t, text).is_ok() { let _ = std::fs::rename(&t, &p); } }
 
 #[derive(Clone, Copy, PartialEq)]
-pub struct Settings { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub click: bool, pub volume: bool, pub lang: bool, pub power: bool, pub song: bool, pub desk: bool, pub pic: Pic, pub motion: bool, pub auto: bool, pub card: bool }
-impl Default for Settings { fn default() -> Self { Self { rtl: true, pill: false, tuck: Tuck::Line, click: false, volume: true, lang: true, power: true, song: true, desk: true, pic: Pic::Dawn, motion: false, auto: true, card: false } } }
+pub struct Settings { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub click: bool, pub volume: bool, pub lang: bool, pub caps: bool, pub num: bool, pub power: bool, pub song: bool, pub stay: u8, pub desk: bool, pub pic: Pic, pub motion: bool, pub auto: bool, pub card: bool }
+impl Default for Settings { fn default() -> Self { Self { rtl: true, pill: false, tuck: Tuck::Line, click: false, volume: true, lang: true, caps: true, num: true, power: true, song: true, stay: 1, desk: true, pic: Pic::Dawn, motion: false, auto: true, card: false } } }
 impl Settings {
     fn read(text: &str) -> Self {
         let mut s = Self::default();
@@ -54,6 +54,9 @@ impl Settings {
                 "opens" => s.click = v == "click",
                 "volume" => s.volume = on,
                 "keyboard" => s.lang = on,
+                "caps" => s.caps = on,
+                "num" => s.num = on,
+                "stay" => s.stay = match v { "short" => 0, "long" => 2, _ => 1 },
                 "power" => s.power = on,
                 "song" => s.song = on,
                 "desk" => s.desk = on,
@@ -70,12 +73,12 @@ impl Settings {
         let on = |v| if v { "on" } else { "off" };
         [
             ("language", if self.rtl { "he" } else { "en" }), ("shape", if self.pill { "pill" } else { "attached" }), ("rest", match self.tuck { Tuck::Line => "line", Tuck::Gone => "hidden", Tuck::Full => "full" }), ("opens", if self.click { "click" } else { "hover" }),
-            ("volume", on(self.volume)), ("keyboard", on(self.lang)), ("power", on(self.power)), ("song", on(self.song)),
+            ("volume", on(self.volume)), ("keyboard", on(self.lang)), ("caps", on(self.caps)), ("num", on(self.num)), ("stay", ["short", "usual", "long"][self.stay as usize]), ("power", on(self.power)), ("song", on(self.song)),
             ("desk", on(self.desk)), ("picture", match self.pic { Pic::Dawn => "dawn", Pic::Night => "night", Pic::Own => "own" }), ("motion", on(self.motion)), ("updates", on(self.auto)), ("card", on(self.card)),
         ].iter().map(|(k, v)| format!("{k} {v}\n")).collect()
     }
     fn write(&self) { keep("settings.txt", &self.text()) }
-    fn manner(&self) -> Manner { Manner { rtl: self.rtl, pill: self.pill, tuck: self.tuck, by_click: self.click, volume: self.volume, lang: self.lang, power: self.power, song: self.song } }
+    fn manner(&self) -> Manner { Manner { rtl: self.rtl, pill: self.pill, tuck: self.tuck, by_click: self.click, volume: self.volume, lang: self.lang, caps: self.caps, num: self.num, power: self.power, song: self.song, stay: [0.65, 1.0, 1.9][self.stay as usize] } }
 }
 
 /// Which Windows this is, by the number of its build.
@@ -221,6 +224,9 @@ impl App {
             Want::Click(v) => s.click = v,
             Want::Volume => s.volume ^= true,
             Want::Keys => s.lang ^= true,
+            Want::Caps => s.caps ^= true,
+            Want::Num => s.num ^= true,
+            Want::Stay(v) => s.stay = v,
             Want::Power => s.power ^= true,
             Want::Song => s.song ^= true,
             Want::Desk => s.desk ^= true,
@@ -242,6 +248,10 @@ impl App {
         if set == was { return }
         set.write();
         if set.manner() != was.manner() { n.behave(set.manner()) }
+        // Turning a moment on shows what it looks like, and where.
+        let on = |a: bool, b: bool| a && !b;
+        let show = if on(set.volume, was.volume) || set.stay != was.stay { Some(Hud::Volume) } else if on(set.lang, was.lang) { Some(Hud::Lang) } else if on(set.caps, was.caps) { Some(Hud::Caps) } else if on(set.num, was.num) { Some(Hud::Num) } else if on(set.power, was.power) { Some(if n.d.battery.is_some_and(|b| b.1) { Hud::Charge } else { Hud::Unplugged }) } else { None };
+        if let Some(h) = show { n.example(h) }
         if set.card != was.card {
             CARD.store(set.card, std::sync::atomic::Ordering::Relaxed);
             n.rebuild();

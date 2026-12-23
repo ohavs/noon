@@ -42,7 +42,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
 
 /// What the user asked for by a press.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Want { Page(usize), Lang(bool), Startup, Auto, Check, Update, Install, Tuck(Tuck), Pill(bool), Click(bool), Volume, Keys, Power, Song, Desk, Pic(Pic), Motion, Card, Edit, Report, Remove, Quit, Close }
+pub enum Want { Page(usize), Lang(bool), Startup, Auto, Check, Update, Install, Tuck(Tuck), Pill(bool), Click(bool), Volume, Keys, Caps, Num, Power, Song, Stay(u8), Desk, Pic(Pic), Motion, Card, Edit, Report, Remove, Quit, Close }
 /// What the pages show. Asked for anew before every drawing.
 #[derive(Clone, PartialEq)]
 pub struct Facts { pub set: Settings, pub startup: Option<bool>, pub updates: bool, pub ready: Option<String>, pub rest: Option<usize>, pub now: usize }
@@ -104,7 +104,7 @@ impl Prefs {
                 In::Up => { if let Some(d) = self.down.take() && self.hover == Some(d) { out.push(d) } self.dirty = true }
                 In::Key(k) => match VIRTUAL_KEY(k) {
                     VK_ESCAPE => out.push(Want::Close),
-                    VK_UP | VK_DOWN => out.push(Want::Page((self.page + if VIRTUAL_KEY(k) == VK_DOWN { 1 } else { 3 }) % 4)),
+                    VK_UP | VK_DOWN => out.push(Want::Page((self.page + if VIRTUAL_KEY(k) == VK_DOWN { 1 } else { 4 }) % 5)),
                     _ => {}
                 },
                 In::Close => out.push(Want::Close),
@@ -120,10 +120,10 @@ impl Prefs {
     fn paint(&mut self, f: &Facts) -> Result<()> {
         let first = self.shown.is_none();
         self.g.rtl = f.set.rtl;
-        if self.page == 2 || self.page == 1 {
+        if self.page == 3 || self.page == 1 {
             for (i, b) in [&include_bytes!("../assets/dawn-full.jpg")[..], &include_bytes!("../assets/night-full.jpg")[..]].iter().enumerate() { if self.pics[i].is_none() { self.pics[i] = self.g.dev.pics.decode(b, 420).and_then(|p| self.g.bitmap(&p)).ok() } }
             let own = wallpaper();
-            if self.page == 2 && (self.pics[2].is_none() && self.own.is_empty() || own != self.own) { self.pics[2] = self.g.dev.pics.decode_file(&own, 420).and_then(|p| self.g.bitmap(&p)).ok(); self.own = own + " "; self.own.pop(); }
+            if self.page == 3 && (self.pics[2].is_none() && self.own.is_empty() || own != self.own) { self.pics[2] = self.g.dev.pics.decode_file(&own, 420).and_then(|p| self.g.bitmap(&p)).ok(); self.own = own + " "; self.own.pop(); }
         }
         let t = self.t0.elapsed().as_secs_f64();
         let dt = (t - self.last).min(0.05) as f32;
@@ -147,7 +147,7 @@ impl Prefs {
             let keep = g.xf;
             g.set(shift(0.0, 8.0 * (1.0 - turn)) * keep);
             g.alpha = a.min(1.0) * turn;
-            match page { 0 => p.general(g, f), 1 => p.island(g, f, pics), 2 => p.desk(g, f, pics), _ => p.about(g, f) }
+            match page { 0 => p.general(g, f), 1 => p.island(g, f, pics), 2 => p.alerts(g, f), 3 => p.desk(g, f, pics), _ => p.about(g, f) }
             g.set(keep);
             g.alpha = 1.0;
         })?;
@@ -257,14 +257,14 @@ impl Pen {
         let (l, r) = if self.he { (l + 10.0, r) } else { (l, r - 10.0) };
         let row = |i: f32| 84.0 + i * 46.0;
         g.tile(l, row(tab), r - l, 40.0, 14.0, white(0.11));
-        for (i, (he, en)) in [("כללי", "General"), ("האי", "Island"), ("שולחן העבודה", "Desktop"), ("אודות", "About")].iter().enumerate() {
+        for (i, (he, en)) in [("כללי", "General"), ("האי", "Island"), ("התראות", "Alerts"), ("שולחן העבודה", "Desktop"), ("אודות", "About")].iter().enumerate() {
             let (y, on, want) = (row(i as f32), i == page, Want::Page(i));
             if self.hover == Some(want) && !on { g.tile(l, y, r - l, 40.0, 14.0, white(0.05)) }
             let c = if on { INK } else { MUTE };
             let x = if self.he { r - 13.0 - 18.0 } else { l + 13.0 };
             match i {
                 1 => { g.frame(x + 1.0, y + 12.5, 16.0, 14.5, 4.0, 1.5, c); g.fill(&shape::notch(x + 9.0, 8.0, 4.0, 2.0, 1.0, y + 12.5), c) }
-                _ => g.icon(["sliders-horizontal", "", "image", "info"][i], x, y + 11.0, 18.0, c, false),
+                _ => g.icon(["sliders-horizontal", "", "bell", "image", "info"][i], x, y + 11.0, 18.0, c, false),
             }
             g.text(self.t(he, en), if self.he { x - 10.0 } else { x + 28.0 }, y + 20.0, 14.5, 600, c, if self.he { At::Right } else { At::Left }, 120.0);
             self.hits.push((want, [l, y, r - l, 40.0]));
@@ -314,17 +314,29 @@ impl Pen {
         self.group(g, y, 2);
         self.pick(g, y, self.t("צורה", "Shape"), "", &[(self.t("צמוד לקצה", "On the edge"), Want::Pill(false), !f.set.pill), (self.t("צף", "Floating"), Want::Pill(true), f.set.pill)]);
         self.pick(g, y + ROW, self.t("נפתח", "Opens"), "", &[(self.t("כשמצביעים", "When pointed at"), Want::Click(false), !f.set.click), (self.t("בלחיצה", "By a click"), Want::Click(true), f.set.click)]);
-        let y = y + 2.0 * ROW + 22.0;
-        self.head(g, y, self.t("מופיע לרגע כשמשתנה", "Shows for a moment when this changes"));
-        let y = y + 14.0;
-        let (all, rows) = ((self.r - self.l - 10.0) / 2.0, 44.0);
-        for (i, (he, en, want, on)) in [("ווליום", "Volume", Want::Volume, f.set.volume), ("שפת מקלדת", "Keyboard language", Want::Keys, f.set.lang), ("טעינה וסוללה", "Charging and battery", Want::Power, f.set.power), ("שיר", "Song", Want::Song, f.set.song)].into_iter().enumerate() {
+    }
+    fn alerts(&mut self, g: &mut Gfx, f: &Facts) {
+        self.title(g, self.t("התראות", "Alerts"));
+        self.head(g, 80.0, self.t("מופיעות לרגע באי כשמשהו משתנה", "Show on the island for a moment when something changes"));
+        let (y, all, rows) = (94.0, (self.r - self.l - 10.0) / 2.0, 54.0);
+        let s = &f.set;
+        for (i, (he, en, icon, want, on)) in [
+            ("ווליום", "Volume", "volume-2", Want::Volume, s.volume), ("שיר חדש", "New song", "music", Want::Song, s.song),
+            ("שפת מקלדת", "Keyboard language", "keyboard", Want::Keys, s.lang), ("טעינה וסוללה", "Battery", "zap", Want::Power, s.power),
+            ("Caps Lock", "Caps Lock", "arrow-big-up", Want::Caps, s.caps), ("Num Lock", "Num Lock", "hash", Want::Num, s.num),
+        ].into_iter().enumerate() {
             let (x, y) = (self.x((i % 2) as f32 * (all + 10.0), all), y + (i / 2) as f32 * (rows + 8.0));
-            g.tile(x, y, all, rows, 16.0, white(if self.hover == Some(want) { 0.09 } else { 0.055 }));
-            g.text(self.t(he, en), if self.he { x + all - 15.0 } else { x + 15.0 }, y + rows / 2.0, 14.0, 600, INK, if self.he { At::Right } else { At::Left }, all - 80.0);
+            g.tile(x, y, all, rows, 18.0, white(if self.hover == Some(want) { 0.09 } else { 0.055 }));
+            g.icon(icon, if self.he { x + all - 15.0 - 18.0 } else { x + 15.0 }, y + rows / 2.0 - 9.0, 18.0, if on { INK } else { MUTE }, false);
+            g.text(self.t(he, en), if self.he { x + all - 43.0 } else { x + 43.0 }, y + rows / 2.0, 14.0, 600, if on { INK } else { MUTE }, if self.he { At::Right } else { At::Left }, all - 108.0);
             self.switch(g, if self.he { x + 12.0 } else { x + all - 54.0 }, y + (rows - 25.0) / 2.0, want, on);
             self.hits.push((want, [x, y, all, rows]));
         }
+        let y = y + 3.0 * (rows + 8.0) + 8.0;
+        self.group(g, y, 1);
+        self.pick(g, y, self.t("כמה זמן נשארות", "How long they stay"), "", &[(self.t("קצר", "Short"), Want::Stay(0), s.stay == 0), (self.t("רגיל", "Usual"), Want::Stay(1), s.stay == 1), (self.t("ארוך", "Long"), Want::Stay(2), s.stay == 2)]);
+        let (x, at) = self.start();
+        g.text(self.t("כשמדליקים התראה רואים אותה מיד למעלה.", "Turn one on and it shows at the top right away."), x + if self.he { -4.0 } else { 4.0 }, y + ROW + 20.0, 12.5, 400, MUTE, at, 440.0);
     }
     fn desk(&mut self, g: &mut Gfx, f: &Facts, pics: &[Option<ID2D1Bitmap1>; 3]) {
         self.title(g, self.t("שולחן העבודה", "Desktop"));
@@ -378,7 +390,7 @@ pub fn shots(dir: &str, s: f32) -> Result<()> {
     let pics = [include_bytes!("../assets/dawn-full.jpg").as_slice(), include_bytes!("../assets/night-full.jpg")].map(|b| g.dev.pics.decode(b, 420).and_then(|p| g.bitmap(&p)).ok());
     let pics = [pics[0].clone(), pics[1].clone(), None];
     for he in [true, false] {
-        for page in 0..4 {
+        for page in 0..5 {
             let set = Settings { rtl: he, ..Default::default() };
             let f = Facts { set, startup: Some(true), updates: true, ready: None, rest: Some(9_437_184), now: 52 << 20 };
             g.rtl = he;
@@ -391,7 +403,7 @@ pub fn shots(dir: &str, s: f32) -> Result<()> {
                 sheet(&mut g, W, H, 34.0, (if he { W - 150.0 } else { 150.0 }, 130.0));
                 p.side(&mut g, page, page as f32, &word, &f);
                 (p.l, p.r) = if he { (26.0, W - SIDE - 18.0) } else { (SIDE + 18.0, W - 26.0) };
-                match page { 0 => p.general(&mut g, &f), 1 => p.island(&mut g, &f, &pics), 2 => p.desk(&mut g, &f, &pics), _ => p.about(&mut g, &f) }
+                match page { 0 => p.general(&mut g, &f), 1 => p.island(&mut g, &f, &pics), 2 => p.alerts(&mut g, &f), 3 => p.desk(&mut g, &f, &pics), _ => p.about(&mut g, &f) }
                 g.dc.EndDraw(None, None)?;
             }
             crate::shot::save(&g, &out, w, h, &format!("{dir}/set-{}-{page}.bmp", if he { "he" } else { "en" }))?;
