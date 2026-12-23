@@ -334,7 +334,7 @@ impl Ours { fn new() -> Self { OURS.fetch_add(1, Ordering::SeqCst); Self } }
 impl Drop for Ours { fn drop(&mut self) { unsafe { SendMessageW(keeper(), REST, None, None); } OURS.fetch_sub(1, Ordering::SeqCst); } }
 
 /// The desktop behind the icons, one way or the other, and proof that it really shows.
-pub struct Layer { pub way: Way, pub place: Place, body: Body, pub verdict: Option<f32>, check_at: f64, tries: u32, expect: Vec<(POINT, u32)>, origin: POINT, replaced: bool }
+pub struct Layer { pub way: Way, pub place: Place, body: Body, pub verdict: Option<f32>, check_at: f64, tries: u32, looks: u32, expect: Vec<(POINT, u32)>, origin: POINT, replaced: bool }
 enum Body { Still(Still), Moving(Box<Moving>) }
 impl Drop for Layer {
     fn drop(&mut self) {
@@ -657,13 +657,13 @@ impl Layer {
         let mut expect = vec![];
         let s = Still::new(Room::find()?, ready, size, unit, doc, he, time, date, &mut expect)?;
         let place = s.room.place.clone();
-        Ok(Self { way: Way::Still, origin: s.room.origin, place, body: Body::Still(s), verdict: None, check_at: now + 1.2, tries: 0, expect, replaced: false })
+        Ok(Self { way: Way::Still, origin: s.room.origin, place, body: Body::Still(s), verdict: None, check_at: now + 1.2, tries: 0, looks: 0, expect, replaced: false })
     }
     pub fn moving(p: Painter, now: f64) -> Result<Self> {
         let _ours = Ours::new();
         let room = Room::find()?;
         let m = Moving::new(p, &room)?;
-        Ok(Self { way: Way::Moving, origin: room.origin, place: room.place, body: Body::Moving(Box::new(m)), verdict: None, check_at: now + 1.2, tries: 0, expect: vec![], replaced: false })
+        Ok(Self { way: Way::Moving, origin: room.origin, place: room.place, body: Body::Moving(Box::new(m)), verdict: None, check_at: now + 1.2, tries: 0, looks: 0, expect: vec![], replaced: false })
     }
     /// Goes away under the one that took its place, without a glimpse of the wallpaper in between.
     pub fn leave(mut self, new: &Layer) { let _ours = Ours::new(); self.replaced = true; drop(self); for h in new.windows() { unsafe { let _ = ValidateRect(Some(h), None); } } }
@@ -681,18 +681,24 @@ impl Layer {
     /// Looks at the real screen, at points where only the desktop is visible, and compares with what we drew. 0..1, or None when it cannot tell.
     pub fn check(&mut self, now: f64) -> Option<f32> {
         if self.verdict.is_some() || now < self.check_at { return None }
-        self.tries += 1;
         self.check_at = now + 1.5;
+        // Looking means asking other windows and reading the screen, and the mouse of the whole computer waits for that. So only twice at first, then only while the desktop is in front, and never without end.
+        if self.looks >= 10 || self.looks >= 2 && !matches!(win::class_of(unsafe { GetForegroundWindow() }).as_str(), "Progman" | "WorkerW") { return None }
+        self.looks += 1;
         if self.expect.is_empty() {
             match &mut self.body { Body::Still(s) => { s.drawn.els.clear(); let _ = s.refresh(Some(&mut self.expect)); } Body::Moving(m) => self.expect = m.expect(self.origin).unwrap_or_default() }
+            // Nothing to know it by: then it stays unknown.
+            if self.expect.len() < 12 { self.looks = u32::MAX }
             return None;
         }
         let free: Vec<_> = self.expect.iter().filter(|(p, _)| unsafe { matches!(win::class_of(GetAncestor(WindowFromPoint(*p), GA_ROOT)).as_str(), "Progman" | "WorkerW") }).collect();
         let all = free.len();
         let near = |c: u32, want: u32| (0..3).all(|k| ((c >> (k * 8)) as u8).abs_diff((want >> (k * 8)) as u8) < 34);
-        let same = win::seen(&free.iter().map(|f| f.0).collect::<Vec<_>>()).iter().zip(&free).filter(|(c, f)| near(**c, f.1)).count();
         // Fewer than a dozen free points say nothing: a window covers the desktop.
         if all < 12 { return None }
+        let points: Vec<_> = free.iter().map(|f| f.0).collect();
+        let same = win::seen(&points).iter().zip(&free).filter(|(c, f)| near(**c, f.1)).count();
+        self.tries += 1;
         let r = same as f32 / all as f32;
         // The first frames may come late; give it two more looks before calling it hidden.
         if r > 0.6 || self.tries > 3 {

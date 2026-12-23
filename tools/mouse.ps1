@@ -1,5 +1,5 @@
 # How the mouse of the whole computer does while a version of Noon runs: mouse.ps1 LABEL EXE
-param([string]$Label, [string]$Exe, [string]$Motion = 'off')
+param([string]$Label, [string]$Exe, [string]$Motion = 'off', [switch]$Covered)
 $ErrorActionPreference = 'Stop'
 Add-Type @'
 using System; using System.Linq; using System.Collections.Generic; using System.Diagnostics; using System.Runtime.InteropServices; using System.Text;
@@ -29,16 +29,16 @@ public class M {
   static string Say(List<double> v) { v.Sort(); return v.Count == 0 ? "-" : string.Format("mid {0:N0}  1% above {1:N0}  worst {2:N0} us", v[v.Count / 2], v[v.Count * 99 / 100], v[v.Count - 1]); }
   public static string Move(int x0, int y0, int w, int h, double secs) {
     int sw = GetSystemMetrics(0), sh = GetSystemMetrics(1);
-    var send = new List<double>(); var seen = new List<double>(); int lost = 0;
+    var send = new List<double>(); var seen = new List<double>(); int lost = 0, slow = 0;
     var one = new IN[1]; var t = Stopwatch.StartNew(); int n = 0;
     while (t.Elapsed.TotalSeconds < secs) {
       double a = n * 0.021; int x = x0 + (int)(w * (0.5 + 0.5 * Math.Sin(a))), y = y0 + (int)(h * (0.5 + 0.5 * Math.Sin(a * 0.7)));
       one[0].type = 0; one[0].flags = 0x8001; one[0].dx = (int)Math.Ceiling(x * 65536.0 / sw); one[0].dy = (int)Math.Ceiling(y * 65536.0 / sh);
-      long b = Stopwatch.GetTimestamp(); SendInput(1, one, 40); long c = Stopwatch.GetTimestamp(); send.Add(Us(c - b));
+      long b = Stopwatch.GetTimestamp(); SendInput(1, one, 40); long c = Stopwatch.GetTimestamp(); send.Add(Us(c - b)); if (Us(c - b) > 3000) slow++;
       P p; while (true) { GetCursorPos(out p); long d = Stopwatch.GetTimestamp(); if (Math.Abs(p.x - x) < 3 && Math.Abs(p.y - y) < 3) { seen.Add(Us(d - b)); break; } if (Us(d - b) > 30000) { lost++; break; } }
       n++; while (t.Elapsed.TotalMilliseconds < n) { }
     }
-    return string.Format("{0} moves; sending: {1}; until it moved: {2}; never: {3}", send.Count, Say(send), Say(seen), lost);
+    return string.Format("{0} moves; sending: {1}; until it moved: {2}; never: {3}; held up for over 3 ms: {4}", send.Count, Say(send), Say(seen), lost, slow);
   }
   // Whether the mouse of a window of Noon is tied to the one of Explorer's desktop.
   public static string Tied(int pid) {
@@ -62,9 +62,16 @@ function Drive($what, $x, $y, $w, $h) {
 $run = $null
 try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null; Start-Sleep 1 } catch { }
 $data = "$env:LOCALAPPDATA\Noon"
+$top = $null; if ($Covered) { $top = Start-Process notepad -WindowStyle Maximized -PassThru; Start-Sleep 2 }
 if ($Exe) { New-Item -ItemType Directory -Force $data | Out-Null; Set-Content "$data\settings.txt" "motion $Motion"; $run = Start-Process $Exe -ArgumentList '--for', '60' -PassThru; Start-Sleep 9 }
 $sw = [M]::GetSystemMetrics(0); $sh = [M]::GetSystemMetrics(1)
 "$Label | screen $sw x $sh, Windows $([Environment]::OSVersion.Version)"
+if ($Covered) {
+  1..3 | ForEach-Object { Drive "covered by a window, $_" 100 150 ($sw - 200) ($sh - 300) }
+  Stop-Process -Id $top.Id -ErrorAction SilentlyContinue
+  if ($run) { Get-Content "$data\log.txt" -Tail 6 | ForEach-Object { "$Label | log: $_" }; Stop-Process -Id $run.Id; Start-Sleep 1; Remove-Item $data -Recurse -Force }
+  exit
+}
 (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 1
 [M]::Click(960, 700); Start-Sleep -Milliseconds 900
 if ($run) { [M]::Tied($run.Id) }
