@@ -1,8 +1,6 @@
 # A window to try dragging and pasting with: files to take from it, words to take from it, a place that writes down what is dropped there, and a field to write in.
 param([string]$Out, [string]$From)
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-# Windows keeps the first window of a hidden process hidden too. This one is for that.
-$x = New-Object System.Windows.Forms.Form -Property @{ ShowInTaskbar = $false }; $x.Show(); $x.Close()
 $f = New-Object System.Windows.Forms.Form -Property @{ Text = 'Board'; StartPosition = 'Manual'; Location = '200,460'; ClientSize = '640,360'; TopMost = $true }
 function Part($x, $y, $w, $h, $c, $t) { $l = New-Object System.Windows.Forms.Label -Property @{ Location = "$x,$y"; Size = "$w,$h"; BackColor = $c; Text = $t; TextAlign = 'MiddleCenter' }; $f.Controls.Add($l); $l }
 $files = Part 0 0 210 180 'LightSteelBlue' 'files'

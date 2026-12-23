@@ -24,11 +24,13 @@ $i = New-Object System.Drawing.Bitmap 1200, 800; $g = [System.Drawing.Graphics]:
 (Start-Process $Exe '--install', '--quiet' -PassThru -Wait).ExitCode | Out-Null
 [System.Windows.Forms.Clipboard]::Clear()
 $run = Start-Process $noon '--startup' -PassThru; Start-Sleep 12; Note 'Resting before' (Mem $run.Id)
-$board = Start-Process powershell.exe "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot/board.ps1`" -Out `"$Out`" -From `"$mine`"" -WindowStyle Hidden -PassThru
-Await 'The board after' 20 { [U]::IsWindowVisible([U]::FindWindow([NullString]::Value, 'Board')) }; Start-Sleep 1; Shot 'a-board'
+# Without a console, and not as a hidden process: Windows would hide its first window too.
+$start = [Diagnostics.ProcessStartInfo]::new('powershell.exe', "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\board.ps1`" -Out `"$Out`" -From `"$mine`""); $start.CreateNoWindow = $true; $start.UseShellExecute = $false; $start.RedirectStandardError = $true
+$board = [Diagnostics.Process]::Start($start)
+Await 'The board after' 20 { [U]::IsWindowVisible([U]::FindWindow([NullString]::Value, 'Board')) }; if ($board.HasExited) { $board.StandardError.ReadToEnd() }; Start-Sleep 1; Shot 'a-board'
 
 # Files into the island.
-Point 300 580; Down; To 300 580 640 300; To 640 300 $mid 1; Await 'The place to let go after' 3 { Dark $mid 30 }; Start-Sleep -Milliseconds 500; Shot 'a-zone'
+Point 300 580; Down; To 300 580 640 300; To 640 300 $mid 1; Await 'The place to let go after' 3 { Dark $mid 8 }; Start-Sleep -Milliseconds 500; Shot 'a-zone'
 To $mid 1 $mid 70; Start-Sleep -Milliseconds 400; Shot 'a-over'; Up; Await 'Files on the shelf after' 4 { (Shelf) -eq 3 }; Start-Sleep 1; Shot 'a-landed'
 Same 'Files on the shelf' (Shelf) 3; Point $mid 700; Start-Sleep 5; if (Dark $mid 30) { $bad += 'the shelf stayed open'; Shot 'a-stayed' }
 # Out of a folder of Windows, to beside the line: while a file is on its way there is more room than the line.
@@ -40,7 +42,7 @@ while (!$item -and $t.ElapsedMilliseconds -lt 12000) {
 }
 if ($item) {
   Start-Sleep 1; $r = $item.Current.BoundingRectangle; $x = [int]($r.X + [Math]::Min(40, $r.Width / 3)); $y = [int]($r.Y + $r.Height / 2); Note 'A file in a folder' "$($item.Current.Name) at $x, $y"
-  At ($mid - 278) 700; Point $x $y; Start-Sleep -Milliseconds 200; Down; To $x $y ($mid + 135) 300; Start-Sleep -Milliseconds 500; To ($mid + 135) 300 ($mid + 135) 6; Await 'The place to let go, beside the line, after' 3 { [U]::mouse_event(1, 1, 0, 0, 0); [U]::mouse_event(1, -1, 0, 0, 0); Dark $mid 30 }
+  At ($mid - 278) 700; Point $x $y; Start-Sleep -Milliseconds 200; Down; To $x $y ($mid + 135) 300; Start-Sleep -Milliseconds 500; To ($mid + 135) 300 ($mid + 135) 6; Await 'The place to let go, beside the line, after' 3 { [U]::mouse_event(1, 1, 0, 0, 0); [U]::mouse_event(1, -1, 0, 0, 0); Dark $mid 8 }
   Start-Sleep -Milliseconds 400; Shot 'a-folder'; To ($mid + 135) 6 $mid 80; Start-Sleep -Milliseconds 300; Up; Start-Sleep 1; Shot 'a-from-folder'; Same 'Still three, one of them on top' (Shelf) 3
   $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
 } else { $bad += 'no file found in the folder'; Shot 'a-folder' }

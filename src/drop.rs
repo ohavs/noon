@@ -92,10 +92,12 @@ fn offered(d: &IDataObject) -> Option<Vec<String>> {
         if flags & FD_ATTRIBUTES.0 as u32 != 0 && attributes & 16 != 0 { continue }
         let name: Vec<u16> = name.iter().copied().take_while(|c| *c != 0).collect();
         let to = free(&dir, &stash::safe(stash::name(&String::from_utf16_lossy(&name)), "file"));
-        match write(d, i as i32, &to) { Ok(()) => out.push(to.to_string_lossy().into_owned()), Err(e) => { crate::app::log(&format!("dropped file {i}: {e:?}")); let _ = std::fs::remove_file(&to); } }
+        match write(d, i as i32, &to) { Ok(()) => { foreign(&to); out.push(to.to_string_lossy().into_owned()) } Err(e) => { crate::app::log(&format!("dropped file {i}: {e:?}")); let _ = std::fs::remove_file(&to); } }
     }
     (!out.is_empty()).then_some(out)
 }
+/// Windows asks before it runs what came from elsewhere, as long as somebody wrote down that it did.
+fn foreign(p: &Path) { let mut p = p.as_os_str().to_owned(); p.push(":Zone.Identifier"); let _ = std::fs::write(p, "[ZoneTransfer]\r\nZoneId=3\r\n"); }
 fn write(d: &IDataObject, i: i32, to: &Path) -> Result<()> {
     use std::io::Write;
     let bad = |_| windows::core::Error::from_thread();
