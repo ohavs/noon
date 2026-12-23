@@ -18,13 +18,21 @@ Point $mid 600; Start-Sleep 2; Shot '3-closed'
 if (Dark ($mid - 250) 12) { $bad += 'the notch did not leave with the mouse' }
 Start-Sleep 14; Note 'Resting, opened once' (Mem $run.Id)
 # A second start opens the settings of the one that runs.
+$pad = Start-Process notepad -PassThru; Start-Sleep 3; Shot '3-beside'
+if (!(Dark $mid 1)) { $bad += 'the line is gone beside an ordinary window' }
+$pad.Kill(); Start-Sleep 1
 Start-Process $noon; Start-Sleep 3; Shot '4-settings'
+if (!(Dark $mid 1)) { $bad += 'the line is gone while the settings are open' }
 Pref 640 150; Shot '4-island'
 Pref 640 196; Pref 275 200; Start-Sleep 2; Shot '4-night'
 Pref 75 200; Start-Sleep 2; Shot '4-own'; Pref 275 200; Start-Sleep 1
 Pref 640 242; Shot '4-about'
 Note 'Settings open' (Mem $run.Id)
-Pref 640 196; Pref 440 200; Pref 34 34; Start-Sleep 1; Shot '4-closed'
+Pref 640 196; Pref 440 200
+$w = [U]::FindWindow('NoonSettings', 'Noon'); Point ($mid - 331) ([int]([U]::GetSystemMetrics(1) / 2 - 219)); Start-Sleep -Milliseconds 300
+$t = [Diagnostics.Stopwatch]::StartNew(); Click; while ([U]::IsWindowVisible($w) -and $t.ElapsedMilliseconds -lt 4000) { Start-Sleep -Milliseconds 5 }
+Note 'Settings close in' "$($t.ElapsedMilliseconds) ms"
+Start-Sleep 1; Shot '4-closed'
 Keys 0x11, 0x12, 0x45; Start-Sleep 3; Shot '5-edit'; Keys 0x1B; Start-Sleep 2; Shot '5-after'
 if ($run.HasExited) { $bad += "it ended by itself, code $($run.ExitCode)" }
 # Long enough for it to let everything go.

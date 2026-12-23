@@ -196,9 +196,9 @@ impl App {
         match win::menu(n.feel(), &items, self.set.rtl) { 1 => win::note(Ev::Settings), 2 => win::note(Ev::Quit), 3 => win::note(Ev::Update), _ => {} }
     }
     fn facts(&self, n: &Notch) -> Facts {
-        // Whole tenths, so the window is drawn again only when a number on it really changes.
+        // All that is ours, also what Windows put aside: the strict number. Whole tenths, so the window is drawn again only when a number on it really changes.
         let round = |b: usize| b / 104_857 * 104_857;
-        Facts { set: self.set, startup: self.here.as_ref().map(|_| setup::starts_with_windows()), updates: self.ask.is_some(), ready: n.d.update.clone(), rest: self.rest.map(|r| round(r.0)), now: round(services::memory().0) }
+        Facts { set: self.set, startup: self.here.as_ref().map(|_| setup::starts_with_windows()), updates: self.ask.is_some(), ready: n.d.update.clone(), rest: self.rest.map(|r| round(r.1)), now: round(services::memory().1) }
     }
     /// Lets the settings window work and does what was pressed there. Returns when it wants to be asked again.
     fn prefs(&mut self, n: &mut Notch) -> Option<f64> {

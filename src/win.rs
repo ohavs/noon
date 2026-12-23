@@ -501,6 +501,9 @@ impl Notch {
             let full = fullscreen(h);
             if full != self.m.hidden {
                 self.m.hidden = full;
+                let mut r = RECT::default();
+                let _ = GetWindowRect(h, &mut r);
+                crate::app::log(&format!("{} for {} {}x{}", if full { "hides" } else { "is back" }, class_of(h), r.right - r.left, r.bottom - r.top));
                 if full { self.shut() }
                 self.m.aim();
                 self.felt = RECT::default();
