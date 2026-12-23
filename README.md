@@ -6,6 +6,8 @@ A notch for Windows, and a big desktop clock that hides behind the mountain. Wri
 
 <p align="center"><img src="docs/screenshot.png" alt="The notch open over a desktop clock that stands behind a mountain" width="720"></p>
 
+At rest it is a line at the top edge, or nothing at all. The graphics card is only used while something is shown: point at the line, change the volume, start a song. Everything is set in its own window, one click on the tray icon.
+
 It is young: the notch, the clock and its edit screen work; an equalizer by frequency, notifications, widgets and depth for any picture come next.
 
 ## Build
@@ -26,6 +28,8 @@ tools/pack.sh                                 # Noon.exe, latest.txt and the zip
 | `src/release.rs` | versions, swapping the program file, going back when a version fails |
 | `src/win.rs`, `view.rs`, `gfx.rs` | the notch window and its drawing |
 | `src/desk.rs`, `studio.rs` | the layer behind the desktop icons, the edit screen |
+| `src/raster.rs` | shapes to pixels without a graphics card, for the line and the clock at rest |
+| `src/prefs.rs` | the settings window |
 | `src/setup.rs`, `card.rs`, `update.rs` | install, remove, look for a newer version |
 | `tools/logo.py` | the logo, drawn from a few numbers |
 | `tools/terrain.py` | the mountain pictures, drawn from nothing |

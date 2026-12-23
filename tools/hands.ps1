@@ -29,6 +29,11 @@ function Mem($id) {
 }
 # Where something in the settings window is on screen.
 function Pref($x, $y) { Point ([int]($mid - 405 + 40 + $x)) ([int]([U]::GetSystemMetrics(1) / 2 - 293 + 40 + $y)); Start-Sleep -Milliseconds 300; Click; Start-Sleep -Milliseconds 900 }
+# Whether the screen is almost black there.
+function Dark($x, $y) {
+  $i = New-Object System.Drawing.Bitmap 1, 1; $g = [System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($x, $y, 0, 0, $i.Size)
+  $c = $i.GetPixel(0, 0); $g.Dispose(); $i.Dispose(); ($c.R + $c.G + $c.B) -lt 120
+}
 function Click { [U]::mouse_event(2, 0, 0, 0, 0); Start-Sleep -Milliseconds 80; [U]::mouse_event(4, 0, 0, 0, 0) }
 $mid = [int]([U]::GetSystemMetrics(0) / 2)
 $noon = "$env:LOCALAPPDATA\Programs\Noon\Noon.exe"

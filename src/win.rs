@@ -32,7 +32,7 @@ pub const SHOW: u32 = WM_APP + 3;
 
 /// What the window procedure saw. It only notes things down; the loop acts on them, so nothing ever runs twice at once.
 #[derive(Clone, Copy, Debug)]
-pub enum Ev { Move(i32, i32), Leave, Down, Up, Wheel(f32), Beat, Power, Screen, Tray, Hotkey(i32), Colors, Update, Settings, Quit }
+pub enum Ev { Move(i32, i32), Leave, Down, Up, Wheel(f32), Beat, Power, Screen, Tray, Hotkey(i32), Colors, Lost, Update, Settings, Quit }
 thread_local! { static EVENTS: RefCell<Vec<Ev>> = const { RefCell::new(Vec::new()) } }
 pub fn note(e: Ev) { EVENTS.with(|v| v.borrow_mut().push(e)) }
 pub fn noted() -> Vec<Ev> { EVENTS.with(|v| std::mem::take(&mut *v.borrow_mut())) }
@@ -164,19 +164,23 @@ impl Canvas {
     }
 }
 
-/// Gives a window its picture once, straight from memory. Windows keeps it; nothing stays with us. `at`: where on screen, for windows of their own.
+/// Hands a window its picture, drawn just now in memory that is gone right after: Windows keeps the only copy.
 pub fn pixels(hwnd: HWND, w: i32, h: i32, at: Option<POINT>, fill: impl FnOnce(&mut [u8]) -> Result<()>) -> Result<()> {
+    let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+    sheet(w, h, fill, |dc| unsafe { UpdateLayeredWindow(hwnd, None, at.as_ref().map(|p| p as *const _), Some(&SIZE { cx: w, cy: h }), Some(dc), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA) })
+}
+/// The same for a window that lies directly in the desktop of Windows 11 24H2 and later. Only this way reaches the screen there.
+pub fn paint(hwnd: HWND, w: i32, h: i32, fill: impl FnOnce(&mut [u8]) -> Result<()>) -> Result<()> {
+    sheet(w, h, fill, |dc| unsafe { let to = GetDC(Some(hwnd)); let r = BitBlt(to, 0, 0, w, h, Some(dc), 0, 0, SRCCOPY); let _ = GdiFlush(); ReleaseDC(Some(hwnd), to); r })
+}
+fn sheet(w: i32, h: i32, fill: impl FnOnce(&mut [u8]) -> Result<()>, give: impl FnOnce(HDC) -> Result<()>) -> Result<()> {
     unsafe {
         let dc = CreateCompatibleDC(None);
         let bi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() }, ..Default::default() };
         let mut bits = std::ptr::null_mut();
         let r = CreateDIBSection(Some(dc), &bi, DIB_RGB_COLORS, &mut bits, None, 0).and_then(|b| {
             let old = SelectObject(dc, b.into());
-            let r = fill(std::slice::from_raw_parts_mut(bits.cast(), (w * h * 4) as usize)).and_then(|_| {
-                let _ = GdiFlush();
-                let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
-                UpdateLayeredWindow(hwnd, None, at.as_ref().map(|p| p as *const _), Some(&SIZE { cx: w, cy: h }), Some(dc), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA)
-            });
+            let r = fill(std::slice::from_raw_parts_mut(bits.cast(), (w * h * 4) as usize)).and_then(|_| { let _ = GdiFlush(); give(dc) });
             SelectObject(dc, old);
             let _ = DeleteObject(b.into());
             r
@@ -184,6 +188,24 @@ pub fn pixels(hwnd: HWND, w: i32, h: i32, at: Option<POINT>, fill: impl FnOnce(&
         let _ = DeleteDC(dc);
         r
     }
+}
+
+/// Colours on the real screen, 0x00bbggrr. One look for all of them: asking for each pixel waits for a new frame every time.
+pub fn seen(at: &[POINT]) -> Vec<u32> {
+    let (Some(l), Some(r)) = (at.iter().map(|p| p.x).min(), at.iter().map(|p| p.x).max()) else { return vec![] };
+    let (t, b) = (at.iter().map(|p| p.y).min().unwrap(), at.iter().map(|p| p.y).max().unwrap());
+    let (w, h) = (r - l + 1, b - t + 1);
+    let mut out = vec![0; at.len()];
+    let px = std::cell::Cell::new(std::ptr::null::<u32>());
+    let _ = sheet(w, h, |b| { px.set(b.as_ptr().cast()); Ok(()) }, |dc| unsafe {
+        let screen = GetDC(None);
+        let r = BitBlt(dc, 0, 0, w, h, Some(screen), l, t, SRCCOPY);
+        ReleaseDC(None, screen);
+        let _ = GdiFlush();
+        for (o, p) in out.iter_mut().zip(at) { *o = (*px.get().add(((p.y - t) * w + p.x - l) as usize)).swap_bytes() >> 8 }
+        r
+    });
+    out
 }
 
 struct Stage { g: Gfx, c: Canvas, inner: ID2D1Bitmap1 }
@@ -501,13 +523,8 @@ impl Notch {
     /// Looks at the real screen the first time it is down: is the notch truly there? If not, draws it the simple way.
     fn prove(&mut self, now: f64) {
         if self.looks > 3 || self.plain || self.stage.is_none() || self.m.hidden || self.m.low() || self.m.moving(now) { return }
-        let dark = unsafe {
-            let dc = GetDC(None);
-            let y = self.top + ((self.m.y.v + self.m.h.v - 5.0) * self.scale) as i32;
-            let n = [-40.0f32, 0.0, 40.0].iter().filter(|x| { let c = GetPixel(dc, self.mid + (**x * self.scale) as i32, y).0; [0, 8, 16].iter().all(|s| (c >> s) & 255 < 40) }).count();
-            ReleaseDC(None, dc);
-            n == 3
-        };
+        let y = self.top + ((self.m.y.v + self.m.h.v - 5.0) * self.scale) as i32;
+        let dark = seen(&[-40.0f32, 0.0, 40.0].map(|x| POINT { x: self.mid + (x * self.scale) as i32, y })).iter().all(|c| [0, 8, 16].iter().all(|s| (c >> s) & 255 < 40));
         if dark { self.looks = 9; return }
         self.looks += 1;
         if self.looks == 4 { crate::app::log("the notch did not show; drawing it the simple way"); self.plain = true; self.rebuild() }

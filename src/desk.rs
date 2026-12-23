@@ -15,6 +15,7 @@ use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::DirectComposition::*;
 use windows::Win32::Graphics::DirectWrite::*;
+use windows::Win32::Graphics::Dwm::{DWMWINDOWATTRIBUTE, DwmSetWindowAttribute};
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -253,10 +254,13 @@ fn walk(p: HWND, depth: usize, out: &mut String) {
     }
 }
 
+const PAINTED: isize = 1;
 unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match m {
         WM_ERASEBKGND => LRESULT(1),
         WM_NCHITTEST => LRESULT(HTTRANSPARENT as isize),
+        // Nobody asks a window for paint that still has it.
+        WM_PAINT => unsafe { let _ = ValidateRect(Some(h), None); if GetWindowLongPtrW(h, GWLP_USERDATA) == PAINTED { win::note(win::Ev::Lost) } LRESULT(0) },
         _ => unsafe { DefWindowProcW(h, m, wp, lp) },
     }
 }
@@ -273,7 +277,7 @@ impl Drop for Layer {
     }
 }
 /// What every way gets to work with.
-pub struct Room { pub place: Place, origin: POINT, at: POINT }
+pub struct Room { pub place: Place, origin: POINT, at: POINT, direct: std::cell::Cell<bool> }
 impl Room {
     pub fn find() -> Result<Self> {
         unsafe {
@@ -283,7 +287,7 @@ impl Room {
             let origin = POINT { x: mi.rcMonitor.left, y: mi.rcMonitor.top };
             let mut at = [origin];
             MapWindowPoints(None, Some(place.parent), &mut at);
-            Ok(Self { place, origin, at: at[0] })
+            Ok(Self { direct: std::cell::Cell::new(place.raised && crate::app::build() >= 26100), place, origin, at: at[0] })
         }
     }
     /// A window that takes no part in anything, right below the icons and above whatever was put there before. Place and size are on our screen.
@@ -293,6 +297,28 @@ impl Room {
             RegisterClassExW(&WNDCLASSEXW { cbSize: size_of::<WNDCLASSEXW>() as u32, lpfnWndProc: Some(proc), hInstance: inst, lpszClassName: w!("NoonDesk"), ..Default::default() });
             CreateWindowExW(ex | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT, w!("NoonDesk"), w!("Noon desktop"), WS_CHILD | WS_CLIPSIBLINGS, self.at.x + r.0, self.at.y + r.1, r.2, r.3, Some(self.place.parent), None, Some(inst), None)
         }
+    }
+    /// A window for a finished picture with clear parts. On the desktop of 24H2 Windows ignores pictures handed over the usual way, but there it allows painted windows to have clear parts.
+    fn leaf(&self, r: (i32, i32, i32, i32)) -> Result<HWND> {
+        let h = self.window(WS_EX_LAYERED, r)?;
+        if self.direct.get() {
+            const CLEAR_PARTS: DWMWINDOWATTRIBUTE = DWMWINDOWATTRIBUTE(39);
+            let yes = BOOL(1);
+            unsafe {
+                self.direct.set(DwmSetWindowAttribute(h, CLEAR_PARTS, (&raw const yes).cast(), size_of::<BOOL>() as u32).is_ok());
+                if self.direct.get() { SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA)? }
+            }
+        }
+        Ok(h)
+    }
+    fn put(&self, h: HWND, new: bool, size: (i32, i32), fill: impl FnOnce(&mut [u8]) -> Result<()>) -> Result<()> {
+        if !self.direct.get() { win::pixels(h, size.0, size.1, None, fill)?; if new { self.show(h) } return Ok(()) }
+        // A hidden window keeps no paint.
+        if new { self.show(h) }
+        win::paint(h, size.0, size.1, fill)?;
+        // From here on a request to paint means that Windows lost it.
+        unsafe { let _ = ValidateRect(Some(h), None); SetWindowLongPtrW(h, GWLP_USERDATA, PAINTED); }
+        Ok(())
     }
     fn show(&self, h: HWND) { unsafe { let _ = SetWindowPos(h, Some(self.place.under.unwrap_or(HWND_TOP)), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW); } }
     fn shift(&self, h: HWND, r: (i32, i32, i32, i32)) { unsafe { let _ = SetWindowPos(h, None, self.at.x + r.0, self.at.y + r.1, r.2, r.3, SWP_NOZORDER | SWP_NOACTIVATE); } }
@@ -315,16 +341,15 @@ impl Still {
         let mut s = Self { plan, pics, pic, room, base: None, parts: vec![], drawn: Desk { els: vec![], next: 0 }, he };
         if let Some((full, _)) = files(pic) {
             let (w, h) = (size.0 as i32, size.1 as i32);
-            let hwnd = s.room.window(WS_EX_LAYERED, (0, 0, w, h))?;
+            let hwnd = s.room.leaf((0, 0, w, h))?;
             s.base = Some(hwnd);
             let (f, o) = (s.whole(), s.room.origin);
             // Windows keeps the finished picture; nothing of it stays with us.
-            win::pixels(hwnd, w, h, None, |out| {
+            s.room.put(hwnd, true, (w, h), |out| {
                 s.pics.part(full, (f.2, f.3), (f.0, f.1, w as u32, h as u32), false, out)?;
                 for i in 0..19 * 11 { let (x, y) = ((i % 19 * 2 + 1) * w / 38, (i / 19 * 2 + 1) * h / 22); let p = ((y * w + x) * 4) as usize; expect.push((POINT { x: o.x + x, y: o.y + y }, u32::from_le_bytes([out[p + 2], out[p + 1], out[p], 0]))) }
                 Ok(())
             })?;
-            s.room.show(hwnd);
         }
         s.refresh(Some(expect))?;
         Ok(s)
@@ -348,6 +373,8 @@ impl Still {
         let done: Result<Vec<()>> = parts.iter_mut().map(|p| self.draw(p, expect.as_deref_mut())).collect();
         self.parts = parts;
         for p in old { unsafe { let _ = DestroyWindow(p.hwnd); } }
+        // Our own coming and going over one another is no loss of paint.
+        for h in self.base.iter().chain(self.parts.iter().map(|p| &p.hwnd)) { unsafe { let _ = ValidateRect(Some(*h), None); } }
         done.map(|_| ())
     }
     fn draw(&self, p: &mut Part, expect: Option<&mut Vec<(POINT, u32)>>) -> Result<()> {
@@ -366,7 +393,7 @@ impl Still {
         let fits = !p.hwnd.is_invalid() && b.l >= r.0 as f32 && b.t >= r.1 as f32 && b.r <= (r.0 + r.2) as f32 && b.b <= (r.1 + r.3) as f32;
         if !fits {
             p.r = (want.l as i32, want.t as i32, want.w() as i32, want.h() as i32);
-            if p.hwnd.is_invalid() { p.hwnd = self.room.window(WS_EX_LAYERED, p.r)?; } else { self.room.shift(p.hwnd, p.r) }
+            if p.hwnd.is_invalid() { p.hwnd = self.room.leaf(p.r)?; } else { self.room.shift(p.hwnd, p.r) }
             p.hold = None;
             // What the front object covers here.
             if !e.front && self.pic != Pic::Own {
@@ -382,8 +409,7 @@ impl Still {
         paint.path(&outline(&l, x - ink[2] / 2.0 - ink[0] - r.0 as f32, y - ink[3] / 2.0 - ink[1] - r.1 as f32)?, 1.0, 0.0, 0.0);
         let cover = paint.cover();
         drop(paint);
-        win::pixels(p.hwnd, r.2, r.3, None, |out| { lay(out, &cover, hex(e.color, 1.0), p.hold.as_deref()); Ok(()) })?;
-        if p.said.is_empty() { self.room.show(p.hwnd) }
+        self.room.put(p.hwnd, p.said.is_empty(), (r.2, r.3), |out| { lay(out, &cover, hex(e.color, 1.0), p.hold.as_deref()); Ok(()) })?;
         p.said = said;
         if let Some(x) = expect {
             // The letters' own colour is expected inside them; what they lie on is not asked about.
@@ -600,17 +626,10 @@ impl Layer {
             match &mut self.body { Body::Still(s) => { s.drawn.els.clear(); let _ = s.refresh(Some(&mut self.expect)); } Body::Moving(m) => self.expect = m.expect(self.origin).unwrap_or_default() }
             return None;
         }
-        let (mut same, mut all) = (0, 0);
-        unsafe {
-            let dc = GetDC(None);
-            for (p, want) in &self.expect {
-                if !matches!(win::class_of(GetAncestor(WindowFromPoint(*p), GA_ROOT)).as_str(), "Progman" | "WorkerW") { continue }
-                let c = GetPixel(dc, p.x, p.y).0;
-                all += 1;
-                same += (0..3).all(|k| ((c >> (k * 8)) as u8).abs_diff((want >> (k * 8)) as u8) < 34) as i32;
-            }
-            ReleaseDC(None, dc);
-        }
+        let free: Vec<_> = self.expect.iter().filter(|(p, _)| unsafe { matches!(win::class_of(GetAncestor(WindowFromPoint(*p), GA_ROOT)).as_str(), "Progman" | "WorkerW") }).collect();
+        let all = free.len();
+        let near = |c: u32, want: u32| (0..3).all(|k| ((c >> (k * 8)) as u8).abs_diff((want >> (k * 8)) as u8) < 34);
+        let same = win::seen(&free.iter().map(|f| f.0).collect::<Vec<_>>()).iter().zip(&free).filter(|(c, f)| near(**c, f.1)).count();
         // Fewer than a dozen free points say nothing: a window covers the desktop.
         if all < 12 { return None }
         let r = same as f32 / all as f32;

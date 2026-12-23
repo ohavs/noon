@@ -77,6 +77,8 @@ impl Settings {
     fn manner(&self) -> Manner { Manner { rtl: self.rtl, pill: self.pill, tuck: self.tuck, by_click: self.click, volume: self.volume, lang: self.lang, power: self.power, song: self.song } }
 }
 
+/// Which Windows this is, by the number of its build.
+pub fn build() -> u32 { reg(w!("CurrentBuildNumber")).parse().unwrap_or(0) }
 fn reg(name: PCWSTR) -> String {
     let mut b = [0u16; 128];
     let mut n = 256u32;
@@ -94,7 +96,7 @@ struct App {
     set: Settings, doc: Desk, layer: Option<Layer>, tried: Vec<(Way, String)>, minute: (u16, u16), plain: bool, frames: Vec<f32>, studio: Option<Studio>, prefs: Option<Prefs>,
     key: (i32, i32, u32, String), here: Option<Home>, ask: Option<std::sync::mpsc::Sender<()>>, leaving: bool,
     /// Memory while everything rests, and when it was last looked at.
-    rest: Option<(usize, usize)>, looked: f64,
+    rest: Option<(usize, usize)>, looked: f64, lost: f64,
 }
 impl App {
     /// What the desktop layer depends on. Windows reports many changes; only these matter.
@@ -301,7 +303,7 @@ pub fn start() -> Result<()> {
     let plain = has("--plain").is_some();
     let mut n = Notch::new(set.manner(), plain)?;
     let doc = Desk::read(&std::fs::read_to_string(folder().join("desk.txt")).unwrap_or_default());
-    let mut app = App { set, doc, layer: None, tried: vec![], minute: (99, 99), plain, frames: vec![], studio: None, prefs: None, key: Default::default(), here, ask: None, leaving: false, rest: None, looked: 0.0 };
+    let mut app = App { set, doc, layer: None, tried: vec![], minute: (99, 99), plain, frames: vec![], studio: None, prefs: None, key: Default::default(), here, ask: None, leaving: false, lost: -99.0, rest: None, looked: 0.0 };
     win::tray(n.feel(), true);
     update::AUTO.store(app.set.auto, std::sync::atomic::Ordering::Relaxed);
     let feed = update::feed();
@@ -339,6 +341,8 @@ pub fn start() -> Result<()> {
                     Ev::Hotkey(win::KEY_EDIT) => app.edit(n),
                     Ev::Update => if app.update(n) { win::note(Ev::Quit); again = Some(0.0) },
                     Ev::Screen => if app.key() != app.key { log("the screen changed"); if app.studio.is_some() { app.studio = None } app.layer(now) },
+                    // Not at any price: should Windows keep asking, once in ten seconds is enough.
+                    Ev::Lost => if app.layer.is_some() && now > app.lost + 10.0 { app.lost = now; log("Windows lost the desktop picture; drawing it again"); app.layer(now) },
                     Ev::Colors => { win::tray(n.feel(), true); app.tried.clear(); app.layer(now) }
                     Ev::Beat => {
                         let t = services::now();
