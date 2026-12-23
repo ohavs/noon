@@ -114,11 +114,13 @@ pub fn share(wide: f32, high: f32, n: usize, gap: f32) -> (usize, f32, f32) {
     (c, of(c).0, of(c).1)
 }
 
-/// Shares out parts of these heights over `n` columns, in their order inside each: the lowest whole there can be.
+/// Shares out parts of these heights over `n` columns, in their order inside each: the lowest whole there can be,
+/// and when one part alone is that tall, the others as even as they get.
 /// Returns the column of every part and the height of all.
 pub fn columns(tall: &[f32], n: usize, gap: f32) -> (Vec<usize>, f32) {
     let n = n.max(1);
     let mut best: (Vec<usize>, f32) = (vec![0; tall.len()], f32::MAX);
+    let mut even = f32::MAX;
     for k in 0..n.pow(tall.len() as u32) {
         let (mut k, mut of, mut sum) = (k, vec![], vec![-gap; n]);
         for t in tall { of.push(k % n); sum[k % n] += t + gap; k /= n }
@@ -126,7 +128,8 @@ pub fn columns(tall: &[f32], n: usize, gap: f32) -> (Vec<usize>, f32) {
         // The first part starts the first column, the next new one the second, and so on.
         let mut next = 0;
         if of.iter().any(|c| { let bad = *c > next; next = next.max(c + 1); bad }) { continue }
-        if all < best.1 - 0.5 { best = (of, all) }
+        let spread = sum.iter().map(|s| s * s).sum::<f32>();
+        if all < best.1 - 0.5 || all < best.1 + 0.5 && spread < even { (best, even) = ((of, all), spread) }
     }
     best
 }
@@ -183,5 +186,7 @@ mod tests {
         assert!(all < 975.0, "{all}");
         assert_eq!(columns(&[10.0, 20.0], 1, 5.0), (vec![0, 0], 35.0));
         assert_eq!(columns(&[10.0, 20.0], 3, 5.0).1, 20.0);
+        // One long part: the rest is still shared evenly.
+        assert_eq!(columns(&[20.0, 25.0, 30.0, 140.0, 25.0, 30.0], 3, 5.0).0.iter().filter(|c| **c == 1).count(), 2);
     }
 }

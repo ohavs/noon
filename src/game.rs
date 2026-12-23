@@ -12,7 +12,12 @@ use windows::Win32::UI::Shell::{QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotific
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PWSTR, Result, w};
 
-pub fn notes() -> Notes { Notes::read(&std::fs::read_to_string(folder().join("games.txt")).unwrap_or_default()) }
+pub fn notes() -> Notes {
+    let mut n = Notes::read(&std::fs::read_to_string(folder().join("games.txt")).unwrap_or_default());
+    // Versions before 0.6.0 noted their own edit screen.
+    if n.last.as_ref().is_some_and(|l| l.0 == "noon") { n.last = None }
+    n
+}
 pub fn write(n: &Notes) { keep("games.txt", &n.text()) }
 
 /// The process a window belongs to, and the file it runs. Asks only for what Windows tells anyone: the game itself is never touched.
@@ -60,6 +65,8 @@ impl Watch {
         if !win::covers(h) { self.front = 0; return None }
         if h.0 as isize != self.front {
             let (pid, path) = owner(h)?;
+            // Editing on the whole screen is not a game either.
+            if pid == std::process::id() { self.front = 0; return None }
             let name = games::name(&path);
             *self = Self { front: h.0 as isize, since: now, pid, game: notes.word(&name).unwrap_or_else(|| games::looks(&path, || listed(&path))), name, asked: false, skip: self.skip };
         }
