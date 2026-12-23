@@ -1,0 +1,336 @@
+//! What the notch shows and how it moves between states. No drawing and no Windows calls here.
+use crate::motion::{FLY, Spring, lerp, progress};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Page { Home, Music, Focus }
+pub const PAGES: [Page; 3] = [Page::Home, Page::Music, Page::Focus];
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Rest { Idle, Music, Timer }
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Hud { Volume, Charge, Unplugged, LowBattery, Lang, TimerDone, Update, Note }
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum View { Rest(Rest), Page(Page), Hud(Hud) }
+
+/// Elements that fly from one view to the next instead of fading.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Shared { Cover = 0, Ring = 1 }
+
+/// A square in notch space: x from the centre line, y from the top of the body.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct Sq { pub x: f32, pub y: f32, pub s: f32 }
+
+pub struct Timer { pub total: f32, pub left: f32, pub run: bool, pub mode: u8 }
+
+impl Timer {
+    /// Returns true at the moment it reaches zero.
+    pub fn tick(&mut self, dt: f32) -> bool {
+        if !self.run || self.left <= 0.0 { return false }
+        self.left = (self.left - dt).max(0.0);
+        if self.left == 0.0 { self.run = false }
+        !self.run
+    }
+    pub fn active(&self) -> bool { self.run || (self.left > 0.0 && self.left < self.total) }
+    pub fn shown(&self) -> f32 { if self.mode == 2 { self.total - self.left } else { self.left.ceil() } }
+    /// Share of the ring that is lit. A stopwatch goes round once a minute.
+    pub fn part(&self) -> f32 { if self.mode == 2 { self.shown() % 60.0 / 60.0 } else if self.total > 0.0 { self.left / self.total } else { 0.0 } }
+    pub fn choose(&mut self, mode: u8) {
+        (self.mode, self.run) = (mode, false);
+        if mode == 2 { (self.total, self.left) = (359_999.0, 359_999.0) } else { self.set(if mode == 1 { 25.0 } else { 10.0 }) }
+    }
+    pub fn set(&mut self, minutes: f32) { self.total = minutes.clamp(1.0, 90.0) * 60.0; self.left = self.total }
+}
+
+pub struct Model {
+    pub w: Spring, pub h: Spring, pub r: Spring, pub e: Spring, pub y: Spring, pub b: Spring, pub o: Spring,
+    pub view: View, pub born: f64, pub dir: f32, pub from_rest: bool,
+    pub old: Option<(View, f64)>,
+    pub fly: [Option<Sq>; 2],
+    pub page: Page, pub prev_page: Option<Page>, pub rest: Rest, pub split: bool,
+    pub pill: bool, pub rtl: bool, pub lyrics: bool, pub hidden: bool, pub calm: bool,
+    pub inside: bool, pub drag: bool,
+    pinned: bool, open_at: Option<f64>, close_at: Option<f64>, hud_until: Option<f64>,
+}
+
+pub const LEAVE: f64 = 0.13;
+const FLIGHT: f64 = 0.56;
+
+impl Model {
+    pub fn new(rtl: bool) -> Self {
+        let mut m = Self {
+            w: Spring::new(184.0), h: Spring::new(0.0), r: Spring::new(10.0), e: Spring::new(10.0), y: Spring::new(0.0), b: Spring::new(0.0), o: Spring::new(0.0),
+            view: View::Rest(Rest::Idle), born: -9.0, dir: 0.0, from_rest: false, old: None, fly: [None; 2],
+            page: Page::Home, prev_page: None, rest: Rest::Idle, split: false, pill: false, rtl, lyrics: false, hidden: false, calm: false,
+            inside: false, drag: false, pinned: false, open_at: None, close_at: None, hud_until: None,
+        };
+        m.aim();
+        m
+    }
+    pub fn size(&self, v: View) -> (f32, f32) {
+        match v {
+            View::Rest(Rest::Idle) => (184.0, 34.0),
+            View::Rest(Rest::Music) => (236.0, 36.0),
+            View::Rest(Rest::Timer) => (212.0, 36.0),
+            View::Page(Page::Home) => (650.0, 226.0),
+            View::Page(Page::Music) => (if self.lyrics { 640.0 } else { 470.0 }, 236.0),
+            View::Page(Page::Focus) => (560.0, 214.0),
+            View::Hud(Hud::Volume) => (320.0, 46.0),
+            View::Hud(Hud::Lang) => (200.0, 40.0),
+            View::Hud(Hud::Update) => (312.0, 48.0),
+            View::Hud(Hud::Note) => (280.0, 40.0),
+            View::Hud(_) => (268.0, 40.0),
+        }
+    }
+    pub fn is_open(&self) -> bool { matches!(self.view, View::Page(_)) }
+
+    /// Points every spring at where the current view wants it.
+    pub fn aim(&mut self) {
+        let (w, h) = self.size(self.view);
+        let (open, hud) = (self.is_open(), matches!(self.view, View::Hud(_)));
+        self.w.tune(if open { 0.40 } else { 0.34 }, if open { 0.80 } else { 0.98 });
+        self.h.tune(if open { 0.44 } else { 0.36 }, if open { 0.74 } else { 0.98 });
+        self.r.tune(0.38, 1.0);
+        self.e.tune(0.40, 0.9);
+        self.y.tune(0.42, 0.78);
+        self.b.tune(0.50, 0.72);
+        self.o.tune(0.40, 1.0);
+        self.w.to(w);
+        self.h.to(h);
+        let r = if open { 38.0 } else if hud { 30.0f32.min(h / 2.0) } else if self.pill { h / 2.0 } else { 14.0 };
+        self.r.to(r.min(h / 2.0));
+        self.y.to(if self.hidden { -h - 24.0 } else if self.pill { 12.0 } else { 0.0 });
+        self.e.to(if self.pill { -self.r.t } else if open { 17.0 } else { 10.0 });
+        self.o.to(if open || hud { 1.0 } else { 0.0 });
+        self.b.to(if self.split && matches!(self.view, View::Rest(_)) && !self.hidden { 1.0 } else { 0.0 });
+        if self.calm { for s in self.springs() { s.snap() } }
+    }
+    fn springs(&mut self) -> [&mut Spring; 7] {
+        [&mut self.w, &mut self.h, &mut self.r, &mut self.e, &mut self.y, &mut self.b, &mut self.o]
+    }
+
+    /// Where a shared element sits in a view, for the width the body has right now.
+    pub fn slot(&self, v: View, what: Shared) -> Option<Sq> {
+        let live = if matches!(v, View::Rest(_)) { self.w.v } else { self.size(v).0 };
+        let (start, y, s) = match (v, what) {
+            (View::Rest(Rest::Music), Shared::Cover) => (8.0, 6.5, 23.0),
+            (View::Page(Page::Home), Shared::Cover) => (20.0, 74.5, 112.0),
+            (View::Page(Page::Music), Shared::Cover) => (20.0, 60.5, 150.0),
+            (View::Rest(Rest::Timer), Shared::Ring) => (9.0, 7.5, 21.0),
+            (View::Page(Page::Focus), Shared::Ring) => (448.0, 78.5, 92.0),
+            _ => return None,
+        };
+        let x = if self.rtl { live / 2.0 - start - s } else { -live / 2.0 + start };
+        Some(Sq { x, y, s })
+    }
+    /// Where it is on screen now, in flight or at rest.
+    pub fn shared(&self, what: Shared, now: f64) -> Option<Sq> {
+        let to = self.slot(self.view, what)?;
+        let Some(from) = self.fly[what as usize] else { return Some(to) };
+        let k = FLY.at(progress(now, self.born, 0.0, FLIGHT));
+        Some(Sq { x: lerp(from.x, to.x, k), y: lerp(from.y, to.y, k), s: lerp(from.s, to.s, k) })
+    }
+
+    pub fn show(&mut self, v: View, now: f64) {
+        if v == self.view { return }
+        let seen = [self.shared(Shared::Cover, now), self.shared(Shared::Ring, now)];
+        self.dir = match (self.view, v) {
+            (View::Page(a), View::Page(b)) => (b as i32 - a as i32).signum() as f32 * if self.rtl { -1.0 } else { 1.0 },
+            _ => 0.0,
+        };
+        self.from_rest = !matches!(self.view, View::Page(_));
+        self.old = (!self.calm).then_some((self.view, now));
+        self.view = v;
+        self.born = if self.calm { -9.0 } else { now };
+        for i in 0..2 {
+            self.fly[i] = if self.slot(v, if i == 0 { Shared::Cover } else { Shared::Ring }).is_some() { seen[i] } else { None };
+        }
+        self.prev_page = if let Some((View::Page(p), _)) = self.old { Some(p) } else { None };
+        if let View::Page(p) = v { self.page = p }
+        self.aim();
+    }
+    pub fn open(&mut self, p: Page, pin: bool, now: f64) {
+        self.pinned = pin;
+        (self.hud_until, self.open_at, self.close_at) = (None, None, None);
+        self.show(View::Page(p), now);
+    }
+    pub fn close(&mut self, now: f64) {
+        (self.hud_until, self.open_at, self.close_at) = (None, None, None);
+        self.pinned = false;
+        self.show(View::Rest(self.rest), now);
+        self.aim();
+    }
+    /// A moment that comes and goes by itself. Never interrupts an open page.
+    pub fn hud(&mut self, h: Hud, now: f64) {
+        if self.is_open() || self.hidden && h == Hud::Lang { return }
+        self.hud_until = Some(now + match h { Hud::Lang => 1.3, Hud::Volume => 1.7, Hud::TimerDone => 6.0, Hud::Update => 9.0, Hud::Note => 3.2, _ => 2.6 });
+        self.show(View::Hud(h), now);
+    }
+    /// Picks what the closed notch shows from what is really going on.
+    pub fn activity(&mut self, music: bool, timer: bool, now: f64) {
+        let (rest, split) = match (music, timer) {
+            (true, t) => (Rest::Music, t),
+            (false, true) => (Rest::Timer, false),
+            _ => (Rest::Idle, false),
+        };
+        if (rest, split) == (self.rest, self.split) { return }
+        (self.rest, self.split) = (rest, split);
+        if matches!(self.view, View::Rest(_)) { self.show(View::Rest(rest), now) }
+        self.aim();
+    }
+
+    /// Body rectangle once everything settles: left from the centre, top, width, height.
+    pub fn bounds(&self) -> (f32, f32, f32, f32) { (-self.w.t / 2.0, self.y.t, self.w.t, self.h.t) }
+
+    pub fn pointer(&mut self, at: Option<(f32, f32)>, now: f64) {
+        if self.drag { return }
+        let m = if self.is_open() { 16.0 } else { 5.0 };
+        let over = at.is_some_and(|(x, y)| x.abs() < self.w.t / 2.0 + m && y < self.y.t + self.h.t + m);
+        if over == self.inside { return }
+        self.inside = over;
+        if over {
+            self.close_at = None;
+            // This one has a button of its own: it waits for the mouse instead of opening a page.
+            if self.view == View::Hud(Hud::Update) { self.hud_until = None; return }
+            if self.is_open() { self.pinned = false; return }
+            self.open_at = Some(now + 0.19);
+            if let View::Rest(_) = self.view {
+                let (w, h) = self.size(self.view);
+                self.w.tune(0.30, 0.70);
+                self.h.tune(0.30, 0.60);
+                self.w.to(w + 16.0);
+                self.h.to(h + 5.0);
+            }
+        } else {
+            self.open_at = None;
+            if self.view == View::Hud(Hud::Update) { self.hud_until = Some(now + 2.5); return }
+            if self.is_open() { if !self.pinned { self.close_at = Some(now + 0.26) } } else { self.aim() }
+        }
+    }
+    pub fn click_outside(&mut self, now: f64) { if self.is_open() && !self.drag { self.inside = false; self.close(now) } }
+
+    /// Moves everything on. Returns true while something is still moving.
+    pub fn tick(&mut self, now: f64, dt: f32) -> bool {
+        if self.open_at.is_some_and(|t| now >= t) { self.open(self.page, false, now) }
+        if self.close_at.is_some_and(|t| now >= t) { self.close(now) }
+        if self.hud_until.is_some_and(|t| now >= t) { self.close(now) }
+        let mut moving = false;
+        for s in self.springs() {
+            s.step(dt);
+            if s.rest(0.03) { s.snap() } else { moving = true }
+        }
+        if self.old.is_some_and(|o| now - o.1 > LEAVE) { self.old = None }
+        moving || self.old.is_some() || now - self.born < 1.0
+    }
+    /// Whether there is anything to draw, asked without moving anything.
+    pub fn moving(&self, now: f64) -> bool {
+        [&self.w, &self.h, &self.r, &self.e, &self.y, &self.b, &self.o].iter().any(|s| !s.rest(0.03)) || self.old.is_some() || now - self.born < 1.0
+    }
+    /// The next moment something happens by itself, so the app can sleep until then.
+    pub fn next(&self) -> Option<f64> {
+        [self.open_at, self.close_at, self.hud_until].into_iter().flatten().reduce(f64::min)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn run(m: &mut Model, t: &mut f64, secs: f64) {
+        let end = *t + secs;
+        while *t < end { *t += 1.0 / 120.0; m.tick(*t, 1.0 / 120.0); }
+    }
+    #[test]
+    fn hover_opens_after_intent_and_closes_after_grace() {
+        let (mut m, mut t) = (Model::new(true), 10.0);
+        m.pointer(Some((0.0, 10.0)), t);
+        run(&mut m, &mut t, 0.1);
+        assert!(!m.is_open(), "a quick pass must not open it");
+        run(&mut m, &mut t, 0.2);
+        assert!(m.is_open());
+        m.pointer(None, t);
+        run(&mut m, &mut t, 0.1);
+        assert!(m.is_open(), "a short slip keeps it open");
+        run(&mut m, &mut t, 1.5);
+        assert!(!m.is_open() && m.w.v == 184.0);
+    }
+    #[test]
+    fn an_update_waits_under_the_mouse_and_then_leaves() {
+        let (mut m, mut t) = (Model::new(true), 0.0);
+        m.hud(Hud::Update, t);
+        run(&mut m, &mut t, 1.0);
+        m.pointer(Some((0.0, 10.0)), t);
+        run(&mut m, &mut t, 20.0);
+        assert_eq!(m.view, View::Hud(Hud::Update));
+        m.pointer(None, t);
+        run(&mut m, &mut t, 4.0);
+        assert_eq!(m.view, View::Rest(Rest::Idle));
+    }
+    #[test]
+    fn passing_over_does_nothing() {
+        let (mut m, mut t) = (Model::new(true), 0.0);
+        m.pointer(Some((0.0, 10.0)), t);
+        run(&mut m, &mut t, 0.12);
+        m.pointer(None, t);
+        run(&mut m, &mut t, 1.0);
+        assert_eq!(m.view, View::Rest(Rest::Idle));
+    }
+    #[test]
+    fn moments_leave_by_themselves_and_respect_an_open_page() {
+        let (mut m, mut t) = (Model::new(true), 0.0);
+        m.hud(Hud::Volume, t);
+        run(&mut m, &mut t, 1.0);
+        m.hud(Hud::Volume, t);
+        run(&mut m, &mut t, 1.2);
+        assert_eq!(m.view, View::Hud(Hud::Volume), "a second change extends it");
+        run(&mut m, &mut t, 1.5);
+        assert_eq!(m.view, View::Rest(Rest::Idle));
+        m.open(Page::Music, true, t);
+        m.hud(Hud::Lang, t);
+        assert!(m.is_open());
+    }
+    #[test]
+    fn cover_flies_from_where_it_is_even_mid_flight() {
+        let (mut m, mut t) = (Model::new(true), 5.0);
+        m.activity(true, false, t);
+        run(&mut m, &mut t, 1.0);
+        let a = m.shared(Shared::Cover, t).unwrap();
+        m.open(Page::Music, true, t);
+        assert_eq!(m.shared(Shared::Cover, t).unwrap(), a);
+        run(&mut m, &mut t, 0.12);
+        let b = m.shared(Shared::Cover, t).unwrap();
+        assert!(b.s > a.s && b.s < 150.0);
+        m.close(t);
+        assert!((m.shared(Shared::Cover, t).unwrap().s - b.s).abs() < 0.01, "no jump on reversal");
+    }
+    #[test]
+    fn hebrew_and_english_mirror() {
+        let (h, e) = (Model::new(true), Model::new(false));
+        for v in [View::Page(Page::Home), View::Page(Page::Music)] {
+            let (a, b) = (h.slot(v, Shared::Cover).unwrap(), e.slot(v, Shared::Cover).unwrap());
+            assert!((a.x + a.s + b.x).abs() < 0.001);
+        }
+    }
+    #[test]
+    fn sleeps_when_nothing_happens() {
+        let (mut m, mut t) = (Model::new(true), 0.0);
+        run(&mut m, &mut t, 3.0);
+        assert!(!m.tick(t, 0.01) && m.next().is_none());
+    }
+    #[test]
+    fn every_change_asks_to_be_drawn() {
+        let mut t = 5.0;
+        for f in [|m: &mut Model, t| m.open(Page::Home, true, t), |m: &mut Model, t| m.hud(Hud::Lang, t), |m: &mut Model, t| m.activity(true, false, t), |m: &mut Model, _| { m.hidden = true; m.aim() }] {
+            let mut m = Model::new(true);
+            run(&mut m, &mut t, 3.0);
+            assert!(!m.moving(t));
+            f(&mut m, t);
+            assert!(m.moving(t));
+        }
+    }
+    #[test]
+    fn timer_counts_and_reports_once() {
+        let mut t = Timer { total: 2.0, left: 2.0, run: true, mode: 0 };
+        assert!(!t.tick(1.5) && t.tick(1.0) && !t.tick(1.0));
+    }
+}

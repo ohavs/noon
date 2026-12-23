@@ -1,0 +1,32 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#[cfg(windows)]
+mod app;
+#[cfg(windows)]
+mod card;
+#[cfg(windows)]
+mod desk;
+#[cfg(all(windows, debug_assertions))]
+mod fake;
+#[cfg(windows)]
+mod gfx;
+#[cfg(windows)]
+mod services;
+#[cfg(windows)]
+mod setup;
+#[cfg(windows)]
+mod shot;
+#[cfg(windows)]
+mod studio;
+#[cfg(windows)]
+mod update;
+#[cfg(windows)]
+mod view;
+#[cfg(windows)]
+mod win;
+
+#[cfg(windows)]
+fn main() {
+    if let Err(e) = app::start() { app::log(&format!("stopped: {e:?}")); app::sorry(&e) }
+}
+#[cfg(not(windows))]
+fn main() { println!("Noon runs on Windows.") }
