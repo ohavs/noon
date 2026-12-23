@@ -4,7 +4,6 @@ use windows::Foundation::TypedEventHandler;
 use windows::UI::Notifications::Management::*;
 use windows::UI::Notifications::*;
 use windows::Win32::Foundation::*;
-use windows::Win32::Storage::FileSystem::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::ProcessStatus::*;
 use windows::Win32::System::Threading::*;
@@ -36,16 +35,17 @@ fn main() -> Result<()> {
     println!("access after asking: {:?}", l.RequestAccessAsync().and_then(|a| a.join()));
     println!("event: {:?}", l.NotificationChanged(&TypedEventHandler::new(move |_, _| { println!("{:.3} EVENT", from.elapsed().as_secs_f32()); Ok(()) })));
     cost("with the listener");
-    let dir = format!("{}\\Microsoft\\Windows\\Notifications", std::env::var("LOCALAPPDATA").unwrap());
-    for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() { println!("  file {:?} {}", e.file_name(), e.metadata().map_or(0, |m| m.len())) }
-    for (name, how) in [("size", FILE_NOTIFY_CHANGE_SIZE), ("write", FILE_NOTIFY_CHANGE_LAST_WRITE)] {
-        let d = HSTRING::from(&dir);
-        std::thread::spawn(move || unsafe {
-            let h = FindFirstChangeNotificationW(&d, false, how).unwrap();
-            while WaitForSingleObject(h, INFINITE) == WAIT_OBJECT_0 { println!("{:.3} file {name}", from.elapsed().as_secs_f32()); let _ = FindNextChangeNotification(h); }
-        });
-    }
-    cost("with the folder watched");
+    std::thread::spawn(move || unsafe {
+        use windows::Win32::System::Registry::*;
+        let mut k = HKEY::default();
+        println!("key: {:?}", RegOpenKeyExW(HKEY_CURRENT_USER, w!("Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings"), None, KEY_NOTIFY | KEY_READ, &mut k));
+        loop {
+            let r = RegNotifyChangeKeyValue(k, true, REG_NOTIFY_CHANGE_LAST_SET | REG_NOTIFY_CHANGE_NAME, None, false);
+            println!("{:.3} registry {r:?}", from.elapsed().as_secs_f32());
+            if r.is_err() { break }
+        }
+    });
+    cost("with the registry watched");
     let mut seen: Vec<u32> = vec![];
     let mut first = true;
     let (mut spent, mut n) = (Duration::ZERO, 0);

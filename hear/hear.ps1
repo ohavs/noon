@@ -1,5 +1,5 @@
 param([string]$Exe, [string]$Out)
-$ErrorActionPreference = 'Continue'; New-Item -ItemType Directory -Force $Out | Out-Null
+$ErrorActionPreference = 'Continue'; New-Item -ItemType Directory -Force $Out | Out-Null; $Out = (Resolve-Path $Out).Path
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 function Shot($name) { $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object System.Drawing.Bitmap $s.Width, $s.Height; $g = [System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("$Out/$name.png"); $g.Dispose(); $i.Dispose() }
 function Toast($t, $b) { powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot/toast.ps1" -Title $t -Body $b }
