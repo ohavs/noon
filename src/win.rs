@@ -553,7 +553,7 @@ impl Notch {
 
     pub fn on(&mut self, e: Ev) {
         let now = self.now();
-        let was = (self.m.view, self.m.hidden);
+        let was = (self.m.view, self.m.hidden, self.m.low());
         match e {
             Ev::Move(x, y) => {
                 self.at = ((x - self.mid) as f32 / self.scale, (y - self.top) as f32 / self.scale);
@@ -623,7 +623,7 @@ impl Notch {
             Ev::Screen => if place() != (self.scale, self.mid, self.top) { self.rebuild() },
             _ => {}
         }
-        self.dirty |= self.m.moving(now) || was != (self.m.view, self.m.hidden);
+        self.dirty |= self.m.moving(now) || was != (self.m.view, self.m.hidden, self.m.low());
         self.touch();
     }
     /// Silences the microphone or lets it be heard, for all programs.
@@ -1036,9 +1036,9 @@ pub fn run(n: &mut Notch, mut other: impl FnMut(&mut Notch, &[Ev]) -> Option<f64
         for e in &ev { if matches!(e, Ev::Quit) { return Ok(()) } n.on(*e) }
         n.hear();
         // What the rest of the program made of it has to be seen too, right away and also when nothing on the way there moves.
-        let was = (n.m.view, n.m.hidden);
+        let was = (n.m.view, n.m.hidden, n.m.low());
         let again = other(n, &ev);
-        if was != (n.m.view, n.m.hidden) { n.again() }
+        if was != (n.m.view, n.m.hidden, n.m.low()) { n.again() }
         let now = n.now();
         let pace = n.pace();
         // Without the card there is nothing to wait for.

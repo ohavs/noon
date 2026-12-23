@@ -18,6 +18,8 @@ Ctrl+Alt+S takes a screenshot of a part of the screen, a window or all of it. It
 
 Messages of other programs come down in the notch: a click opens the program, a code in one can be copied with one button, several become one, and each program can be left out. The same goes for Bluetooth devices with their battery, the brightness (Ctrl and the wheel over the notch, on external screens too), the microphone (Ctrl+Alt+M silences it everywhere) and who is using the camera, which also leaves a dot beside the line. What plays moves bars, a wave or dots. All of it sleeps until Windows says that something changed, and all of it can be turned off.
 
+<p align="center"><img src="docs/told.jpg" alt="Four moments of the notch: a message, a code with a button that copies it, three messages as one, and who is using the camera" width="720"></p>
+
 It is young: widgets, a shelf for files and depth for any picture come next.
 
 ## Build

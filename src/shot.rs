@@ -73,11 +73,16 @@ pub fn run(dir: &str, scale: f32, after: Option<f64>) -> Result<()> {
     let (w, h) = ((view::W * scale) as u32, (view::H * scale) as u32);
     let (inner, out) = (g.target(w, h)?, g.target(w, h)?);
     for name in ["home", "music", "focus", "r_idle", "r_music", "r_timer", "r_both", "h_vol", "h_chg", "h_low", "h_lang", "h_caps", "h_num", "h_game", "h_done", "h_update", "h_note", "h_shot", "h_shots", "h_pick", "h_count", "quiet", "line", "l_music", "l_timer", "l_pill",
-        "music_wave", "music_dots", "r_wave", "r_dots", "t_long", "t_mixed", "t_short", "t_many", "t_veil", "t_code", "t_copied", "b_on", "b_low", "b_off", "b_plain", "h_light", "h_mic", "h_hushed", "h_cam", "h_using", "l_cam", "l_using", "r_cam", "g_cam"] {
+        "music_wave", "music_dots", "r_wave", "r_dots", "t_long", "t_mixed", "t_short", "t_many", "t_veil", "t_code", "t_copied", "b_on", "b_low", "b_off", "b_plain", "h_light", "h_mic", "h_hushed", "h_cam", "h_using", "l_cam", "l_using", "r_cam", "g_cam",
+        "e_t_mixed", "e_t_many", "e_t_code", "e_b_on", "e_b_off", "e_h_light", "e_h_mic", "e_h_using", "e_l_cam", "e_music"] {
+        // The same in English, from left to right.
+        let (file, name) = (name, name.strip_prefix("e_").unwrap_or(name));
+        let he = file == name;
+        g.rtl = he;
         let d = sample(&g, name);
-        let mut m = Model::new(true);
+        let mut m = Model::new(he);
         (m.band, m.dot) = (62.0, !d.uses.is_empty());
-        (m.toast, m.using) = (view::toast(&d), view::using(&d, true));
+        (m.toast, m.using) = (view::toast(&d), view::using(&d, he));
         if let Some(b) = &d.blue { m.blue = match b.told { Told::Off => (300.0, 58.0), _ if b.battery.is_none() => (310.0, 74.0), _ => (360.0, 82.0) } }
         if name == "g_cam" { m.tuck = Tuck::Gone; m.settle() }
         if name.starts_with('l') { m.tuck = Tuck::Line; m.pill = name == "l_pill"; m.settle() }
@@ -107,7 +112,7 @@ pub fn run(dir: &str, scale: f32, after: Option<f64>) -> Result<()> {
             view::compose(&mut g, &m, &d, &inner, scale, (0.0, 0.0));
             g.dc.EndDraw(None, None)?;
         }
-        save(&g, &out, w, h, &format!("{dir}/{name}.bmp"))?;
+        save(&g, &out, w, h, &format!("{dir}/{file}.bmp"))?;
         println!("{name}: {} hits", hits.len());
     }
     Ok(())
