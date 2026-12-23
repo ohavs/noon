@@ -1,6 +1,7 @@
 //! Drawing: a thin, immediate layer over Direct2D and DirectWrite. All colour alpha goes through `alpha`, so fading needs no layers.
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::{Rc, Weak};
 use noon::icons::ICONS;
 use noon::shape::{self, Seg};
 use windows::Win32::Foundation::GENERIC_READ;
@@ -27,30 +28,24 @@ pub const fn hex(c: u32, a: f32) -> Rgba {
 pub const fn white(a: f32) -> Rgba { [1.0, 1.0, 1.0, a] }
 pub fn fade(c: Rgba, a: f32) -> Rgba { [c[0], c[1], c[2], c[3] * a] }
 
-/// The GPU device and factories. Lives as long as the app, or until the driver restarts.
-pub struct Device {
-    pub d3d: ID3D11Device,
-    pub d2d: ID2D1Device,
-    pub factory: ID2D1Factory1,
-    pub dwrite: IDWriteFactory5,
-    pub wic: IWICImagingFactory,
-    pub fonts: IDWriteFontCollection1,
-    pub gpu: String,
-    _loader: IDWriteInMemoryFontFileLoader,
-}
-
-macro_rules! faces { ($($n:literal)*) => { &[$(include_bytes!(concat!("../assets/faces/", $n, ".ttf"))),*] } }
-/// The desktop's own faces: digits for the clock, full Hebrew and Latin for text.
-const FACES: &[&[u8]] = faces!("classic" "round" "tall" "poster" "heavy" "soft" "book" "fine" "thin" "wide" "tech" "dots" "neon" "lines" "deco" "block" "hand" "rubik" "heebo" "frank" "suez" "secular" "karantina" "amatic" "varela" "bella" "playpen" "fredoka");
-const FONTS: [&[u8]; 4] = [
-    include_bytes!("../assets/ui400.ttf"), include_bytes!("../assets/ui500.ttf"), include_bytes!("../assets/ui600.ttf"), include_bytes!("../assets/ui700.ttf"),
-];
-
-impl Device {
-    pub fn new() -> Result<Self> {
+/// The graphics card. Everyone who draws with it shares one, and it is let go together with the last of them.
+pub struct Gpu { pub d3d: ID3D11Device, pub d2d: ID2D1Device, pub factory: ID2D1Factory1, pub name: String }
+impl Gpu {
+    pub fn get() -> Result<Rc<Self>> {
+        thread_local! { static LAST: RefCell<Weak<Gpu>> = const { RefCell::new(Weak::new()) } }
+        LAST.with(|l| {
+            if let Some(g) = l.borrow().upgrade().filter(|g| g.alive()) { return Ok(g) }
+            let g = Rc::new(Self::new()?);
+            *l.borrow_mut() = Rc::downgrade(&g);
+            Ok(g)
+        })
+    }
+    fn new() -> Result<Self> {
         unsafe {
-            let (mut d3d, mut gpu) = (None, String::from("software"));
-            let make = |a: Option<&IDXGIAdapter>, kind, out: &mut Option<ID3D11Device>| D3D11CreateDevice(a, kind, Default::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(out), None, None);
+            let (mut d3d, mut name) = (None, String::from("software"));
+            // No threads of the driver's own: they cost memory and this draws very little.
+            let flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS;
+            let make = |a: Option<&IDXGIAdapter>, kind, out: &mut Option<ID3D11Device>| D3D11CreateDevice(a, kind, Default::default(), flags, None, D3D11_SDK_VERSION, Some(out), None, None);
             // The integrated GPU first, so a gaming card can stay asleep.
             let low: Result<IDXGIAdapter1> = CreateDXGIFactory2::<IDXGIFactory6>(DXGI_CREATE_FACTORY_FLAGS(0)).and_then(|f| f.EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_MINIMUM_POWER));
             if let Ok(a) = &low {
@@ -62,59 +57,115 @@ impl Device {
             let d3d = d3d.ok_or_else(windows::core::Error::empty)?;
             let dxgi: IDXGIDevice = d3d.cast()?;
             if let Ok(d) = dxgi.GetAdapter().and_then(|a| a.GetDesc()) {
-                gpu = String::from_utf16_lossy(&d.Description).split('\0').next().unwrap_or("").to_string();
+                name = String::from_utf16_lossy(&d.Description).split('\0').next().unwrap_or("").to_string();
             }
             let factory: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
             let d2d = factory.CreateDevice(&dxgi)?;
+            Ok(Self { d3d, d2d, factory, name })
+        }
+    }
+    pub fn alive(&self) -> bool { unsafe { self.d3d.GetDeviceRemovedReason().is_ok() } }
+}
+
+macro_rules! faces { ($($n:literal)*) => { &[$(($n, include_bytes!(concat!("../assets/faces/", $n, ".ttf")))),*] } }
+/// The desktop's own faces: digits for the clock, full Hebrew and Latin for text.
+const FACES: &[(&str, &[u8])] = faces!("classic" "round" "tall" "poster" "heavy" "soft" "book" "fine" "thin" "wide" "tech" "dots" "neon" "lines" "deco" "block" "hand" "rubik" "heebo" "frank" "suez" "secular" "karantina" "amatic" "varela" "bella" "playpen" "fredoka");
+const FONTS: [&[u8]; 4] = [
+    include_bytes!("../assets/ui400.ttf"), include_bytes!("../assets/ui500.ttf"), include_bytes!("../assets/ui600.ttf"), include_bytes!("../assets/ui700.ttf"),
+];
+/// Which fonts someone needs. Nobody pays for the others.
+pub enum Need<'a> { Ui, All, Only(&'a [&'a str]) }
+
+/// Text: the letters themselves, without any drawing.
+pub struct Type { pub dwrite: IDWriteFactory5, pub fonts: IDWriteFontCollection1, loader: IDWriteInMemoryFontFileLoader }
+impl Drop for Type { fn drop(&mut self) { unsafe { let _ = self.dwrite.UnregisterFontFileLoader(&self.loader); } } }
+impl Type {
+    pub fn new(need: Need) -> Result<Self> {
+        unsafe {
             let dwrite: IDWriteFactory5 = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
             let loader = dwrite.CreateInMemoryFontFileLoader()?;
             dwrite.RegisterFontFileLoader(&loader)?;
             let set = dwrite.CreateFontSetBuilder()?;
-            for f in FONTS.iter().chain(FACES) {
-                let file = loader.CreateInMemoryFontFileReference(&dwrite, f.as_ptr().cast(), f.len() as u32, None)?;
-                set.AddFontFile(&file)?;
+            // The letters lie in the program file itself and stay there; an owner tells Windows not to copy them.
+            let owner: windows::core::IUnknown = dwrite.CreateRenderingParams()?.cast()?;
+            let add = |f: &'static [u8]| -> Result<()> { set.AddFontFile(&loader.CreateInMemoryFontFileReference(&dwrite, f.as_ptr().cast(), f.len() as u32, &owner)?) };
+            match need {
+                Need::Only(ids) => { add(FONTS[2])?; for f in FACES.iter().filter(|f| ids.contains(&f.0)) { add(f.1)? } }
+                Need::Ui => for f in FONTS { add(f)? },
+                Need::All => { for f in FONTS { add(f)? } for f in FACES { add(f.1)? } }
             }
             let fonts = dwrite.CreateFontCollectionFromFontSet(&set.CreateFontSet()?)?;
-            let wic = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
-            Ok(Self { d3d, d2d, factory, dwrite, wic, fonts, gpu, _loader: loader })
+            Ok(Self { dwrite, fonts, loader })
         }
     }
-    pub fn alive(&self) -> bool { unsafe { self.d3d.GetDeviceRemovedReason().is_ok() } }
-
-    /// Decodes picture bytes to premultiplied BGRA, no side larger than `max`.
-    pub fn decode(&self, bytes: &[u8], max: u32) -> Result<Pixels> {
+    /// Big desktop text. Returns the layout and its ink: left, top, width and height of what the eye really sees.
+    pub fn face(&self, id: &str, track: f32, s: &str, px: f32) -> Option<(IDWriteTextLayout, [f32; 4])> {
         unsafe {
-            let s = self.wic.CreateStream()?;
-            s.InitializeFromMemory(bytes)?;
-            let dec = self.wic.CreateDecoderFromStream(&s, std::ptr::null(), WICDecodeMetadataCacheOnDemand)?;
-            self.pixels(&dec.GetFrame(0)?.cast()?, max)
-        }
-    }
-    pub fn decode_file(&self, path: &str, max: u32) -> Result<Pixels> {
-        unsafe {
-            let dec = self.wic.CreateDecoderFromFilename(&HSTRING::from(path), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)?;
-            self.pixels(&dec.GetFrame(0)?.cast()?, max)
-        }
-    }
-    unsafe fn pixels(&self, src: &IWICBitmapSource, max: u32) -> Result<Pixels> {
-        unsafe {
-            let (mut w, mut h) = (0, 0);
-            src.GetSize(&mut w, &mut h)?;
-            let k = (max as f32 / w.max(h) as f32).min(1.0);
-            let (nw, nh) = (((w as f32 * k) as u32).max(1), ((h as f32 * k) as u32).max(1));
-            let scaled: IWICBitmapSource = if k < 1.0 {
-                let s = self.wic.CreateBitmapScaler()?;
-                s.Initialize(src, nw, nh, WICBitmapInterpolationModeFant)?;
-                s.cast()?
-            } else { src.clone() };
-            let c = self.wic.CreateFormatConverter()?;
-            c.Initialize(&scaled, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeMedianCut)?;
-            let mut data = vec![0u8; (nw * nh * 4) as usize];
-            c.CopyPixels(std::ptr::null(), nw * 4, &mut data)?;
-            Ok(Pixels { w: nw, h: nh, data })
+            let fam = if id == "gs" { "Google Sans".to_string() } else { format!("tz{id}") };
+            let rtl = s.chars().any(|c| ('\u{590}'..='\u{6ff}').contains(&c));
+            let f = self.dwrite.CreateTextFormat(&HSTRING::from(fam), &self.fonts, DWRITE_FONT_WEIGHT(if id == "gs" { 600 } else { 400 }), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, px, w!("he-IL")).ok()?;
+            f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP).ok()?;
+            f.SetReadingDirection(if rtl { DWRITE_READING_DIRECTION_RIGHT_TO_LEFT } else { DWRITE_READING_DIRECTION_LEFT_TO_RIGHT }).ok()?;
+            let t: Vec<u16> = s.encode_utf16().collect();
+            let size = px * (t.len() as f32 + 2.0) * 1.6;
+            let l = self.dwrite.CreateTextLayout(&t, &f, size, px * 3.0).ok()?;
+            if track != 0.0 && let Ok(l1) = l.cast::<IDWriteTextLayout1>() { let _ = l1.SetCharacterSpacing(0.0, track * px, 0.0, DWRITE_TEXT_RANGE { startPosition: 0, length: t.len() as u32 }); }
+            let o = l.GetOverhangMetrics().ok()?;
+            Some((l, [-o.left, -o.top, size + o.right + o.left, px * 3.0 + o.bottom + o.top]))
         }
     }
 }
+
+/// Picture files.
+pub struct Pics(IWICImagingFactory);
+impl Pics {
+    pub fn new() -> Result<Self> { unsafe { Ok(Self(CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?)) } }
+    fn open(&self, bytes: &[u8]) -> Result<IWICBitmapSource> {
+        unsafe {
+            let s = self.0.CreateStream()?;
+            s.InitializeFromMemory(bytes)?;
+            self.0.CreateDecoderFromStream(&s, std::ptr::null(), WICDecodeMetadataCacheOnDemand)?.GetFrame(0)?.cast()
+        }
+    }
+    fn open_file(&self, path: &str) -> Result<IWICBitmapSource> { unsafe { self.0.CreateDecoderFromFilename(&HSTRING::from(path), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)?.GetFrame(0)?.cast() } }
+    /// Decodes picture bytes to premultiplied BGRA, no side larger than `max`.
+    pub fn decode(&self, bytes: &[u8], max: u32) -> Result<Pixels> { self.fit(&self.open(bytes)?, max) }
+    pub fn decode_file(&self, path: &str, max: u32) -> Result<Pixels> { self.fit(&self.open_file(path)?, max) }
+    /// Width and height, without decoding anything.
+    pub fn size(&self, bytes: &[u8]) -> Result<(u32, u32)> { let (mut w, mut h) = (0, 0); unsafe { self.open(bytes)?.GetSize(&mut w, &mut h)? } Ok((w, h)) }
+    pub fn size_file(&self, path: &str) -> Result<(u32, u32)> { let (mut w, mut h) = (0, 0); unsafe { self.open_file(path)?.GetSize(&mut w, &mut h)? } Ok((w, h)) }
+    fn fit(&self, src: &IWICBitmapSource, max: u32) -> Result<Pixels> {
+        let (mut w, mut h) = (0, 0);
+        unsafe { src.GetSize(&mut w, &mut h)? }
+        let k = (max as f32 / w.max(h) as f32).min(1.0);
+        let (nw, nh) = (((w as f32 * k) as u32).max(1), ((h as f32 * k) as u32).max(1));
+        let mut data = vec![0u8; (nw * nh * 4) as usize];
+        self.piece(src, (nw, nh), (0, 0, nw, nh), WICBitmapInterpolationModeFant, &GUID_WICPixelFormat32bppPBGRA, 4, &mut data)?;
+        Ok(Pixels { w: nw, h: nh, data })
+    }
+    /// One rectangle (left, top, width, height) of the picture at size `full`, straight into `out`. The rest of it never exists in memory.
+    pub fn part(&self, bytes: &[u8], full: (u32, u32), r: (u32, u32, u32, u32), grey: bool, out: &mut [u8]) -> Result<()> {
+        self.piece(&self.open(bytes)?, full, r, WICBitmapInterpolationModeHighQualityCubic, if grey { &GUID_WICPixelFormat8bppGray } else { &GUID_WICPixelFormat32bppPBGRA }, if grey { 1 } else { 4 }, out)
+    }
+    fn piece(&self, src: &IWICBitmapSource, full: (u32, u32), r: (u32, u32, u32, u32), mode: WICBitmapInterpolationMode, format: &windows::core::GUID, bytes: u32, out: &mut [u8]) -> Result<()> {
+        unsafe {
+            let c = self.0.CreateFormatConverter()?;
+            c.Initialize(src, format, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeMedianCut)?;
+            let (mut w, mut h) = (0, 0);
+            src.GetSize(&mut w, &mut h)?;
+            let scaled: IWICBitmapSource = if (w, h) != full {
+                let s = self.0.CreateBitmapScaler()?;
+                if s.Initialize(&c, full.0, full.1, mode).is_err() { s.Initialize(&c, full.0, full.1, WICBitmapInterpolationModeFant)? }
+                s.cast()?
+            } else { c.cast()? };
+            scaled.CopyPixels(&WICRect { X: r.0 as i32, Y: r.1 as i32, Width: r.2 as i32, Height: r.3 as i32 }, r.2 * bytes, out)
+        }
+    }
+}
+
+/// What a window needs for drawing: the card, the letters it uses, and pictures.
+pub struct Device { pub gpu: Rc<Gpu>, pub ty: Rc<Type>, pub pics: Pics }
+impl Device { pub fn new(need: Need) -> Result<Rc<Self>> { Ok(Rc::new(Self { gpu: Gpu::get()?, ty: Rc::new(Type::new(need)?), pics: Pics::new()? })) } }
 
 /// Premultiplied BGRA in memory.
 #[derive(Clone)]
@@ -165,7 +216,7 @@ fn v2(p: (f32, f32)) -> Vector2 { Vector2 { x: p.0, y: p.1 } }
 pub enum At { Left, Mid, Right }
 
 pub struct Gfx {
-    pub dev: std::rc::Rc<Device>,
+    pub dev: Rc<Device>,
     pub dc: ID2D1DeviceContext,
     pub alpha: f32,
     pub xf: Matrix3x2,
@@ -179,12 +230,12 @@ pub struct Gfx {
 }
 
 impl Gfx {
-    pub fn new(dev: std::rc::Rc<Device>, rtl: bool) -> Result<Self> {
+    pub fn new(dev: Rc<Device>, rtl: bool) -> Result<Self> {
         unsafe {
-            let dc = dev.d2d.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
+            let dc = dev.gpu.d2d.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
             dc.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             let brush = dc.CreateSolidColorBrush(&color(WHITE), None)?;
-            let round = dev.factory.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES1 { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 10.0, ..Default::default() }, None)?;
+            let round = dev.gpu.factory.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES1 { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 10.0, ..Default::default() }, None)?;
             let blur = dc.CreateEffect(&CLSID_D2D1GaussianBlur).ok();
             let mut g = Self { dev, dc, alpha: 1.0, xf: shift(0.0, 0.0), rtl, brush, round, blur, texts: Default::default(), icons: Default::default(), glows: Default::default() };
             if g.blur.is_some() && !g.try_blur().unwrap_or(false) { g.blur = None }
@@ -229,7 +280,7 @@ impl Gfx {
 
     pub fn geometry(&self, segs: &[Seg]) -> Result<ID2D1PathGeometry1> {
         unsafe {
-            let g = self.dev.factory.CreatePathGeometry()?;
+            let g = self.dev.gpu.factory.CreatePathGeometry()?;
             let s = g.Open()?;
             s.SetFillMode(D2D1_FILL_MODE_WINDING);
             let mut open = false;
@@ -305,17 +356,17 @@ impl Gfx {
         let key = (s.to_string(), (size * 10.0) as u32 * 10000 + weight, max as u32);
         if let Some(l) = self.texts.borrow().get(&key) { return Some(l.clone()) }
         unsafe {
-            let f = self.dev.dwrite.CreateTextFormat(w!("Google Sans"), &self.dev.fonts, DWRITE_FONT_WEIGHT(weight as i32), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("he-IL")).ok()?;
+            let f = self.dev.ty.dwrite.CreateTextFormat(w!("Google Sans"), &self.dev.ty.fonts, DWRITE_FONT_WEIGHT(weight as i32), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("he-IL")).ok()?;
             f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP).ok()?;
             let rtl = s.chars().find(|c| c.is_alphabetic()).is_some_and(|c| ('\u{590}'..='\u{6ff}').contains(&c));
             f.SetReadingDirection(if rtl { DWRITE_READING_DIRECTION_RIGHT_TO_LEFT } else { DWRITE_READING_DIRECTION_LEFT_TO_RIGHT }).ok()?;
-            let sign = self.dev.dwrite.CreateEllipsisTrimmingSign(&f).ok();
+            let sign = self.dev.ty.dwrite.CreateEllipsisTrimmingSign(&f).ok();
             let _ = f.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 }, sign.as_ref());
             let t: Vec<u16> = s.encode_utf16().collect();
-            let probe = self.dev.dwrite.CreateTextLayout(&t, &f, 4000.0, 0.0).ok()?;
+            let probe = self.dev.ty.dwrite.CreateTextLayout(&t, &f, 4000.0, 0.0).ok()?;
             // Equal-width digits, so clocks and timers do not jitter.
             let digits = s.chars().any(|c| c.is_ascii_digit());
-            let even = |l: &IDWriteTextLayout| if digits && let Ok(ty) = self.dev.dwrite.CreateTypography() {
+            let even = |l: &IDWriteTextLayout| if digits && let Ok(ty) = self.dev.ty.dwrite.CreateTypography() {
                 let _ = ty.AddFontFeature(DWRITE_FONT_FEATURE { nameTag: DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, parameter: 1 });
                 let _ = l.SetTypography(&ty, DWRITE_TEXT_RANGE { startPosition: 0, length: t.len() as u32 });
             };
@@ -323,7 +374,7 @@ impl Gfx {
             let mut tm = DWRITE_TEXT_METRICS::default();
             probe.GetMetrics(&mut tm).ok()?;
             let wd = (tm.widthIncludingTrailingWhitespace + 0.6).min(max);
-            let l = self.dev.dwrite.CreateTextLayout(&t, &f, wd, tm.height).ok()?;
+            let l = self.dev.ty.dwrite.CreateTextLayout(&t, &f, wd, tm.height).ok()?;
             even(&l);
             let mut c = self.texts.borrow_mut();
             if c.len() > 160 { c.clear() }
@@ -340,32 +391,18 @@ impl Gfx {
     }
     pub fn width(&self, s: &str, size: f32, weight: u32) -> f32 { self.layout(s, size, weight, 4000.0).map_or(0.0, |l| l.1) }
 
-    /// Big desktop text. Returns the layout and its ink: left, top, width and height of what the eye really sees.
-    pub fn face(&self, id: &str, track: f32, s: &str, px: f32) -> Option<(IDWriteTextLayout, [f32; 4])> {
-        unsafe {
-            let fam = if id == "gs" { "Google Sans".to_string() } else { format!("tz{id}") };
-            let rtl = s.chars().any(|c| ('\u{590}'..='\u{6ff}').contains(&c));
-            let f = self.dev.dwrite.CreateTextFormat(&HSTRING::from(fam), &self.dev.fonts, DWRITE_FONT_WEIGHT(if id == "gs" { 600 } else { 400 }), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, px, w!("he-IL")).ok()?;
-            f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP).ok()?;
-            f.SetReadingDirection(if rtl { DWRITE_READING_DIRECTION_RIGHT_TO_LEFT } else { DWRITE_READING_DIRECTION_LEFT_TO_RIGHT }).ok()?;
-            let t: Vec<u16> = s.encode_utf16().collect();
-            let size = px * (t.len() as f32 + 2.0) * 1.6;
-            let l = self.dev.dwrite.CreateTextLayout(&t, &f, size, px * 3.0).ok()?;
-            if track != 0.0 && let Ok(l1) = l.cast::<IDWriteTextLayout1>() { let _ = l1.SetCharacterSpacing(0.0, track * px, 0.0, DWRITE_TEXT_RANGE { startPosition: 0, length: t.len() as u32 }); }
-            let o = l.GetOverhangMetrics().ok()?;
-            Some((l, [-o.left, -o.top, size + o.right + o.left, px * 3.0 + o.bottom + o.top]))
-        }
-    }
+    pub fn face(&self, id: &str, track: f32, s: &str, px: f32) -> Option<(IDWriteTextLayout, [f32; 4])> { self.dev.ty.face(id, track, s, px) }
     pub fn face_at(&self, l: &IDWriteTextLayout, x: f32, y: f32, c: Rgba) { unsafe { self.dc.DrawTextLayout(v2((x, y)), l, self.ink(c), D2D1_DRAW_TEXT_OPTIONS_NONE) } }
     pub fn image(&self, b: &ID2D1Bitmap1, x: f32, y: f32, w: f32, h: f32) { unsafe { self.dc.DrawBitmap(b, Some(&rect(x, y, w, h)), self.alpha, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, None, None) } }
     /// A picture cropped to fill a tile with continuous corners.
-    pub fn picture(&self, b: &ID2D1Bitmap1, x: f32, y: f32, s: f32, r: f32) {
+    pub fn picture(&self, b: &ID2D1Bitmap1, x: f32, y: f32, s: f32, r: f32) { self.photo(b, x, y, s, s, r) }
+    pub fn photo(&self, b: &ID2D1Bitmap1, x: f32, y: f32, w: f32, h: f32, r: f32) {
         unsafe {
             let sz = b.GetSize();
-            let k = (s / sz.width).max(s / sz.height);
+            let k = (w / sz.width).max(h / sz.height);
             let p = D2D1_BITMAP_BRUSH_PROPERTIES1 { extendModeX: D2D1_EXTEND_MODE_CLAMP, extendModeY: D2D1_EXTEND_MODE_CLAMP, interpolationMode: D2D1_INTERPOLATION_MODE_LINEAR };
-            let t = D2D1_BRUSH_PROPERTIES { opacity: self.alpha, transform: m(k, 0.0, 0.0, k, x + (s - sz.width * k) / 2.0, y + (s - sz.height * k) / 2.0) };
-            if let (Ok(br), Ok(g)) = (self.dc.CreateBitmapBrush(b, Some(&p), Some(&t)), self.geometry(&shape::tile(x, y, s, s, r))) { self.dc.FillGeometry(&g, &br, None) }
+            let t = D2D1_BRUSH_PROPERTIES { opacity: self.alpha, transform: m(k, 0.0, 0.0, k, x + (w - sz.width * k) / 2.0, y + (h - sz.height * k) / 2.0) };
+            if let (Ok(br), Ok(g)) = (self.dc.CreateBitmapBrush(b, Some(&p), Some(&t)), self.geometry(&shape::tile(x, y, w, h, r))) { self.dc.FillGeometry(&g, &br, None) }
         }
     }
     /// Fills an outline with a same-sized picture of its inside.

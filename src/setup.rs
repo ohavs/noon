@@ -51,8 +51,8 @@ pub fn follow_first_test() {
     let _ = std::fs::create_dir_all(&new);
     for f in ["settings.txt", "desk.txt"] { let _ = std::fs::copy(old.join(f), new.join(f)); }
 }
-/// Asks the one that already runs to show itself.
-pub fn call() { if let Some(h) = running() { unsafe { let _ = PostMessageW(Some(h), crate::win::SHOW, WPARAM(0), LPARAM(0)); } } }
+/// Asks the one that runs to open its settings. The user started us, so we may pass on the right to come to the front.
+pub fn call() { if let Some(h) = running() { unsafe { let _ = AllowSetForegroundWindow(ASFW_ANY); let _ = PostMessageW(Some(h), crate::win::SHOW, WPARAM(0), LPARAM(0)); } } }
 fn quit_running() -> bool {
     unsafe {
         if let Some(h) = running() { let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)); }

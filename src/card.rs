@@ -2,7 +2,6 @@
 use crate::gfx::*;
 use crate::win::Canvas;
 use std::cell::RefCell;
-use std::rc::Rc;
 use std::time::Instant;
 use noon::motion::{SOFT, progress};
 use windows::Win32::Foundation::*;
@@ -46,14 +45,7 @@ fn paint(g: &mut Gfx, a: &Ask, art: &[windows::Win32::Graphics::Direct2D::ID2D1B
     let k = SOFT.at(progress(t, 0.0, 0.0, 0.5));
     g.set(scale_at(0.94 + 0.06 * k, W / 2.0, H / 2.0) * shift(M, M) * scale_at(s, 0.0, 0.0));
     g.alpha = k.min(1.0);
-    // Many faint tiles, each a little smaller and darker than the last, so that no edge shows on a bright wallpaper.
-    for i in 0..26 {
-        let (grow, near) = (27.0 - i as f32, i as f32 / 25.0);
-        g.tile(-grow, 6.0 + 6.0 * (1.0 - near) - grow, W + 2.0 * grow, H + 2.0 * grow, 36.0 + grow, [0.0, 0.0, 0.0, 0.004 + 0.019 * near]);
-    }
-    g.tile(0.0, 0.0, W, H, 36.0, BODY);
-    g.clip(20.0, 1.0, W - 40.0, 150.0, |g| g.glow(W / 2.0, -20.0, 190.0, 150.0, hex(0xff9a62, 0.30)));
-    g.frame(0.5, 0.5, W - 1.0, H - 1.0, 35.0, 1.0, white(0.10));
+    crate::prefs::sheet(g, W, H, 36.0, (W / 2.0, 190.0));
     let start = if a.he { W - 30.0 } else { 30.0 };
     let side = if a.he { At::Right } else { At::Left };
     g.image(&art[0], W / 2.0 - 36.0, 32.0, 72.0, 72.0);
@@ -93,7 +85,7 @@ fn paint(g: &mut Gfx, a: &Ask, art: &[windows::Win32::Graphics::Direct2D::ID2D1B
 /// Shows the card and waits for an answer.
 pub fn ask(a: &Ask) -> Result<Answer> {
     unsafe {
-        let mut g = Gfx::new(Rc::new(Device::new()?), a.he)?;
+        let mut g = Gfx::new(Device::new(Need::Ui)?, a.he)?;
         let s = GetDpiForSystem() as f32 / 96.0;
         let (w, h) = (((W + 2.0 * M) * s) as u32, ((H + 2.0 * M) * s) as u32);
         let inst = HINSTANCE(GetModuleHandleW(None)?.0);
@@ -101,7 +93,7 @@ pub fn ask(a: &Ask) -> Result<Answer> {
         RegisterClassExW(&WNDCLASSEXW { cbSize: size_of::<WNDCLASSEXW>() as u32, lpfnWndProc: Some(proc), hInstance: inst, hCursor: LoadCursorW(None, IDC_ARROW)?, hIcon: icon, lpszClassName: w!("NoonCard"), ..Default::default() });
         let (x, y) = ((GetSystemMetrics(SM_CXSCREEN) - w as i32) / 2, (GetSystemMetrics(SM_CYSCREEN) - h as i32) / 2);
         let c = Canvas::new(&g, w, h, false, |ex| CreateWindowExW(ex | WS_EX_APPWINDOW, w!("NoonCard"), w!("Noon"), WS_POPUP, x, y, w as i32, h as i32, None, None, Some(inst), None))?;
-        let art = [g.bitmap(&g.dev.decode(include_bytes!("../assets/icon.png"), (72.0 * s) as u32 * 2)?)?, g.bitmap(&g.dev.decode(include_bytes!("../assets/word.png"), (124.0 * s) as u32 * 2)?)?];
+        let art = [g.bitmap(&g.dev.pics.decode(include_bytes!("../assets/icon.png"), (72.0 * s) as u32 * 2)?)?, g.bitmap(&g.dev.pics.decode(include_bytes!("../assets/word.png"), (124.0 * s) as u32 * 2)?)?];
         IN.with(|v| v.borrow_mut().clear());
         let t0 = Instant::now();
         let (mut on, mut knob, mut hover, mut down, mut hits, mut last, mut dirty) = (a.on, a.on as u8 as f32, None, None, Vec::new(), 0.0, true);

@@ -1,14 +1,15 @@
-//! Puts the parts together: settings, tray menu, the notch, the desktop layer and the report.
+//! Puts the parts together: settings, the notch, the desktop layer and the report.
 use crate::desk::{Layer, Painter, Pic, Scene, Way};
-use crate::gfx::Device;
+use crate::gfx::{Device, Need};
+use crate::prefs::{self, Facts, Prefs, Want};
 use crate::studio::Studio;
-use crate::win::{self, Ev, Item, Notch};
+use crate::win::{self, Ev, Item, Manner, Notch};
 use crate::card::{self, Answer, Ask};
 use crate::{services, setup, shot, update};
 use std::path::PathBuf;
-use std::rc::Rc;
 use noon::dates::Date;
-use noon::layout::{Desk, FACES};
+use noon::layout::Desk;
+use noon::model::Tuck;
 use noon::release::{Home, Start, VERSION, newer};
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Com::*;
@@ -37,25 +38,43 @@ fn tell(s: &str) { unsafe { MessageBoxW(None, &HSTRING::from(s), w!("Noon"), MB_
 /// Writes to a side file first, so a crash or a full disk never leaves half a file.
 fn keep(name: &str, text: &str) { let p = folder().join(name); let t = p.with_extension("new"); if std::fs::write(&t, text).is_ok() { let _ = std::fs::rename(&t, &p); } }
 
-struct Settings { rtl: bool, pill: bool, desk: bool, pic: Pic, auto: bool }
+#[derive(Clone, Copy, PartialEq)]
+pub struct Settings { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub click: bool, pub volume: bool, pub lang: bool, pub power: bool, pub song: bool, pub desk: bool, pub pic: Pic, pub motion: bool, pub auto: bool }
+impl Default for Settings { fn default() -> Self { Self { rtl: true, pill: false, tuck: Tuck::Line, click: false, volume: true, lang: true, power: true, song: true, desk: true, pic: Pic::Dawn, motion: false, auto: true } } }
 impl Settings {
-    fn read() -> Self {
-        let mut s = Self { rtl: true, pill: false, desk: true, pic: Pic::Dawn, auto: true };
-        for l in std::fs::read_to_string(folder().join("settings.txt")).unwrap_or_default().lines() {
-            match l.split_once(' ') {
-                Some(("language", v)) => s.rtl = v != "en",
-                Some(("shape", v)) => s.pill = v == "pill",
-                Some(("desk", v)) => s.desk = v != "off",
-                Some(("updates", v)) => s.auto = v != "off",
-                Some(("picture", v)) => s.pic = match v { "night" => Pic::Night, "own" => Pic::Own, _ => Pic::Dawn },
+    fn read(text: &str) -> Self {
+        let mut s = Self::default();
+        for l in text.lines() {
+            let Some((k, v)) = l.split_once(' ') else { continue };
+            let on = v != "off";
+            match k {
+                "language" => s.rtl = v != "en",
+                "shape" => s.pill = v == "pill",
+                "rest" => s.tuck = match v { "hidden" => Tuck::Gone, "full" => Tuck::Full, _ => Tuck::Line },
+                "opens" => s.click = v == "click",
+                "volume" => s.volume = on,
+                "keyboard" => s.lang = on,
+                "power" => s.power = on,
+                "song" => s.song = on,
+                "desk" => s.desk = on,
+                "motion" => s.motion = v == "on",
+                "updates" => s.auto = on,
+                "picture" => s.pic = match v { "night" => Pic::Night, "own" => Pic::Own, _ => Pic::Dawn },
                 _ => {}
             }
         }
         s
     }
-    fn write(&self) {
-        keep("settings.txt", &format!("language {}\nshape {}\ndesk {}\npicture {}\nupdates {}\n", if self.rtl { "he" } else { "en" }, if self.pill { "pill" } else { "attached" }, if self.desk { "on" } else { "off" }, match self.pic { Pic::Dawn => "dawn", Pic::Night => "night", Pic::Own => "own" }, if self.auto { "on" } else { "off" }));
+    fn text(&self) -> String {
+        let on = |v| if v { "on" } else { "off" };
+        [
+            ("language", if self.rtl { "he" } else { "en" }), ("shape", if self.pill { "pill" } else { "attached" }), ("rest", match self.tuck { Tuck::Line => "line", Tuck::Gone => "hidden", Tuck::Full => "full" }), ("opens", if self.click { "click" } else { "hover" }),
+            ("volume", on(self.volume)), ("keyboard", on(self.lang)), ("power", on(self.power)), ("song", on(self.song)),
+            ("desk", on(self.desk)), ("picture", match self.pic { Pic::Dawn => "dawn", Pic::Night => "night", Pic::Own => "own" }), ("motion", on(self.motion)), ("updates", on(self.auto)),
+        ].iter().map(|(k, v)| format!("{k} {v}\n")).collect()
     }
+    fn write(&self) { keep("settings.txt", &self.text()) }
+    fn manner(&self) -> Manner { Manner { rtl: self.rtl, pill: self.pill, tuck: self.tuck, by_click: self.click, volume: self.volume, lang: self.lang, power: self.power, song: self.song } }
 }
 
 fn reg(name: PCWSTR) -> String {
@@ -71,16 +90,23 @@ fn reg(name: PCWSTR) -> String {
     "?".into()
 }
 
-struct App { set: Settings, doc: Desk, layer: Option<Layer>, dev: Rc<Device>, tried: Vec<(Way, String)>, minute: (u16, u16), plain: bool, frames: Vec<f32>, studio: Option<Studio>, key: (i32, i32, u32, String), here: Option<Home>, ask: Option<std::sync::mpsc::Sender<()>>, leaving: bool }
+struct App {
+    set: Settings, doc: Desk, layer: Option<Layer>, tried: Vec<(Way, String)>, minute: (u16, u16), plain: bool, frames: Vec<f32>, studio: Option<Studio>, prefs: Option<Prefs>,
+    key: (i32, i32, u32, String), here: Option<Home>, ask: Option<std::sync::mpsc::Sender<()>>, leaving: bool,
+    /// Memory while everything rests, and when it was last looked at.
+    rest: Option<(usize, usize)>, looked: f64,
+}
 impl App {
     /// What the desktop layer depends on. Windows reports many changes; only these matter.
     fn key(&self) -> (i32, i32, u32, String) { unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), windows::Win32::UI::HiDpi::GetDpiForSystem(), if self.set.pic == Pic::Own { crate::desk::wallpaper() } else { String::new() }) } }
+    fn screen() -> ((f32, f32), f32) { unsafe { ((GetSystemMetrics(SM_CXSCREEN) as f32, GetSystemMetrics(SM_CYSCREEN) as f32), windows::Win32::UI::HiDpi::GetDpiForSystem() as f32 / 96.0) } }
+    fn today() -> ((u16, u16), Date) { let n = services::now(); ((n.h, n.m), Date { y: n.y, m: n.mo as u32, d: n.d as u32 }) }
     fn painter(&self) -> Result<Painter> {
-        let (w, h, unit) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), windows::Win32::UI::HiDpi::GetDpiForSystem() as f32 / 96.0) };
-        let scene = Scene::load(&self.dev, self.set.pic, ((w.max(h) as f32 * 1.05) as u32).max(1600))?;
-        let mut p = Painter::new(self.dev.clone(), scene, (w as f32, h as f32), unit, self.doc.clone(), self.set.rtl)?;
-        let n = services::now();
-        (p.time, p.date) = ((n.h, n.m), Date { y: n.y, m: n.mo as u32, d: n.d as u32 });
+        let ((w, h), unit) = Self::screen();
+        let dev = Device::new(Need::All)?;
+        let scene = Scene::load(&dev.pics, self.set.pic, ((w.max(h) * 1.05) as u32).max(1600))?;
+        let mut p = Painter::new(dev, scene, (w, h), unit, self.doc.clone(), self.set.rtl)?;
+        (p.time, p.date) = Self::today();
         Ok(p)
     }
     fn edit(&mut self, n: &mut Notch) {
@@ -97,18 +123,23 @@ impl App {
         if open { return }
         self.studio = None;
         if !self.set.desk { self.set.desk = true; self.set.write() }
-        match &mut self.layer { Some(l) => { l.p.doc = self.doc.clone(); if let Err(e) = l.refresh() { log(&format!("desktop: {e:?}")) } } None => self.layer(now) }
+        match &mut self.layer { Some(l) => { l.plan().doc = self.doc.clone(); if let Err(e) = l.refresh() { log(&format!("desktop: {e:?}")) } } None => self.layer(now) }
     }
     fn layer(&mut self, now: f64) {
         self.layer = None;
         self.key = self.key();
         if !self.set.desk { return }
+        // At the start of Windows its desktop may not be there yet. It tells us when it is.
+        if crate::desk::find_place().is_none() { log("no desktop yet"); return }
         // Ways that already failed here are not tried again.
-        for way in [Way::Composed, Way::Plain] {
-            if self.tried.iter().any(|t| t.0 == way) || self.plain && way == Way::Composed { continue }
-            let made = self.painter().and_then(|p| Layer::new(p, way, now));
+        for way in if self.set.motion { [Way::Moving, Way::Still] } else { [Way::Still, Way::Moving] } {
+            if self.tried.iter().any(|t| t.0 == way) { continue }
+            let made = match way {
+                Way::Moving => self.painter().and_then(|p| Layer::moving(p, now)),
+                Way::Still => { let ((size, unit), (time, date)) = (Self::screen(), Self::today()); Layer::still(self.set.pic, size, unit, self.doc.clone(), self.set.rtl, time, date, now) }
+            };
             match made {
-                Ok(l) => { log(&format!("desktop layer: {way:?}")); self.layer = Some(l); return }
+                Ok(l) => { log(&format!("desktop layer: {way:?}")); (self.layer, self.minute) = (Some(l), Self::today().0); return }
                 Err(e) => { log(&format!("desktop layer {way:?} failed: {e:?}")); self.tried.push((way, format!("error {e:?}"))) }
             }
         }
@@ -116,8 +147,12 @@ impl App {
     fn report(&self, n: &Notch) {
         let mut s = format!("Noon {VERSION}, installed: {}\nThis file holds only technical facts about Windows. No names, files or pictures.\n\n", if self.here.is_some() { "yes" } else { "no" });
         s += &format!("Windows: {} {} build {}.{}\n", reg(w!("ProductName")), reg(w!("DisplayVersion")), reg(w!("CurrentBuildNumber")), reg(w!("UBR")));
-        s += &format!("Graphics: {}\nScreen: {}x{}, scale {}\n", self.dev.gpu, unsafe { GetSystemMetrics(SM_CXSCREEN) }, unsafe { GetSystemMetrics(SM_CYSCREEN) }, n.scale());
-        s += &format!("Notch: {}, blur {}\n", n.how(), n.blurs());
+        s += &format!("Graphics: {}\nScreen: {}x{}, scale {}\n", if n.card.is_empty() { "not used yet" } else { &n.card }, unsafe { GetSystemMetrics(SM_CXSCREEN) }, unsafe { GetSystemMetrics(SM_CYSCREEN) }, n.scale());
+        s += &format!("Notch: {}\n", n.how());
+        let (now, all) = services::memory();
+        let mb = |b: usize| b as f64 / 1048576.0;
+        if let Some((r, a)) = self.rest { s += &format!("Memory at rest: {:.1} MB, with what Windows put aside {:.1} MB\n", mb(r), mb(a)) }
+        s += &format!("Memory now: {:.1} MB, with what Windows put aside {:.1} MB\n", mb(now), mb(all));
         if self.frames.len() > 20 {
             let mut f = self.frames.clone();
             f.sort_by(f32::total_cmp);
@@ -150,53 +185,61 @@ impl App {
             }
         }
     }
-    fn menu(&mut self, n: &mut Notch) -> bool {
-        let he = self.set.rtl;
-        let t = |a: &'static str, b: &'static str| if he { a } else { b };
-        let now_face = self.doc.els.iter().find(|e| e.kind == noon::layout::Kind::Clock).map_or("", |e| e.font);
-        let faces = FACES.iter().enumerate().map(|(i, f)| Item::Do(100 + i, if he { f.he } else { f.en }, f.id == now_face)).collect();
-        let ready = n.d.update.as_ref().map(|v| if he { format!("עדכן עכשיו לגרסה {v}") } else { format!("Update now to {v}") });
-        let mut items = vec![
-            Item::Do(1, t("שעון עומק מאחורי האייקונים", "Depth clock behind the icons"), self.set.desk),
-            Item::Do(11, t("ערוך שעון, תאריך וטקסט\tCtrl+Alt+E", "Edit clock, date and text\tCtrl+Alt+E"), false),
-            Item::More(t("תמונה", "Picture"), vec![Item::Do(2, t("זריחה", "Sunrise"), self.set.pic == Pic::Dawn), Item::Do(3, t("לילה", "Night"), self.set.pic == Pic::Night), Item::Do(4, t("הרקע שלי, בלי עומק בינתיים", "My wallpaper, no depth yet"), self.set.pic == Pic::Own)]),
-            Item::More(t("גופן השעון", "Clock face"), faces),
-            Item::Line,
-            Item::More(t("צורה", "Shape"), vec![Item::Do(5, t("צמוד לקצה", "Attached to the edge"), !self.set.pill), Item::Do(6, t("גלולה צפה", "Floating pill"), self.set.pill)]),
-            Item::More("שפה / Language", vec![Item::Do(7, "עברית", he), Item::Do(8, "English", !he)]),
-            Item::Line,
-        ];
-        if self.here.is_some() {
-            items.push(Item::Do(12, t("הפעלה עם Windows", "Start with Windows"), setup::starts_with_windows()));
-            if self.ask.is_some() { items.push(Item::Do(13, t("עדכון אוטומטי", "Update by itself"), self.set.auto)); items.push(Item::Do(14, t("בדוק עדכונים", "Check for updates"), false)) }
-        } else { items.push(Item::Do(15, t("התקן את Noon...", "Install Noon..."), false)) }
-        items.extend([Item::Line, Item::Do(9, t("דוח בדיקה", "Test report"), false), Item::Do(10, t("יציאה", "Quit"), false)]);
-        if let Some(r) = &ready { items.insert(0, Item::Line); items.insert(0, Item::Do(16, r, false)) }
-        let c = win::menu(n.feel(), &items, he);
-        let now = n.now();
-        match c {
-            1 => { self.set.desk = !self.set.desk; self.layer(now) }
-            2..=4 => { self.set.pic = [Pic::Dawn, Pic::Night, Pic::Own][c - 2]; self.set.desk = true; self.layer(now) }
-            5 | 6 => { self.set.pill = c == 6; n.pill(c == 6) }
-            7 | 8 => { self.set.rtl = c == 7; n.language(c == 7); if let Some(l) = &mut self.layer { l.p.he = c == 7; let _ = l.refresh(); } }
-            9 => { self.report(n); unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(folder().join("report.txt").as_os_str()), None, None, SW_SHOWNORMAL); } }
-            10 => return true,
-            11 => { self.edit(n); return false }
-            12 => { setup::start_with_windows(!setup::starts_with_windows()); return false }
-            13 => { self.set.auto = !self.set.auto; update::AUTO.store(self.set.auto, std::sync::atomic::Ordering::Relaxed) }
-            14 => { if let Some(a) = &self.ask { let _ = a.send(()); } return false }
-            // On its own, so it can close this one and put the installed one in its place.
-            15 => { if let Ok(me) = std::env::current_exe() { let _ = std::process::Command::new(me).arg("--setup").spawn(); } return false }
-            16 => return self.update(n),
-            c if c >= 100 => {
-                if let (Some(f), Some(e)) = (FACES.get(c - 100), self.doc.els.iter_mut().find(|e| e.kind == noon::layout::Kind::Clock)) { e.font = f.id }
-                keep("desk.txt", &self.doc.write());
-                if let Some(l) = &mut self.layer { l.p.doc = self.doc.clone(); let _ = l.refresh(); }
-            }
-            _ => return false,
+    /// The right click on the tray icon: only the way in and the way out.
+    fn menu(&mut self, n: &mut Notch) {
+        let t = |a: &'static str, b: &'static str| if self.set.rtl { a } else { b };
+        let ready = n.d.update.as_ref().map(|v| if self.set.rtl { format!("עדכן עכשיו לגרסה {v}") } else { format!("Update now to {v}") });
+        let mut items = vec![Item::Do(1, t("הגדרות", "Settings")), Item::Line, Item::Do(2, t("יציאה", "Quit"))];
+        if let Some(r) = &ready { items.insert(0, Item::Do(3, r)) }
+        match win::menu(n.feel(), &items, self.set.rtl) { 1 => win::note(Ev::Settings), 2 => win::note(Ev::Quit), 3 => win::note(Ev::Update), _ => {} }
+    }
+    fn facts(&self, n: &Notch) -> Facts {
+        // Whole tenths, so the window is drawn again only when a number on it really changes.
+        let round = |b: usize| b / 104_857 * 104_857;
+        Facts { set: self.set, startup: self.here.as_ref().map(|_| setup::starts_with_windows()), updates: self.ask.is_some(), ready: n.d.update.clone(), rest: self.rest.map(|r| round(r.0)), now: round(services::memory().0) }
+    }
+    /// Lets the settings window work and does what was pressed there. Returns when it wants to be asked again.
+    fn prefs(&mut self, n: &mut Notch) -> Option<f64> {
+        let f = self.facts(n);
+        let (wants, again) = match self.prefs.as_mut()?.run(&f) { Ok(r) => r, Err(e) => { log(&format!("settings: {e:?}")); self.prefs = None; return None } };
+        for w in wants { self.want(w, n) }
+        if self.prefs.is_none() { n.tidy() }
+        self.prefs.as_ref().map(|_| again)
+    }
+    fn want(&mut self, w: Want, n: &mut Notch) {
+        let (now, was) = (n.now(), self.set);
+        let s = &mut self.set;
+        match w {
+            Want::Page(_) => {}
+            Want::Close => self.prefs = None,
+            Want::Lang(v) => s.rtl = v,
+            Want::Tuck(v) => s.tuck = v,
+            Want::Pill(v) => s.pill = v,
+            Want::Click(v) => s.click = v,
+            Want::Volume => s.volume ^= true,
+            Want::Keys => s.lang ^= true,
+            Want::Power => s.power ^= true,
+            Want::Song => s.song ^= true,
+            Want::Desk => s.desk ^= true,
+            Want::Pic(p) => (s.pic, s.desk) = (p, true),
+            Want::Motion => s.motion ^= true,
+            Want::Auto => { s.auto ^= true; update::AUTO.store(s.auto, std::sync::atomic::Ordering::Relaxed) }
+            Want::Startup => setup::start_with_windows(!setup::starts_with_windows()),
+            Want::Check => if let Some(a) = &self.ask { let _ = a.send(()); },
+            Want::Update => win::note(Ev::Update),
+            Want::Edit => { self.prefs = None; self.edit(n) }
+            Want::Report => { self.report(n); unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(folder().join("report.txt").as_os_str()), None, None, SW_SHOWNORMAL); } }
+            // These run on their own, so they can close this one.
+            Want::Install => if let Ok(me) = std::env::current_exe() { let _ = std::process::Command::new(me).arg("--setup").spawn(); },
+            Want::Remove => { self.prefs = None; setup::launch(&["--uninstall"]); }
+            Want::Quit => win::note(Ev::Quit),
         }
-        self.set.write();
-        false
+        let set = self.set;
+        if set == was { return }
+        set.write();
+        if set.manner() != was.manner() { n.behave(set.manner()) }
+        if (set.desk, set.pic, set.motion) != (was.desk, was.pic, was.motion) { if set.motion != was.motion { self.tried.clear() } self.layer(now) }
+        else if set.rtl != was.rtl && let Some(l) = &mut self.layer { l.plan().he = set.rtl; if let Err(e) = l.refresh() { log(&format!("desktop: {e:?}")) } }
     }
 }
 
@@ -236,8 +279,9 @@ pub fn start() -> Result<()> {
     let get = |i: usize| a.get(i).map_or("", |s| s.as_str());
     if let Some(i) = has("--shot") { return shot::run(get(i + 1), get(i + 2).parse().unwrap_or(1.0), get(i + 3).parse().ok()) }
     if let Some(i) = has("--desk") { return shot::desk(get(i + 1)) }
+    if let Some(i) = has("--settings-shot") { return prefs::shots(get(i + 1), get(i + 2).parse().unwrap_or(1.0)) }
     setup::follow_first_test();
-    let set = Settings::read();
+    let set = Settings::read(&std::fs::read_to_string(folder().join("settings.txt")).unwrap_or_default());
     let quiet = has("--quiet").is_some();
     if has("--uninstall").is_some() { return remove(set.rtl, quiet) }
     if has("--install").is_some() && quiet { return settle(setup::install(true, set.rtl)) }
@@ -254,12 +298,10 @@ pub fn start() -> Result<()> {
     }
     #[cfg(debug_assertions)]
     if let Some(i) = has("--fake") { crate::fake::start(get(i + 1) == "raised") }
-    let dev = Rc::new(Device::new()?);
     let plain = has("--plain").is_some();
-    let mut n = Notch::new(dev.clone(), set.rtl, set.pill, plain)?;
+    let mut n = Notch::new(set.manner(), plain)?;
     let doc = Desk::read(&std::fs::read_to_string(folder().join("desk.txt")).unwrap_or_default());
-    let mut app = App { set, doc, layer: None, dev, tried: vec![], minute: (99, 99), plain, frames: vec![], studio: None, key: Default::default(), here, ask: None, leaving: false };
-    log(&format!("notch: {}", n.how()));
+    let mut app = App { set, doc, layer: None, tried: vec![], minute: (99, 99), plain, frames: vec![], studio: None, prefs: None, key: Default::default(), here, ask: None, leaving: false, rest: None, looked: 0.0 };
     win::tray(n.feel(), true);
     update::AUTO.store(app.set.auto, std::sync::atomic::Ordering::Relaxed);
     let feed = update::feed();
@@ -267,6 +309,7 @@ pub fn start() -> Result<()> {
     let he = app.set.rtl;
     let mut hello = if has("--welcome").is_some() { Some(if he { "מותקן ומוכן".to_string() } else { "Noon is ready".into() }) } else if has("--updated").is_some() { Some(if he { format!("עודכן לגרסה {VERSION}") } else { format!("Updated to {VERSION}") }) } else if has("--back").is_some() { Some(if he { format!("חזרנו לגרסה {VERSION}") } else { format!("Back to {VERSION}") }) } else { None };
     let mut settled = false;
+    let mut show_settings = has("--settings").is_some();
     let until = has("--for").and_then(|i| get(i + 1).parse::<f64>().ok());
     let script = has("--open").is_some();
     let mut opened = false;
@@ -283,6 +326,7 @@ pub fn start() -> Result<()> {
             #[cfg(debug_assertions)]
             if script_menu && now > 1.0 { script_menu = false; win::note(Ev::Tray) }
             if script_edit && now > 1.0 { script_edit = false; app.edit(n) }
+            if show_settings && now > 0.5 { show_settings = false; win::note(Ev::Settings) }
             if now > 0.8 && let Some(s) = hello.take() { n.say("check", s) }
             // Ten good seconds: this version stays.
             if now > 10.0 && !settled { settled = true; if let Some(h) = &app.here { h.settled(); let _ = setup::list(h); } }
@@ -290,7 +334,8 @@ pub fn start() -> Result<()> {
             let mut again: Option<f64> = until.map(|_| 0.05);
             for e in ev {
                 match e {
-                    Ev::Tray | Ev::TrayKey => if app.menu(n) { win::note(Ev::Quit); again = Some(0.0) },
+                    Ev::Tray => { app.menu(n); again = Some(0.0) }
+                    Ev::Settings => match &app.prefs { Some(p) => p.front(), None => match Prefs::open(app.set.rtl, app.plain) { Ok(p) => app.prefs = Some(p), Err(e) => log(&format!("settings: {e:?}")) } },
                     Ev::Hotkey(win::KEY_EDIT) => app.edit(n),
                     Ev::Update => if app.update(n) { win::note(Ev::Quit); again = Some(0.0) },
                     Ev::Screen => if app.key() != app.key { log("the screen changed"); if app.studio.is_some() { app.studio = None } app.layer(now) },
@@ -303,27 +348,31 @@ pub fn start() -> Result<()> {
                             if (t.h, t.m) != app.minute {
                                 app.minute = (t.h, t.m);
                                 if let Some(s) = &mut app.studio { s.time(app.minute) }
-                                (l.p.time, l.p.date) = (app.minute, Date { y: t.y, m: t.mo as u32, d: t.d as u32 });
+                                (l.plan().time, l.plan().date) = (app.minute, Date { y: t.y, m: t.mo as u32, d: t.d as u32 });
                                 if let Err(e) = l.refresh() { log(&format!("clock: {e:?}")) }
                             }
                             if let Some(v) = l.check(now) {
                                 log(&format!("desktop layer {:?}: {:.0}% seen", l.way, v * 100.0));
                                 if v <= 0.6 { let way = l.way; app.tried.push((way, format!("not visible, {:.0}%", v * 100.0))); app.layer(now) }
                                 app.report(n);
+                                n.tidy();
                             }
                         }
                     }
                     _ => {}
                 }
             }
-            if app.studio.is_some() { app.studio(now); again = Some(again.unwrap_or(1.0).min(0.5)) }
+            // What it takes while nobody looks, once things have calmed down.
+            if n.asleep() && app.prefs.is_none() && app.studio.is_none() { if app.looked == 0.0 { app.looked = now + 8.0 } else if now >= app.looked { app.rest = Some(services::memory()); app.looked = now + 60.0 } } else { app.looked = 0.0 }
+            if let Some(a) = app.prefs(n) { again = Some(again.unwrap_or(1.0).min(a)) }
+            if app.studio.is_some() { app.studio(now); if app.studio.is_none() { n.tidy() } again = Some(again.unwrap_or(1.0).min(0.5)) }
             // While the desktop is in front, near and far things follow the mouse.
-            if let Some(l) = &mut app.layer && l.way == Way::Composed {
+            if let Some(l) = &mut app.layer && l.way == Way::Moving {
                 let front = unsafe { GetForegroundWindow() };
                 if matches!(win::class_of(front).as_str(), "Progman" | "WorkerW") {
                     let mut p = POINT::default();
                     unsafe { let _ = GetCursorPos(&mut p); }
-                    let f = &l.p.frame;
+                    let f = l.plan().frame;
                     l.look((p.x as f32 / f.sw * 2.0 - 1.0).clamp(-1.0, 1.0), (p.y as f32 / f.sh * 2.0 - 1.0).clamp(-1.0, 1.0), now);
                     again = Some(again.unwrap_or(1.0).min(0.08));
                 }
@@ -333,25 +382,21 @@ pub fn start() -> Result<()> {
         });
         match r {
             Ok(()) => break Ok(()),
-            // The graphics driver restarted: start over with a new device.
-            Err(e) if !app.dev.alive() || e.code().0 as u32 == 0x8899_000C => {
-                log(&format!("graphics came back after {e:?}"));
-                app.layer = None;
-                app.studio = None;
-                let dev = Rc::new(Device::new()?);
-                app.dev = dev.clone();
-                n.rebuild(dev)?;
-                app.layer(n.now());
+            // The graphics driver restarted, or something in drawing is not liked here: begin anew, and simpler each time.
+            Err(e) if errors < 4 => {
+                errors += 1;
+                log(&format!("drawing: {e:?}; again, try {errors}"));
+                (app.prefs, app.studio) = (None, None);
+                if errors > 1 { n.simpler() }
+                n.rebuild();
+                if app.layer.as_ref().is_some_and(|l| l.way == Way::Moving) { app.layer(n.now()) }
             }
-            // Something in drawing is not liked here: try again the simple way before giving up.
-            Err(e) if errors < 3 => { errors += 1; log(&format!("drawing: {e:?}; simpler now")); n.simpler(); if errors > 1 { n.rebuild(app.dev.clone())?; n.simpler() } }
             Err(e) => break Err(e),
         }
     };
     app.report(&n);
     win::tray(n.feel(), false);
-    app.studio = None;
-    app.layer = None;
+    (app.studio, app.prefs, app.layer) = (None, None, None);
     if r.is_ok() && !app.leaving && let Some(h) = &app.here { h.settled() }
     log("stop");
     r

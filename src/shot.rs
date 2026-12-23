@@ -1,7 +1,6 @@
 //! Draws states to picture files without opening a window. Used to compare the app with the approved design.
 use crate::gfx::*;
 use crate::view::{self, Data, Media};
-use std::rc::Rc;
 use noon::model::*;
 use noon::motion::Spring;
 use windows::Win32::Graphics::Direct2D::*;
@@ -22,33 +21,32 @@ pub fn save(g: &Gfx, b: &ID2D1Bitmap1, w: u32, h: u32, path: &str) -> Result<()>
 }
 
 pub fn sample(g: &Gfx, view: &str) -> Data {
-    let cover = g.dev.decode(include_bytes!("../assets/dawn-full.jpg"), 480).ok();
+    let cover = g.dev.pics.decode(include_bytes!("../assets/dawn-full.jpg"), 480).ok();
     let tint = cover.as_ref().map_or(WHITE, |c| c.accent());
-    let music = !matches!(view, "r_idle" | "r_timer" | "quiet");
+    let music = !matches!(view, "r_idle" | "r_timer" | "quiet" | "line" | "l_timer" | "l_pill");
     Data {
         clock: "10:42".into(), date: "ג׳ 23.12".into(), weekday: "יום שלישי".into(), day: "23".into(), month: "דצמבר 2026".into(), hebrew: "י״ג בטבת".into(),
         battery: Some((82, view == "h_chg")), volume: 0.64, shown_volume: Spring::new(0.64), muted: false, lang: ("English".into(), "עברית".into()),
         media: music.then(|| Media { title: "אור ראשון".into(), artist: "להקת הבוקר".into(), pos: 74.0, dur: 214.0, playing: true, art: cover.as_ref().and_then(|c| g.bitmap(c).ok()), tint }),
-        timer: Timer { total: 1500.0, left: 1104.0, run: true, mode: 0 }, odo: [Spring::new(1.0), Spring::new(8.0), Spring::new(2.0), Spring::new(4.0)],
+        timer: Timer { total: 1500.0, left: if matches!(view, "line" | "l_music") { 1500.0 } else { 1104.0 }, run: !matches!(view, "line" | "l_music"), mode: 0 }, odo: [Spring::new(1.0), Spring::new(8.0), Spring::new(2.0), Spring::new(4.0)],
         eq: [0.5, 0.9, 0.6, 1.0, 0.4],
-        lyrics: ["כל הלילה חיכינו", "לאור הראשון", "מעל ההרים", "והעיר עוד ישנה", "רק אנחנו ערים"].iter().enumerate().map(|(i, l)| (50.0 + i as f32 * 12.0 - 2.0, l.to_string())).collect(),
-        scroll: Spring::new(2.0), update: matches!(view, "h_update" | "focus").then(|| "0.2.0".into()), note: ("check", "עודכן לגרסה 0.2.0".into()), hover: None, down: None,
+        update: matches!(view, "h_update" | "focus").then(|| "0.2.0".into()), note: ("check", "עודכן לגרסה 0.2.0".into()), hover: None, down: None,
     }
 }
 
 /// `--shot DIR [scale] [milliseconds after the change]`
 pub fn run(dir: &str, scale: f32, after: Option<f64>) -> Result<()> {
-    let mut g = Gfx::new(Rc::new(Device::new()?), true)?;
-    println!("gpu: {}  blur: {}", g.dev.gpu, g.can_blur());
+    let mut g = Gfx::new(Device::new(Need::Ui)?, true)?;
+    println!("gpu: {}  blur: {}", g.dev.gpu.name, g.can_blur());
     let (w, h) = ((view::W * scale) as u32, (view::H * scale) as u32);
     let (inner, out) = (g.target(w, h)?, g.target(w, h)?);
-    for name in ["home", "music", "focus", "r_idle", "r_music", "r_timer", "r_both", "h_vol", "h_chg", "h_low", "h_lang", "h_done", "h_update", "h_note", "quiet"] {
+    for name in ["home", "music", "focus", "r_idle", "r_music", "r_timer", "r_both", "h_vol", "h_chg", "h_low", "h_lang", "h_done", "h_update", "h_note", "quiet", "line", "l_music", "l_timer", "l_pill"] {
         let d = sample(&g, name);
         let mut m = Model::new(true);
-        m.lyrics = true;
+        if name.starts_with('l') { m.tuck = Tuck::Line; m.pill = name == "l_pill"; m.settle() }
         let mut t = 0.0;
         let mut go = |m: &mut Model, secs: f64| { let end = t + secs; while t < end { t += 1.0 / 120.0; m.tick(t, 1.0 / 120.0); } t };
-        m.activity(d.media.is_some(), matches!(name, "r_timer" | "r_both" | "focus"), 0.0);
+        m.activity(d.media.is_some(), matches!(name, "r_timer" | "r_both" | "focus" | "l_timer"), 0.0);
         let now = go(&mut m, 2.0);
         match name {
             "home" | "quiet" => m.open(Page::Home, true, now),
@@ -79,11 +77,11 @@ pub fn run(dir: &str, scale: f32, after: Option<f64>) -> Result<()> {
 /// `--desk DIR`: the desktop in every clock face, and once with everything on it.
 pub fn desk(dir: &str) -> Result<()> {
     use crate::desk::*;
-    let dev = Rc::new(Device::new()?);
+    let dev = Device::new(Need::All)?;
     let size = (1600.0, 900.0);
     for pic in [Pic::Dawn, Pic::Night] {
-        let mut p = Painter::new(dev.clone(), Scene::load(&dev, pic, 1700)?, size, 1.0, Default::default(), true)?;
-        println!("{pic:?}: summit {:.3}", p.scene.summit);
+        let mut p = Painter::new(dev.clone(), Scene::load(&dev.pics, pic, 1700)?, size, 1.0, Default::default(), true)?;
+        println!("{pic:?}: summit {:.3}", p.summit);
         let one = |p: &mut Painter, name: &str, k: f32| -> Result<()> { let (b, w, h) = p.flat(k)?; save(&p.g, &b, w, h, &format!("{dir}/{name}.bmp")) };
         if pic == Pic::Night { one(&mut p, "desk-night", 1.0)?; continue }
         for f in noon::layout::FACES.iter() { p.doc.get_mut(0).unwrap().font = f.id; one(&mut p, &format!("face-{}", f.id), 0.25)?; }

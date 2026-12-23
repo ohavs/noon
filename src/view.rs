@@ -23,15 +23,18 @@ pub struct Data {
     pub battery: Option<(u8, bool)>, pub volume: f32, pub shown_volume: Spring, pub muted: bool,
     pub lang: (String, String),
     pub media: Option<Media>, pub timer: Timer, pub odo: [Spring; 4],
-    pub eq: [f32; 5], pub lyrics: Vec<(f32, String)>, pub scroll: Spring,
+    pub eq: [f32; 5],
     /// The newer version that waits, and the words of a passing note.
     pub update: Option<String>, pub note: (&'static str, String),
     pub hover: Option<Act>, pub down: Option<Act>,
 }
 
 impl Data {
-    /// The current line, by position.
-    pub fn line(&self) -> usize { let p = self.media.as_ref().map_or(0.0, |m| m.pos); self.lyrics.iter().rposition(|l| l.0 <= p).unwrap_or(0) }
+    /// What the resting line tells: how much of the timer is left, or how far the song is.
+    pub fn line(&self) -> Option<(f32, Rgba)> {
+        if self.timer.active() { return Some((self.timer.part(), TIMER)) }
+        self.media.as_ref().filter(|m| m.playing && m.dur > 0.0).map(|m| (m.pos / m.dur, m.tint))
+    }
     pub fn tint(&self, v: View) -> Rgba {
         match v {
             View::Page(Page::Focus) | View::Rest(Rest::Timer) | View::Hud(Hud::TimerDone) => TIMER,
@@ -205,7 +208,7 @@ impl Ctx<'_> {
     fn music(&mut self) {
         let s = self.m.slot(self.v, Shared::Cover).unwrap();
         if self.d.media.is_some() { self.halo(s) }
-        let w = if self.m.lyrics { 205.0 } else { 262.0 };
+        let w = 262.0;
         let x = self.x(188.0, w);
         self.piece(How::Rise, x + w / 2.0, 135.0, |c| match &c.d.media {
             Some(m) => {
@@ -221,18 +224,6 @@ impl Ctx<'_> {
                 c.start(if c.m.rtl { "Spotify, YouTube או כל נגן אחר" } else { "Spotify, YouTube or any player" }, 188.0, 147.0, 13.5, 400, MUTE, w);
             }
         });
-        if self.m.lyrics {
-            self.piece(How::Rise, self.x(510.0, 0.0), 135.0, |c| {
-                let on = c.d.line();
-                for (i, l) in c.d.lyrics.iter().enumerate() {
-                    let cy = 134.5 + (i as f32 - c.d.scroll.v) * 34.0;
-                    let edge = (1.0 - ((cy - 134.5).abs() - 30.0).max(0.0) / 50.0).clamp(0.0, 1.0);
-                    if edge <= 0.0 { continue }
-                    let near = (1.0 - (i as f32 - c.d.scroll.v).abs()).clamp(0.0, 1.0);
-                    c.start(&l.1, 411.0, cy, 14.5 + 1.2 * near, 600, white(edge * if i == on { lerp(0.34, 1.0, near) } else { 0.34 }), 209.0);
-                }
-            });
-        }
     }
     fn focus(&mut self) {
         self.piece(How::Rise, self.x(210.0, 0.0), 79.0, |c| {
@@ -412,12 +403,15 @@ pub fn content(g: &mut Gfx, m: &Model, d: &Data, now: f64, scale: f32, hits: &mu
     // What is on.
     let w = if matches!(m.view, View::Rest(_)) { m.w.v } else { m.size(m.view).0 };
     g.set(shift(-w / 2.0, 0.0) * base * zoom);
+    // What rests on the closed notch appears only as the body comes down.
+    if matches!(m.view, View::Rest(_)) { g.alpha = ((m.h.v - 12.0) / 18.0).clamp(0.0, 1.0) }
     let mut c = Ctx { g, m, d, v: m.view, now, w, out: None, i: 0, hits: Some(hits), ox: W / 2.0 - w / 2.0, oy: m.y.v };
     c.body();
     for (what, is) in [(Shared::Cover, true), (Shared::Ring, false)] {
         let Some(s) = m.shared(what, now) else { continue };
         if m.fly[what as usize].is_some() { if is { c.cover(s) } else { c.ring(s) } } else { let mid = (s.x + w / 2.0 + s.s / 2.0, s.y + s.s / 2.0); c.i = 0; c.piece(How::Rise, mid.0, mid.1, |c| if is { c.cover(s) } else { c.ring(s) }) }
     }
+    c.g.alpha = 1.0;
 }
 
 /// Cuts the body out of `content` and adds the shadow and the drop. The target must be cleared already.
@@ -453,4 +447,12 @@ pub fn compose(g: &mut Gfx, m: &Model, d: &Data, inner: &ID2D1Bitmap1, scale: f3
         g.alpha = 1.0;
     }
     if let Ok(path) = g.geometry(&shape::notch(cx, w, h, m.r.v.max(0.0), m.e.v, y)) { g.stencil(&path, inner, 1.0 / scale) }
+    let k = 1.0 - (h - LINE.1) / 9.0;
+    if k > 0.0 && let Some((part, tint)) = d.line() { let t = line_mark(w, h, part, m.rtl); g.bar(cx + t[0], y + t[1], t[2], t[3], t[3] / 2.0, fade(tint, k.min(1.0))) }
+}
+/// Where the coloured part of the resting line is, from its middle: left, top, width, height.
+pub fn line_mark(w: f32, h: f32, part: f32, rtl: bool) -> [f32; 4] {
+    let (all, t) = (w - 14.0, 2.0);
+    let l = (all * part.clamp(0.0, 1.0)).max(t);
+    [if rtl { all / 2.0 - l } else { -all / 2.0 }, (h - t) / 2.0, l, t]
 }

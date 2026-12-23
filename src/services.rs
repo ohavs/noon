@@ -193,6 +193,23 @@ fn picture(r: &windows::Storage::Streams::IRandomAccessStreamReference) -> Resul
 }
 
 // ---------- small questions ----------
+/// Memory only this program uses, in bytes: what Task Manager shows, and all of it including what Windows put aside.
+pub fn memory() -> (usize, usize) {
+    use windows::Win32::System::{ProcessStatus::*, Threading::GetCurrentProcess};
+    unsafe {
+        let mut m = PROCESS_MEMORY_COUNTERS_EX2 { cb: size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32, ..Default::default() };
+        if K32GetProcessMemoryInfo(GetCurrentProcess(), (&raw mut m).cast(), m.cb).as_bool() && m.PrivateWorkingSetSize > 0 { return (m.PrivateWorkingSetSize, m.PrivateUsage) }
+        // Before Windows 10 22H2 the first of the two is not told.
+        let mut m = PROCESS_MEMORY_COUNTERS_EX { cb: size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32, ..Default::default() };
+        let _ = K32GetProcessMemoryInfo(GetCurrentProcess(), (&raw mut m).cast(), m.cb);
+        (m.WorkingSetSize, m.PrivateUsage)
+    }
+}
+/// Going to rest: whatever was needed only for the start or for the last movement goes back to Windows.
+pub fn trim() {
+    use windows::Win32::System::{Memory::*, ProcessStatus::K32EmptyWorkingSet, Threading::GetCurrentProcess};
+    unsafe { if let Ok(h) = GetProcessHeap() { HeapCompact(h, HEAP_FLAGS(0)); } let _ = K32EmptyWorkingSet(GetCurrentProcess()); }
+}
 /// Percent and whether it charges. None on a computer without a battery.
 pub fn battery() -> Option<(u8, bool)> {
     let mut s = SYSTEM_POWER_STATUS::default();

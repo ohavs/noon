@@ -10,6 +10,8 @@ mod fake;
 #[cfg(windows)]
 mod gfx;
 #[cfg(windows)]
+mod prefs;
+#[cfg(windows)]
 mod services;
 #[cfg(windows)]
 mod setup;

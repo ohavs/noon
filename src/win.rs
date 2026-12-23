@@ -3,12 +3,13 @@ use crate::gfx::*;
 use crate::services::{self, Audio, News, Order, Post};
 use crate::view::{self, Act, Data, Hit, Media};
 use std::cell::RefCell;
-use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Instant;
 use noon::dates::Date;
 use noon::model::*;
 use noon::motion::Spring;
+use noon::raster::{Raster, lay};
+use noon::shape;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct2D::Common::D2D_SIZE_U;
 use windows::Win32::Graphics::Direct2D::*;
@@ -26,12 +27,12 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{Interface, PCWSTR, Result, w};
 
 pub const TRAY: u32 = WM_APP + 2;
-/// Sent by a second start of the program: the one that runs shows itself.
+/// Sent by a second start of the program: the one that runs opens its settings.
 pub const SHOW: u32 = WM_APP + 3;
 
 /// What the window procedure saw. It only notes things down; the loop acts on them, so nothing ever runs twice at once.
 #[derive(Clone, Copy, Debug)]
-pub enum Ev { Move(i32, i32), Leave, Down, Up, Wheel(f32), Beat, Power, Screen, Tray, TrayKey, Hotkey(i32), Colors, Update, Quit }
+pub enum Ev { Move(i32, i32), Leave, Down, Up, Wheel(f32), Beat, Power, Screen, Tray, Hotkey(i32), Colors, Update, Settings, Quit }
 thread_local! { static EVENTS: RefCell<Vec<Ev>> = const { RefCell::new(Vec::new()) } }
 pub fn note(e: Ev) { EVENTS.with(|v| v.borrow_mut().push(e)) }
 pub fn noted() -> Vec<Ev> { EVENTS.with(|v| std::mem::take(&mut *v.borrow_mut())) }
@@ -41,7 +42,6 @@ const BEAT: usize = 1;
 const KEY_OPEN: i32 = 1;
 const KEY_ESC: i32 = 2;
 pub const KEY_EDIT: i32 = 3;
-const KEY_SHOW: i32 = 4;
 
 unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
@@ -64,8 +64,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             WM_HOTKEY => note(Ev::Hotkey(wp.0 as i32)),
             WM_CLOSE | WM_ENDSESSION => note(Ev::Quit),
             services::WAKE => {}
-            SHOW => note(Ev::Hotkey(KEY_SHOW)),
-            TRAY => match lp.0 as u32 & 0xffff { WM_LBUTTONUP | WM_RBUTTONUP | WM_CONTEXTMENU => note(Ev::Tray), 0x401 => note(Ev::TrayKey), _ => {} },
+            SHOW => note(Ev::Settings),
+            TRAY => match lp.0 as u32 & 0xffff { WM_LBUTTONUP | 0x401 => note(Ev::Settings), WM_RBUTTONUP | WM_CONTEXTMENU => note(Ev::Tray), _ => {} },
             _ => {
                 if m == taskbar_created() { note(Ev::Colors) }
                 return DefWindowProcW(h, m, wp, lp);
@@ -91,12 +91,12 @@ enum Screen {
     /// Straight from the graphics card, in step with the display.
     Composed { swap: IDXGISwapChain2, back: ID2D1Bitmap1, ready: HANDLE, _dcomp: (IDCompositionDevice, IDCompositionTarget, IDCompositionVisual) },
     /// Through memory. Works everywhere, costs more.
-    Layered { cpu: ID2D1Bitmap1, dc: HDC, bits: *mut u8, _bmp: HBITMAP },
+    Layered { out: ID2D1Bitmap1, cpu: ID2D1Bitmap1, dc: HDC, bits: *mut u8, _bmp: HBITMAP },
 }
 impl Drop for Screen { fn drop(&mut self) { unsafe { match self { Self::Composed { ready, .. } => { let _ = CloseHandle(*ready); } Self::Layered { dc, _bmp, .. } => { let _ = DeleteDC(*dc); let _ = DeleteObject((*_bmp).into()); } } } } }
 
 /// A window one can draw on, whichever way works on this computer.
-pub struct Canvas { pub hwnd: HWND, screen: Screen, out: ID2D1Bitmap1, pub w: u32, pub h: u32 }
+pub struct Canvas { pub hwnd: HWND, screen: Screen, pub w: u32, pub h: u32 }
 impl Drop for Canvas { fn drop(&mut self) { unsafe { let _ = DestroyWindow(self.hwnd); } } }
 impl Canvas {
     pub fn new(g: &Gfx, w: u32, h: u32, plain: bool, make: impl Fn(WINDOW_EX_STYLE) -> Result<HWND>) -> Result<Self> {
@@ -106,16 +106,16 @@ impl Canvas {
             match Self::composed(g, hwnd, w, h) { Ok(s) => made = Some((hwnd, s)), Err(e) => { crate::app::log(&format!("composition: {e:?}")); unsafe { let _ = DestroyWindow(hwnd); } } }
         }
         let (hwnd, screen) = match made { Some(m) => m, None => (make(WS_EX_LAYERED)?, Self::layered(g, w, h)?) };
-        Ok(Self { hwnd, screen, out: g.target(w, h)?, w, h })
+        Ok(Self { hwnd, screen, w, h })
     }
     fn composed(g: &Gfx, hwnd: HWND, w: u32, h: u32) -> Result<Screen> {
         unsafe {
             SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)?;
-            let dxgi: IDXGIDevice = g.dev.d3d.cast()?;
+            let dxgi: IDXGIDevice = g.dev.gpu.d3d.cast()?;
             let factory: IDXGIFactory2 = dxgi.GetAdapter()?.GetParent()?;
             let d = DXGI_SWAP_CHAIN_DESC1 { Width: w, Height: h, Format: DXGI_FORMAT_B8G8R8A8_UNORM, SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT, BufferCount: 2, Scaling: DXGI_SCALING_STRETCH, SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED, Flags: DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT.0 as u32, ..Default::default() };
             let dcomp: IDCompositionDevice = DCompositionCreateDevice(&dxgi)?;
-            let swap: IDXGISwapChain2 = factory.CreateSwapChainForComposition(&g.dev.d3d, &d, None)?.cast()?;
+            let swap: IDXGISwapChain2 = factory.CreateSwapChainForComposition(&g.dev.gpu.d3d, &d, None)?.cast()?;
             swap.SetMaximumFrameLatency(1)?;
             let (target, visual) = (dcomp.CreateTargetForHwnd(hwnd, true)?, dcomp.CreateVisual()?);
             visual.SetContent(&swap)?;
@@ -133,12 +133,12 @@ impl Canvas {
             let mut bits = std::ptr::null_mut();
             let bmp = CreateDIBSection(Some(dc), &bi, DIB_RGB_COLORS, &mut bits, None, 0)?;
             SelectObject(dc, bmp.into());
-            Ok(Screen::Layered { cpu, dc, bits: bits.cast(), _bmp: bmp })
+            Ok(Screen::Layered { out: g.target(w, h)?, cpu, dc, bits: bits.cast(), _bmp: bmp })
         }
     }
     pub fn show(&self, g: &mut Gfx, paint: impl FnOnce(&mut Gfx)) -> Result<()> {
         unsafe {
-            g.dc.SetTarget(if let Screen::Composed { back, .. } = &self.screen { back } else { &self.out });
+            g.dc.SetTarget(match &self.screen { Screen::Composed { back, .. } => back, Screen::Layered { out, .. } => out });
             g.dc.BeginDraw();
             g.set(shift(0.0, 0.0));
             g.dc.Clear(None);
@@ -148,8 +148,8 @@ impl Canvas {
             done?;
             match &self.screen {
                 Screen::Composed { swap, .. } => swap.Present(1, DXGI_PRESENT(0)).ok()?,
-                Screen::Layered { cpu, dc, bits, .. } => {
-                    cpu.CopyFromBitmap(None, &self.out, None)?;
+                Screen::Layered { out, cpu, dc, bits, .. } => {
+                    cpu.CopyFromBitmap(None, out, None)?;
                     let map = cpu.Map(D2D1_MAP_OPTIONS_READ)?;
                     let row = self.w as usize * 4;
                     for y in 0..self.h as usize { std::ptr::copy_nonoverlapping(map.bits.add(y * map.pitch as usize), bits.add(y * row), row) }
@@ -164,10 +164,32 @@ impl Canvas {
     }
 }
 
+/// Gives a window its picture once, straight from memory. Windows keeps it; nothing stays with us. `at`: where on screen, for windows of their own.
+pub fn pixels(hwnd: HWND, w: i32, h: i32, at: Option<POINT>, fill: impl FnOnce(&mut [u8]) -> Result<()>) -> Result<()> {
+    unsafe {
+        let dc = CreateCompatibleDC(None);
+        let bi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() }, ..Default::default() };
+        let mut bits = std::ptr::null_mut();
+        let r = CreateDIBSection(Some(dc), &bi, DIB_RGB_COLORS, &mut bits, None, 0).and_then(|b| {
+            let old = SelectObject(dc, b.into());
+            let r = fill(std::slice::from_raw_parts_mut(bits.cast(), (w * h * 4) as usize)).and_then(|_| {
+                let _ = GdiFlush();
+                let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+                UpdateLayeredWindow(hwnd, None, at.as_ref().map(|p| p as *const _), Some(&SIZE { cx: w, cy: h }), Some(dc), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA)
+            });
+            SelectObject(dc, old);
+            let _ = DeleteObject(b.into());
+            r
+        });
+        let _ = DeleteDC(dc);
+        r
+    }
+}
+
 struct Stage { g: Gfx, c: Canvas, inner: ID2D1Bitmap1 }
 impl Stage {
-    fn new(dev: Rc<Device>, rtl: bool, scale: f32, plain: bool) -> Result<Self> {
-        let g = Gfx::new(dev, rtl)?;
+    fn new(rtl: bool, scale: f32, plain: bool) -> Result<Self> {
+        let g = Gfx::new(Device::new(Need::Ui)?, rtl)?;
         let (w, h) = ((view::W * scale).ceil() as u32, (view::H * scale).ceil() as u32);
         let c = Canvas::new(&g, w, h, plain, |ex| window(w!("Noon"), ex | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT, WS_POPUP, None))?;
         let inner = g.target(w, h)?;
@@ -185,22 +207,34 @@ impl Stage {
     }
 }
 
+/// How the notch behaves, as chosen in the settings.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Manner { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub by_click: bool, pub volume: bool, pub lang: bool, pub power: bool, pub song: bool }
+
 pub struct Notch {
-    stage: Stage, feel: HWND, felt: RECT, dev: Rc<Device>, plain: bool,
+    /// Everything that needs the graphics card. Exists only while there is something to show, and a little after.
+    stage: Option<Stage>,
+    /// The thin line that is there the rest of the time.
+    line: HWND, line_on: bool,
+    feel: HWND, felt: RECT, plain: bool, sharp: bool, how: Manner,
     pub m: Model, pub d: Data, hits: Vec<Hit>, at: (f32, f32), last_move: Option<(f32, f32)>,
-    scale: f32, mid: i32, top: i32, t0: Instant, last: f64, minute: (u16, u16), art: Option<Pixels>, tag: f32, looks: u32, shown: bool,
+    scale: f32, mid: i32, top: i32, t0: Instant, last: f64, minute: (u16, u16), art: Option<Vec<u8>>, tint: Rgba, tag: f32, looks: u32, shown: bool,
     audio: Option<Audio>, orders: Sender<Order>, pub post: Post, news: Receiver<News>, lang: u16, plugged: Option<(u8, bool)>, dirty: bool, front: isize, seen: bool, beat: f64, level: f32, quiet: Option<f64>, gap: Option<f32>,
+    /// When it came to rest, when to give memory back, and what is known about the card.
+    rest_at: Option<f64>, trim_at: Option<f64>, pub card: String, pub woke: Vec<f32>,
 }
 
 enum Pace { Full, Easy, Until(f64), Sleep }
+/// How long the card is kept after the last movement, in case the mouse comes right back.
+fn linger() -> f64 { if cfg!(debug_assertions) && std::env::var_os("NOON_HURRY").is_some() { 0.4 } else { 12.0 } }
 
 impl Notch {
-    pub fn new(dev: Rc<Device>, rtl: bool, pill: bool, plain: bool) -> Result<Self> {
+    pub fn new(how: Manner, plain: bool) -> Result<Self> {
         let (tx, news) = channel();
         let post = Post(tx);
         let (scale, mid, top) = place();
-        let stage = Stage::new(dev.clone(), rtl, scale, plain)?;
         let feel = window(w!("Noon input"), WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED, WS_POPUP, None)?;
+        let line = window(w!("Noon line"), WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT, WS_POPUP, None)?;
         unsafe {
             // Invisible, but still felt by the mouse.
             SetLayeredWindowAttributes(feel, COLORREF(0), 1, LWA_ALPHA)?;
@@ -212,27 +246,91 @@ impl Notch {
         let audio = Audio::new(post.clone()).ok();
         let (volume, muted) = audio.as_ref().and_then(|a| a.level()).unwrap_or((0.5, false));
         let battery = services::battery();
-        let mut m = Model::new(rtl);
-        m.pill = pill;
+        let mut m = Model::new(how.rtl);
         m.calm = calm();
-        m.aim();
         let d = Data {
             clock: String::new(), date: String::new(), weekday: String::new(), day: String::new(), month: String::new(), hebrew: String::new(), battery, volume, shown_volume: Spring::new(volume), muted,
             lang: Default::default(), media: None, timer: Timer { total: 600.0, left: 600.0, run: false, mode: 0 }, odo: [Spring::new(1.0), Spring::new(0.0), Spring::new(0.0), Spring::new(0.0)],
-            eq: [0.0; 5], lyrics: vec![], scroll: Spring::new(0.0), update: None, note: ("check", String::new()), hover: None, down: None,
+            eq: [0.0; 5], update: None, note: ("check", String::new()), hover: None, down: None,
         };
         let mut n = Self {
-            stage, feel, felt: RECT::default(), dev, plain, m, d, hits: vec![], at: (0.0, -99.0), last_move: None, scale, mid, top, t0: Instant::now(), last: 0.0, minute: (99, 99), art: None, tag: 0.0, looks: 0, shown: true,
+            stage: None, line, line_on: false, feel, felt: RECT::default(), plain, sharp: false, how, m, d, hits: vec![], at: (0.0, -99.0), last_move: None, scale, mid, top, t0: Instant::now(), last: 0.0, minute: (99, 99), art: None, tint: hex(0x8fb4ff, 1.0), tag: 0.0, looks: 0, shown: true,
             audio, orders: services::music(post.clone()), post, news, lang: services::keyboard().unwrap_or(0), plugged: battery, dirty: true, front: 0, seen: false, beat: 0.0, level: 0.0, quiet: None, gap: None,
+            rest_at: None, trim_at: Some(3.0), card: String::new(), woke: vec![],
         };
-        n.words();
-        n.put()?;
+        n.behave(how);
+        // It starts out of the way, without a flight there.
+        n.m.settle();
+        n.touch();
         Ok(n)
+    }
+    /// Takes on new settings while it runs.
+    pub fn behave(&mut self, how: Manner) {
+        self.how = how;
+        (self.m.rtl, self.m.pill, self.m.tuck, self.m.by_click) = (how.rtl, how.pill, how.tuck, how.by_click);
+        if let Some(s) = &mut self.stage { s.g.rtl = how.rtl }
+        self.minute = (99, 99);
+        self.words();
+        self.m.aim();
+        self.dirty = true;
+        self.touch();
+    }
+    pub fn asleep(&self) -> bool { self.stage.is_none() }
+    /// Something large was just closed: give its memory back soon.
+    pub fn tidy(&mut self) { self.trim_at = Some(self.now() + 1.0) }
+    /// Gets the card and everything drawn with it. Takes a moment, so what was planned waits as long.
+    fn wake(&mut self) -> Result<()> {
+        let from = Instant::now();
+        let mut s = Stage::new(self.m.rtl, self.scale, self.plain)?;
+        if self.sharp { s.g.stop_blur() }
+        self.card = s.g.dev.gpu.name.clone();
+        self.stage = Some(s);
+        self.upload();
+        self.put()?;
+        (self.shown, self.seen, self.rest_at) = (true, false, None);
+        let took = from.elapsed().as_secs_f64();
+        self.m.delay(took);
+        self.last = self.now();
+        self.woke.push(took as f32 * 1000.0);
+        Ok(())
+    }
+    /// Lets the card go. The line stays, drawn by hand.
+    pub fn sleep(&mut self) {
+        if let Err(e) = self.draw_line() { crate::app::log(&format!("line: {e:?}")) }
+        self.stage = None;
+        if let Some(m) = &mut self.d.media { m.art = None }
+        self.rest_at = None;
+        self.trim_at = Some(self.now() + 1.0);
+    }
+    /// The resting line, in a small window of its own.
+    fn draw_line(&mut self) -> Result<()> {
+        let on = self.m.low() && self.m.tuck == Tuck::Line && !self.m.hidden && self.stage.is_none();
+        if on {
+            let (s, (w, h)) = (self.scale, LINE);
+            let y = self.m.y.t;
+            let (pw, ph) = (((w + 24.0) * s).ceil() as usize, ((h + y) * s).ceil() as usize + 1);
+            let mut r = Raster::new(pw, ph);
+            r.path(&shape::notch(0.0, w, h, self.m.r.t, self.m.e.t, y), s, pw as f32 / 2.0, 0.0);
+            let body = r.cover();
+            let mark = self.d.line().map(|(part, tint)| {
+                let t = view::line_mark(w, h, part, self.m.rtl);
+                let mut r = Raster::new(pw, ph);
+                r.path(&shape::tile(t[0], y + t[1], t[2], t[3], t[3] / 2.0), s, pw as f32 / 2.0, 0.0);
+                (r.cover(), tint)
+            });
+            pixels(self.line, pw as i32, ph as i32, Some(POINT { x: self.mid - pw as i32 / 2, y: self.top }), |out| {
+                lay(out, &body, BODY, None);
+                if let Some((c, tint)) = &mark { lay(out, c, *tint, None) }
+                Ok(())
+            })?;
+        }
+        if on != self.line_on { self.line_on = on; unsafe { let _ = ShowWindow(self.line, if on { SW_SHOWNA } else { SW_HIDE }); } }
+        Ok(())
     }
     pub fn now(&self) -> f64 { self.t0.elapsed().as_secs_f64() }
     /// Puts both windows where they belong on the main screen.
     fn put(&mut self) -> Result<()> {
-        unsafe { SetWindowPos(self.stage.c.hwnd, Some(HWND_TOPMOST), self.mid - self.stage.c.w as i32 / 2, self.top, self.stage.c.w as i32, self.stage.c.h as i32, SWP_NOACTIVATE | SWP_SHOWWINDOW)? }
+        if let Some(s) = &self.stage { unsafe { SetWindowPos(s.c.hwnd, Some(HWND_TOPMOST), self.mid - s.c.w as i32 / 2, self.top, s.c.w as i32, s.c.h as i32, SWP_NOACTIVATE | SWP_SHOWWINDOW)? } }
         self.felt = RECT::default();
         self.touch();
         Ok(())
@@ -246,15 +344,17 @@ impl Notch {
         self.felt = r;
         unsafe { let _ = SetWindowPos(self.feel, Some(HWND_TOPMOST), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | if self.m.hidden { SWP_HIDEWINDOW } else { SWP_SHOWWINDOW }); }
     }
-    pub fn rebuild(&mut self, dev: Rc<Device>) -> Result<()> {
+    /// Starts drawing anew, wherever the screen is now.
+    pub fn rebuild(&mut self) {
         (self.scale, self.mid, self.top) = place();
-        self.dev = dev.clone();
-        self.stage = Stage::new(dev, self.m.rtl, self.scale, self.plain)?;
-        self.upload();
-        self.dirty = true;
-        self.put()
+        self.stage = None;
+        (self.felt, self.dirty) = (RECT::default(), true);
+        self.touch();
     }
-    fn upload(&mut self) { if let Some(m) = &mut self.d.media { m.art = self.art.as_ref().and_then(|a| self.stage.g.bitmap(a).ok()) } }
+    fn upload(&mut self) {
+        let (Some(s), Some(m)) = (&self.stage, &mut self.d.media) else { return };
+        m.art = self.art.as_ref().and_then(|a| s.g.dev.pics.decode(a, 480).ok()).and_then(|a| s.g.bitmap(&a).ok());
+    }
 
     /// Clock and date, once a minute.
     fn words(&mut self) {
@@ -270,8 +370,6 @@ impl Notch {
         self.d.hebrew = if he { date.hebrew() } else { String::new() };
         self.dirty = true;
     }
-    pub fn language(&mut self, rtl: bool) { self.m.rtl = rtl; self.stage.g.rtl = rtl; self.minute = (99, 99); self.words(); self.m.aim(); self.dirty = true }
-    pub fn pill(&mut self, on: bool) { self.m.pill = on; self.m.aim(); self.dirty = true }
     fn alive(&mut self) { let (now, d) = (self.now(), &self.d); let (a, b) = (d.media.as_ref().is_some_and(|m| m.playing) || self.quiet.is_some_and(|q| now < q), d.timer.active()); self.m.activity(a, b, now) }
 
     pub fn on(&mut self, e: Ev) {
@@ -320,19 +418,19 @@ impl Notch {
                 let i = PAGES.iter().position(|p| *p == self.m.page).unwrap_or(0) as i32 - n.signum() as i32;
                 if now - self.m.born > 0.25 && let Some(p) = PAGES.get(i as usize) { self.m.open(*p, false, now) }
             } else if let Some(a) = &self.audio { a.set(self.d.volume + n * 0.04) },
-            Ev::Hotkey(k @ (KEY_OPEN | KEY_SHOW)) => if self.m.is_open() { if k == KEY_OPEN { self.shut() } } else { self.m.open(self.m.page, true, now); unsafe { let _ = RegisterHotKey(Some(self.feel), KEY_ESC, MOD_NOREPEAT, VK_ESCAPE.0 as u32); } },
+            Ev::Hotkey(KEY_OPEN) => if self.m.is_open() { self.shut() } else { self.m.open(self.m.page, true, now); unsafe { let _ = RegisterHotKey(Some(self.feel), KEY_ESC, MOD_NOREPEAT, VK_ESCAPE.0 as u32); } },
             Ev::Hotkey(KEY_ESC) => self.shut(),
             Ev::Power => {
                 let b = services::battery();
                 self.d.battery = b;
                 if let (Some((_, was)), Some((v, is))) = (self.plugged, b) {
-                    if is != was { self.m.hud(if is { Hud::Charge } else { Hud::Unplugged }, now) } else if !is && v <= 20 && self.plugged.unwrap().0 > 20 { self.m.hud(Hud::LowBattery, now) }
+                    if !self.how.power {} else if is != was { self.m.hud(if is { Hud::Charge } else { Hud::Unplugged }, now) } else if !is && v <= 20 && self.plugged.unwrap().0 > 20 { self.m.hud(Hud::LowBattery, now) }
                 }
                 self.plugged = b;
                 self.dirty = true;
             }
             Ev::Beat => self.beat(now),
-            Ev::Screen => if place() != (self.scale, self.mid, self.top) && let Err(e) = self.rebuild(self.dev.clone()) { crate::app::log(&format!("screen change: {e:?}")) },
+            Ev::Screen => if place() != (self.scale, self.mid, self.top) { self.rebuild() },
             _ => {}
         }
         self.dirty |= self.m.moving(now) || was != (self.m.view, self.m.hidden);
@@ -376,7 +474,7 @@ impl Notch {
             if h.0 as isize != self.front {
                 self.front = h.0 as isize;
                 // Another window may have climbed above us.
-                for w in [self.stage.c.hwnd, self.feel] { let _ = SetWindowPos(w, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER); }
+                for w in self.stage.iter().map(|s| s.c.hwnd).chain([self.line, self.feel]) { let _ = SetWindowPos(w, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER); }
             }
             let full = fullscreen(h);
             if full != self.m.hidden {
@@ -392,16 +490,17 @@ impl Notch {
         if let Some(l) = services::keyboard() && l != self.lang {
             if self.lang != 0 {
                 self.d.lang = (services::language(self.lang), services::language(l));
-                self.m.hud(Hud::Lang, now);
+                if self.how.lang { self.m.hud(Hud::Lang, now); self.dirty = true }
             }
             self.lang = l;
         }
         if self.quiet.is_some_and(|q| now >= q) { self.quiet = None; self.alive() }
         self.prove(now);
+        if self.stage.is_none() && self.trim_at.is_some_and(|t| now >= t) { self.trim_at = None; services::trim() }
     }
-    /// Looks at the real screen once after the start: is the notch truly there? If not, draws it the simple way.
+    /// Looks at the real screen the first time it is down: is the notch truly there? If not, draws it the simple way.
     fn prove(&mut self, now: f64) {
-        if self.looks > 3 || self.plain || now < 1.5 || self.m.hidden || !matches!(self.m.view, View::Rest(Rest::Idle | Rest::Music)) || now - self.m.born < 1.0 { return }
+        if self.looks > 3 || self.plain || self.stage.is_none() || self.m.hidden || self.m.low() || self.m.moving(now) { return }
         let dark = unsafe {
             let dc = GetDC(None);
             let y = self.top + ((self.m.y.v + self.m.h.v - 5.0) * self.scale) as i32;
@@ -411,7 +510,7 @@ impl Notch {
         };
         if dark { self.looks = 9; return }
         self.looks += 1;
-        if self.looks == 4 { crate::app::log("the notch did not show; drawing it the simple way"); self.plain = true; if let Err(e) = self.rebuild(self.dev.clone()) { crate::app::log(&format!("{e:?}")) } }
+        if self.looks == 4 { crate::app::log("the notch did not show; drawing it the simple way"); self.plain = true; self.rebuild() }
     }
     fn hear(&mut self) {
         while let Ok(n) = self.news.try_recv() {
@@ -423,7 +522,7 @@ impl Notch {
                     (self.d.volume, self.d.muted) = (v, mute);
                     self.d.shown_volume.tune(0.22, 1.0);
                     self.d.shown_volume.to(v);
-                    if new { self.m.hud(Hud::Volume, now) }
+                    if new && self.how.volume { self.m.hud(Hud::Volume, now) }
                 }
                 News::Device => if let Some(a) = &mut self.audio { a.follow(); if let Some((v, m)) = a.level() { (self.d.volume, self.d.muted) = (v, m); self.d.shown_volume = Spring::new(v) } },
                 News::Update(crate::update::Found::Ready(v)) => if self.d.update.as_ref() != Some(&v) { self.d.update = Some(v); self.m.hud(Hud::Update, now) },
@@ -432,15 +531,17 @@ impl Notch {
                 News::Music(None) => { self.d.media = None; self.art = None; self.quiet = None; self.alive() }
                 News::Music(Some(t)) => {
                     if t.new { self.art = None }
-                    if let Some(a) = &t.art { self.art = self.dev.decode(a, 480).ok() }
+                    // The picture itself waits as the small file it came in, until there is something to draw it with.
+                    if let Some(a) = t.art { self.tint = Pics::new().and_then(|p| p.decode(&a, 96)).map_or(self.tint, |a| a.accent()); self.art = Some(a) }
                     let was = self.d.media.as_ref().is_some_and(|m| m.playing);
-                    let tint = self.art.as_ref().map_or(hex(0x8fb4ff, 1.0), |a| a.accent());
+                    let tint = if self.art.is_some() { self.tint } else { hex(0x8fb4ff, 1.0) };
                     let pos = if self.m.drag { self.d.media.as_ref().map_or(t.pos, |m| m.pos) } else { t.pos };
                     self.d.media = Some(Media { title: t.title, artist: t.artist, pos, dur: t.dur, playing: t.playing, art: None, tint });
                     self.upload();
                     // Paused: keep the cover on show for a while, then let it go.
                     self.quiet = if t.playing { None } else if was { Some(now + 12.0) } else { self.quiet };
                     self.alive();
+                    if t.new && t.playing && self.how.song && now > 5.0 { self.m.peek(3.2, now) }
                 }
             }
         }
@@ -448,13 +549,17 @@ impl Notch {
     }
     fn pace(&self) -> Pace {
         if self.dirty { return Pace::Full }
+        let (now, low) = (self.now(), self.m.low() || self.m.hidden);
         let music = self.d.media.as_ref().is_some_and(|m| m.playing);
-        if self.m.hidden { return Pace::Sleep }
-        let shown = matches!(self.m.view, View::Rest(Rest::Music) | View::Page(Page::Home | Page::Music));
-        if music && shown || self.level > 0.01 && self.m.view == View::Rest(Rest::Music) { return Pace::Easy }
-        let now = self.now();
+        let shown = !low && matches!(self.m.view, View::Rest(Rest::Music) | View::Page(Page::Home | Page::Music));
+        if music && shown || self.level > 0.01 && !low && self.m.view == View::Rest(Rest::Music) { return Pace::Easy }
         let mut t = self.m.next();
-        if self.d.timer.run { let n = now + 0.05f64.max((self.d.timer.left % 1.0) as f64 + 0.01); t = Some(t.map_or(n, |t| t.min(n))) }
+        let mut at = |n: f64| t = Some(t.map_or(n, |t| t.min(n)));
+        // On the line only whole steps can be seen: a pixel of the song, a pixel of the timer.
+        let step = |all: f32| (all as f64 / (LINE.0 * self.scale) as f64).max(1.0);
+        if self.d.timer.run { at(if low { self.last + step(self.d.timer.total).min(self.d.timer.left.max(0.0) as f64 + 0.01) } else { now + 0.05f64.max((self.d.timer.left % 1.0) as f64 + 0.01) }) }
+        if low && !self.m.hidden && self.m.tuck == Tuck::Line && music && !self.d.timer.active() { at(self.last + step(self.d.media.as_ref().map_or(0.0, |m| m.dur)).max(2.0)) }
+        if self.stage.is_some() && let Some(r) = self.rest_at { at(r + linger()) }
         t.map_or(Pace::Sleep, Pace::Until)
     }
     /// Moves everything on by the time that really passed, and draws it.
@@ -489,19 +594,35 @@ impl Notch {
         }
         self.touch();
         self.dirty = moving;
+        let out = self.m.low() || self.m.hidden;
+        if self.stage.is_none() {
+            // Out of the way and asleep: the line is all there is, no need to wake the card for a flight nobody sees.
+            if out { self.m.settle(); self.dirty = false; return self.draw_line() }
+            self.wake()?;
+        }
         // Nothing of ours stays above a film or a game, not even an empty window.
         let show = !(self.m.hidden && !moving);
-        if show != self.shown { self.shown = show; unsafe { let _ = ShowWindow(self.stage.c.hwnd, if show { SW_SHOWNA } else { SW_HIDE }); } }
-        let r = self.stage.draw(&self.m, &self.d, now, self.scale, &mut self.hits);
+        let s = self.stage.as_mut().unwrap();
+        if show != self.shown { self.shown = show; unsafe { let _ = ShowWindow(s.c.hwnd, if show { SW_SHOWNA } else { SW_HIDE }); } }
+        s.draw(&self.m, &self.d, self.last, self.scale, &mut self.hits)?;
+        // The line made by hand leaves once this one is surely there.
+        if self.seen && self.line_on { self.line_on = false; unsafe { let _ = ShowWindow(self.line, SW_HIDE); } }
         // The buttons may have moved under a resting mouse.
         let h = if self.m.inside { self.find() } else { None };
         if h != self.d.hover && !self.m.drag { self.d.hover = h; self.dirty = true }
         self.seen = true;
-        r
+        self.rest_at = if out && !moving { Some(self.rest_at.unwrap_or(now)) } else { None };
+        if self.rest_at.is_some_and(|r| now >= r + linger()) { self.sleep() }
+        Ok(())
     }
-    pub fn how(&self) -> &'static str { if matches!(self.stage.c.screen, Screen::Composed { .. }) { "composition" } else { "layered" } }
-    pub fn simpler(&mut self) { self.stage.g.stop_blur(); self.dirty = true }
-    pub fn blurs(&self) -> bool { self.stage.g.can_blur() }
+    /// For the report: which way it draws, and whether the screen really showed it.
+    pub fn how(&self) -> String {
+        let way = if self.woke.is_empty() { "not opened yet".into() } else { format!("{}, soft edges {}, seen on screen {}", if self.plain { "simple" } else { "composition" }, !self.sharp, self.looks == 9) };
+        let mut w = self.woke.clone();
+        w.sort_by(f32::total_cmp);
+        if w.is_empty() { way } else { format!("{way}\nWaking the graphics: {} times, usual {:.0} ms, longest {:.0} ms", w.len(), w[w.len() / 2], w[w.len() - 1]) }
+    }
+    pub fn simpler(&mut self) { self.sharp = true; if let Some(s) = &mut self.stage { s.g.stop_blur() } self.dirty = true }
     /// Milliseconds between the last two frames of one movement.
     pub fn took(&mut self) -> Option<f32> { self.gap.take() }
     pub fn feel(&self) -> HWND { self.feel }
@@ -561,6 +682,8 @@ pub fn run(n: &mut Notch, mut other: impl FnMut(&mut Notch, &[Ev]) -> Option<f64
         let again = other(n, &ev);
         let now = n.now();
         let pace = n.pace();
+        // Without the card there is nothing to wait for.
+        if n.stage.is_none() { ready = true }
         let due = match pace { Pace::Full => true, Pace::Easy => now - last >= 0.030, Pace::Until(t) => now >= t, Pace::Sleep => false };
         if due && ready {
             last = now;
@@ -574,9 +697,9 @@ pub fn run(n: &mut Notch, mut other: impl FnMut(&mut Notch, &[Ev]) -> Option<f64
         if let Some(a) = again { wait = wait.min(a) }
         let ms = if wait > 1e5 { u32::MAX } else { (wait * 1000.0).ceil() as u32 };
         unsafe {
-            match (&n.stage.c.screen, ready) {
-                (Screen::Composed { ready: h, .. }, false) => { if MsgWaitForMultipleObjectsEx(Some(&[*h]), ms.min(1000), QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_OBJECT_0 { ready = true } }
-                (Screen::Layered { .. }, false) => { if DwmFlush().is_err() { std::thread::sleep(std::time::Duration::from_millis(8)) } ready = true }
+            match (n.stage.as_ref().map(|s| &s.c.screen), ready) {
+                (Some(Screen::Composed { ready: h, .. }), false) => { if MsgWaitForMultipleObjectsEx(Some(&[*h]), ms.min(1000), QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_OBJECT_0 { ready = true } }
+                (Some(Screen::Layered { .. }), false) => { if DwmFlush().is_err() { std::thread::sleep(std::time::Duration::from_millis(8)) } ready = true }
                 _ => { if ms > 0 { MsgWaitForMultipleObjectsEx(None, ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE); } }
             }
         }
@@ -595,16 +718,15 @@ pub fn tray(h: HWND, add: bool) {
         let _ = Shell_NotifyIconW(NIM_ADD, &d);
     }
 }
-pub enum Item<'a> { Do(usize, &'a str, bool), Line, More(&'a str, Vec<Item<'a>>) }
+pub enum Item<'a> { Do(usize, &'a str), Line }
 unsafe fn build(items: &[Item]) -> Result<HMENU> {
     unsafe {
         let m = CreatePopupMenu()?;
         let z = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
         for i in items {
             match i {
-                Item::Do(id, t, on) => AppendMenuW(m, MF_STRING | if *on { MF_CHECKED } else { MF_UNCHECKED }, *id, PCWSTR(z(t).as_ptr()))?,
+                Item::Do(id, t) => AppendMenuW(m, MF_STRING, *id, PCWSTR(z(t).as_ptr()))?,
                 Item::Line => AppendMenuW(m, MF_SEPARATOR, 0, PCWSTR::null())?,
-                Item::More(t, sub) => AppendMenuW(m, MF_POPUP, build(sub)?.0 as usize, PCWSTR(z(t).as_ptr()))?,
             }
         }
         Ok(m)

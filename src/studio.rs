@@ -98,7 +98,7 @@ impl Studio {
             In::Move(x, y) => {
                 self.at = (x, y);
                 if self.ed.dragging() {
-                    self.ed.drag(&mut self.p.doc, &self.p.frame, x, y, key(VK_MENU), self.unit);
+                    self.ed.drag(&mut self.p.plan.doc, &self.p.plan.frame, x, y, key(VK_MENU), self.unit);
                     self.spots = self.p.spots();
                     (self.dirty, self.cover_old) = (true, true);
                 } else if self.hold.is_some() { self.slide() } else {
@@ -152,7 +152,7 @@ impl Studio {
                     VK_Z if key(VK_CONTROL) => { self.ed.undo(&mut self.p.doc); self.changed() }
                     VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN if !self.typing => {
                         let (dx, dy) = match k { VK_LEFT => (-step, 0.0), VK_RIGHT => (step, 0.0), VK_UP => (0.0, -step), _ => (0.0, step) };
-                        self.ed.nudge(&mut self.p.doc, &self.p.frame, &self.spots, dx, dy);
+                        self.ed.nudge(&mut self.p.plan.doc, &self.p.plan.frame, &self.spots, dx, dy);
                         self.changed();
                     }
                     VK_DELETE if !self.typing => { self.ed.remove(&mut self.p.doc); self.changed() }
@@ -194,7 +194,8 @@ impl Studio {
                 match a {
                     Do::Reset => { self.p.doc = Desk::default(); self.ed.sel = 0; self.scroll = 0.0 }
                     Do::Add => {
-                        let id = self.p.doc.add_text(if self.p.he { "בוקר טוב" } else { "Good morning" });
+                        let words = if self.p.he { "בוקר טוב" } else { "Good morning" };
+                        let id = self.p.doc.add_text(words);
                         // Below what is already there, never on top of it.
                         let f = self.p.frame;
                         let n = self.p.doc.els.iter().filter(|e| e.kind == Kind::Text).count() as f32 - 1.0;

@@ -21,6 +21,14 @@ function Shot($name) {
 }
 function Keys([byte[]]$k) { foreach ($x in $k) { [U]::keybd_event($x, 0, 0, 0) }; [array]::Reverse($k); foreach ($x in $k) { [U]::keybd_event($x, 0, 2, 0) } }
 function Point($x, $y) { [U]::SetCursorPos($x, $y) | Out-Null }
+# Private memory in use, as Task Manager counts it, and all private memory including what Windows put aside.
+function Mem($id) {
+  $w = (Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter "IDProcess=$id" -ErrorAction SilentlyContinue).WorkingSetPrivate
+  $p = Get-Process -Id $id
+  '{0:N1} MB (all {1:N1} MB, with shared parts {2:N1} MB)' -f ($w / 1MB), ($p.PrivateMemorySize64 / 1MB), ($p.WorkingSet64 / 1MB)
+}
+# Where something in the settings window is on screen.
+function Pref($x, $y) { Point ([int]($mid - 405 + 40 + $x)) ([int]([U]::GetSystemMetrics(1) / 2 - 293 + 40 + $y)); Start-Sleep -Milliseconds 300; Click; Start-Sleep -Milliseconds 900 }
 function Click { [U]::mouse_event(2, 0, 0, 0, 0); Start-Sleep -Milliseconds 80; [U]::mouse_event(4, 0, 0, 0, 0) }
 $mid = [int]([U]::GetSystemMetrics(0) / 2)
 $noon = "$env:LOCALAPPDATA\Programs\Noon\Noon.exe"

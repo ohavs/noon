@@ -5,5 +5,6 @@ pub mod icons;
 pub mod layout;
 pub mod model;
 pub mod motion;
+pub mod raster;
 pub mod shape;
 pub mod release;

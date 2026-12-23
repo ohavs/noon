@@ -8,14 +8,34 @@ if ($p.ExitCode -ne 0 -or !(Test-Path $noon)) { $bad += 'install' }
 if (!(Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Noon.lnk")) { $bad += 'Start menu' }
 if (!(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').Noon) { $bad += 'start with Windows' }
 
-$run = Start-Process $noon -PassThru; Start-Sleep 7; Shot '2-desktop'
-Point $mid 10; Start-Sleep 2; Shot '3-open'
-Point $mid 600; Start-Sleep 2
-Keys 0x11, 0x12, 0x45; Start-Sleep 3; Shot '4-edit'; Keys 0x1B; Start-Sleep 2; Shot '5-after'
+function Note($what, $value) { "${what}: $value" | Tee-Object "$Out/rest.txt" -Append }
+$run = Start-Process $noon '--startup' -PassThru; Start-Sleep 7; Shot '2-desktop'
+Note 'Resting, never opened' (Mem $run.Id)
+Point $mid 1; Start-Sleep -Milliseconds 350; Shot '3-coming'; Start-Sleep 2; Shot '3-open'
+Note 'Open' (Mem $run.Id)
+Point $mid 600; Start-Sleep 2; Shot '3-closed'
+# A second start opens the settings of the one that runs.
+Start-Process $noon; Start-Sleep 3; Shot '4-settings'
+Pref 640 150; Shot '4-island'
+Pref 640 196; Pref 275 200; Start-Sleep 2; Shot '4-night'
+Pref 640 242; Shot '4-about'
+Note 'Settings open' (Mem $run.Id)
+Pref 640 196; Pref 440 200; Pref 34 34; Start-Sleep 1; Shot '4-closed'
+Keys 0x11, 0x12, 0x45; Start-Sleep 3; Shot '5-edit'; Keys 0x1B; Start-Sleep 2; Shot '5-after'
 if ($run.HasExited) { $bad += "it ended by itself, code $($run.ExitCode)" }
-$cpu = (Get-Process -Id $run.Id -ErrorAction SilentlyContinue).CPU; Start-Sleep 5
-$now = Get-Process -Id $run.Id -ErrorAction SilentlyContinue
-"At rest: {0:N1}% of one core, {1:N0} MB" -f (($now.CPU - $cpu) / 5 * 100), ($now.WorkingSet64 / 1MB) | Tee-Object "$Out/rest.txt"
+# Long enough for it to let everything go.
+Start-Sleep 15
+$cpu = (Get-Process -Id $run.Id).CPU; Start-Sleep 5
+Note 'Resting again' (Mem $run.Id)
+Note 'Processor at rest' ('{0:N1}% of one core' -f (((Get-Process -Id $run.Id).CPU - $cpu) / 5 * 100))
+Start-Sleep 5
+# Once more with the picture that follows the mouse.
+function Leave { [U]::PostMessage([U]::FindWindow('Noon', 'Noon input'), 0x10, 0, 0) | Out-Null; if (!$run.WaitForExit(5000)) { $script:bad += 'it did not close' } }
+Leave; foreach ($f in 'report', 'log') { Copy-Item "$data\$f.txt" "$Out/still-$f.txt"; "--- $f"; Get-Content "$data\$f.txt" }
+(Get-Content "$data\settings.txt") -replace 'motion off', 'motion on' | Set-Content "$data\settings.txt"
+$run = Start-Process $noon '--startup' -PassThru; Start-Sleep 9; Shot '6-moving'
+Note 'Resting, picture follows the mouse' (Mem $run.Id)
+Leave
 
 $p = Start-Process $noon '--uninstall', '--quiet' -PassThru -Wait
 if (Test-Path "$env:LOCALAPPDATA\Programs\Noon") { $bad += 'removal left files' }

@@ -43,14 +43,24 @@ impl Timer {
     pub fn set(&mut self, minutes: f32) { self.total = minutes.clamp(1.0, 90.0) * 60.0; self.left = self.total }
 }
 
+/// What is left of the notch while the mouse is elsewhere and nothing happens.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tuck { Line, Gone, Full }
+/// The line that stays: width and height.
+pub const LINE: (f32, f32) = (104.0, 4.0);
+
 pub struct Model {
     pub w: Spring, pub h: Spring, pub r: Spring, pub e: Spring, pub y: Spring, pub b: Spring, pub o: Spring,
     pub view: View, pub born: f64, pub dir: f32, pub from_rest: bool,
     pub old: Option<(View, f64)>,
     pub fly: [Option<Sq>; 2],
     pub page: Page, pub prev_page: Option<Page>, pub rest: Rest, pub split: bool,
-    pub pill: bool, pub rtl: bool, pub lyrics: bool, pub hidden: bool, pub calm: bool,
+    pub pill: bool, pub rtl: bool, pub hidden: bool, pub calm: bool,
     pub inside: bool, pub drag: bool,
+    pub tuck: Tuck,
+    /// Opens only by a click; the mouse alone just brings it down.
+    pub by_click: bool,
+    up: Option<f64>,
     pinned: bool, open_at: Option<f64>, close_at: Option<f64>, hud_until: Option<f64>,
 }
 
@@ -62,8 +72,8 @@ impl Model {
         let mut m = Self {
             w: Spring::new(184.0), h: Spring::new(0.0), r: Spring::new(10.0), e: Spring::new(10.0), y: Spring::new(0.0), b: Spring::new(0.0), o: Spring::new(0.0),
             view: View::Rest(Rest::Idle), born: -9.0, dir: 0.0, from_rest: false, old: None, fly: [None; 2],
-            page: Page::Home, prev_page: None, rest: Rest::Idle, split: false, pill: false, rtl, lyrics: false, hidden: false, calm: false,
-            inside: false, drag: false, pinned: false, open_at: None, close_at: None, hud_until: None,
+            page: Page::Home, prev_page: None, rest: Rest::Idle, split: false, pill: false, rtl, hidden: false, calm: false,
+            inside: false, drag: false, tuck: Tuck::Full, by_click: false, up: None, pinned: false, open_at: None, close_at: None, hud_until: None,
         };
         m.aim();
         m
@@ -74,7 +84,7 @@ impl Model {
             View::Rest(Rest::Music) => (236.0, 36.0),
             View::Rest(Rest::Timer) => (212.0, 36.0),
             View::Page(Page::Home) => (650.0, 226.0),
-            View::Page(Page::Music) => (if self.lyrics { 640.0 } else { 470.0 }, 236.0),
+            View::Page(Page::Music) => (470.0, 236.0),
             View::Page(Page::Focus) => (560.0, 214.0),
             View::Hud(Hud::Volume) => (320.0, 46.0),
             View::Hud(Hud::Lang) => (200.0, 40.0),
@@ -84,26 +94,39 @@ impl Model {
         }
     }
     pub fn is_open(&self) -> bool { matches!(self.view, View::Page(_)) }
+    /// Out of the way: only the line, or nothing.
+    pub fn low(&self) -> bool { self.tuck != Tuck::Full && matches!(self.view, View::Rest(_)) && !self.inside && self.up.is_none() }
+    /// Comes down for a moment to show what plays.
+    pub fn peek(&mut self, secs: f64, now: f64) { if !self.is_open() && !self.hidden { self.up = Some(now + secs); self.aim() } }
+    /// Be where it should be, without a flight there.
+    pub fn settle(&mut self) { self.aim(); for s in self.springs() { s.snap() } (self.old, self.born, self.fly) = (None, -9.0, [None; 2]) }
+    /// Drawing began late: everything planned waits as long.
+    pub fn delay(&mut self, by: f64) {
+        self.born += by;
+        if let Some(o) = &mut self.old { o.1 += by }
+        for t in [&mut self.open_at, &mut self.hud_until, &mut self.up] { if let Some(t) = t { *t += by } }
+    }
 
     /// Points every spring at where the current view wants it.
     pub fn aim(&mut self) {
-        let (w, h) = self.size(self.view);
+        let low = self.low();
+        let (w, h) = if low { LINE } else { self.size(self.view) };
         let (open, hud) = (self.is_open(), matches!(self.view, View::Hud(_)));
         self.w.tune(if open { 0.40 } else { 0.34 }, if open { 0.80 } else { 0.98 });
         self.h.tune(if open { 0.44 } else { 0.36 }, if open { 0.74 } else { 0.98 });
         self.r.tune(0.38, 1.0);
         self.e.tune(0.40, 0.9);
-        self.y.tune(0.42, 0.78);
+        self.y.tune(0.42, if low { 1.0 } else { 0.78 });
         self.b.tune(0.50, 0.72);
         self.o.tune(0.40, 1.0);
         self.w.to(w);
         self.h.to(h);
-        let r = if open { 38.0 } else if hud { 30.0f32.min(h / 2.0) } else if self.pill { h / 2.0 } else { 14.0 };
+        let r = if open { 38.0 } else if hud { 30.0f32.min(h / 2.0) } else if self.pill || low { h / 2.0 } else { 14.0 };
         self.r.to(r.min(h / 2.0));
-        self.y.to(if self.hidden { -h - 24.0 } else if self.pill { 12.0 } else { 0.0 });
-        self.e.to(if self.pill { -self.r.t } else if open { 17.0 } else { 10.0 });
+        self.y.to(if self.hidden { -h - 24.0 } else if low && self.tuck == Tuck::Gone { -h - 3.0 } else if self.pill { if low { 3.0 } else { 12.0 } } else { 0.0 });
+        self.e.to(if self.pill { -self.r.t } else if open { 17.0 } else if low { 1.1 } else { 10.0 });
         self.o.to(if open || hud { 1.0 } else { 0.0 });
-        self.b.to(if self.split && matches!(self.view, View::Rest(_)) && !self.hidden { 1.0 } else { 0.0 });
+        self.b.to(if self.split && matches!(self.view, View::Rest(_)) && !self.hidden && !low { 1.0 } else { 0.0 });
         if self.calm { for s in self.springs() { s.snap() } }
     }
     fn springs(&mut self) -> [&mut Spring; 7] {
@@ -181,21 +204,28 @@ impl Model {
     }
 
     /// Body rectangle once everything settles: left from the centre, top, width, height.
-    pub fn bounds(&self) -> (f32, f32, f32, f32) { (-self.w.t / 2.0, self.y.t, self.w.t, self.h.t) }
+    pub fn bounds(&self) -> (f32, f32, f32, f32) {
+        // Nothing is seen, but the very edge of the screen still answers.
+        if self.low() && self.tuck == Tuck::Gone && !self.hidden { return (-self.w.t / 2.0, 0.0, self.w.t, 2.0) }
+        (-self.w.t / 2.0, self.y.t, self.w.t, self.h.t)
+    }
 
     pub fn pointer(&mut self, at: Option<(f32, f32)>, now: f64) {
         if self.drag { return }
         let m = if self.is_open() { 16.0 } else { 5.0 };
         let over = at.is_some_and(|(x, y)| x.abs() < self.w.t / 2.0 + m && y < self.y.t + self.h.t + m);
         if over == self.inside { return }
+        let low = self.low();
         self.inside = over;
         if over {
             self.close_at = None;
             // This one has a button of its own: it waits for the mouse instead of opening a page.
             if self.view == View::Hud(Hud::Update) { self.hud_until = None; return }
             if self.is_open() { self.pinned = false; return }
-            self.open_at = Some(now + 0.19);
+            // From the line it takes a moment longer, so a mouse on its way to a window's edge opens nothing.
+            self.open_at = (!self.by_click).then_some(now + if low { 0.28 } else { 0.19 });
             if let View::Rest(_) = self.view {
+                self.aim();
                 let (w, h) = self.size(self.view);
                 self.w.tune(0.30, 0.70);
                 self.h.tune(0.30, 0.60);
@@ -215,6 +245,7 @@ impl Model {
         if self.open_at.is_some_and(|t| now >= t) { self.open(self.page, false, now) }
         if self.close_at.is_some_and(|t| now >= t) { self.close(now) }
         if self.hud_until.is_some_and(|t| now >= t) { self.close(now) }
+        if self.up.is_some_and(|t| now >= t) { self.up = None; self.aim() }
         let mut moving = false;
         for s in self.springs() {
             s.step(dt);
@@ -229,7 +260,7 @@ impl Model {
     }
     /// The next moment something happens by itself, so the app can sleep until then.
     pub fn next(&self) -> Option<f64> {
-        [self.open_at, self.close_at, self.hud_until].into_iter().flatten().reduce(f64::min)
+        [self.open_at, self.close_at, self.hud_until, self.up].into_iter().flatten().reduce(f64::min)
     }
 }
 
@@ -253,6 +284,59 @@ mod tests {
         assert!(m.is_open(), "a short slip keeps it open");
         run(&mut m, &mut t, 1.5);
         assert!(!m.is_open() && m.w.v == 184.0);
+    }
+    #[test]
+    fn rests_as_a_line_and_comes_back_for_the_mouse() {
+        let (mut m, mut t) = (Model::new(true), 10.0);
+        m.tuck = Tuck::Line;
+        m.aim();
+        run(&mut m, &mut t, 2.0);
+        assert_eq!((m.w.v, m.h.v), LINE);
+        assert!(m.low() && !m.moving(t) && m.next().is_none(), "nothing to do while it rests");
+        m.pointer(Some((0.0, 2.0)), t);
+        run(&mut m, &mut t, 0.22);
+        assert!(m.h.v > 20.0 && !m.is_open(), "comes down first");
+        run(&mut m, &mut t, 0.2);
+        assert!(m.is_open());
+        m.pointer(None, t);
+        run(&mut m, &mut t, 2.0);
+        assert_eq!((m.w.v, m.h.v), LINE);
+        // A moment shows itself and leaves nothing behind.
+        m.hud(Hud::Volume, t);
+        run(&mut m, &mut t, 1.0);
+        assert!(m.h.v > 40.0);
+        run(&mut m, &mut t, 3.0);
+        assert!(m.low() && m.h.v == LINE.1);
+        m.activity(true, false, t);
+        m.peek(3.0, t);
+        run(&mut m, &mut t, 1.0);
+        assert_eq!((m.w.v, m.h.v), m.size(View::Rest(Rest::Music)));
+        run(&mut m, &mut t, 4.0);
+        assert!(m.low() && !m.moving(t));
+    }
+    #[test]
+    fn hides_completely_but_the_edge_still_answers() {
+        for pill in [false, true] {
+            let (mut m, mut t) = (Model::new(true), 0.0);
+            (m.tuck, m.pill) = (Tuck::Gone, pill);
+            m.aim();
+            run(&mut m, &mut t, 2.0);
+            assert!(m.y.v + m.h.v < 0.0);
+            let (_, y, w, h) = m.bounds();
+            assert!(y == 0.0 && h > 0.0 && w > 0.0);
+            m.pointer(Some((0.0, 1.0)), t);
+            run(&mut m, &mut t, 1.0);
+            assert!(m.is_open());
+        }
+    }
+    #[test]
+    fn by_click_the_mouse_only_brings_it_down() {
+        let (mut m, mut t) = (Model::new(true), 0.0);
+        (m.tuck, m.by_click) = (Tuck::Line, true);
+        m.aim();
+        m.pointer(Some((0.0, 2.0)), t);
+        run(&mut m, &mut t, 5.0);
+        assert!(!m.is_open() && m.h.v > 30.0);
     }
     #[test]
     fn an_update_waits_under_the_mouse_and_then_leaves() {

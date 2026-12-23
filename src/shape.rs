@@ -45,7 +45,8 @@ fn corner(out: &mut Vec<Seg>, c: P, u: P, v: P, r: f32, room: f32, cw: bool) {
 /// The body. `e` > 0: ears that melt into the screen edge. `e` < 0: rounded top, for the floating pill.
 pub fn notch(cx: f32, w: f32, h: f32, r: f32, e: f32, y: f32) -> Vec<Seg> {
     let (l, rt, b) = (cx - w / 2.0, cx + w / 2.0, y + h);
-    let (ear, k) = (e > 0.0, e.abs());
+    // A body that is almost flat keeps corners that fit it.
+    let (ear, k) = (e > 0.0, e.abs().min(h * 0.45));
     let side = (h - k * if ear { 1.6 } else { 1.0 }).max(1.0);
     let room = side.min(w / 2.0);
     let top = if ear { k * 1.6 } else { (h / 2.0).min(w / 2.0) };
