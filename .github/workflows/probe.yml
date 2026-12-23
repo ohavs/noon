@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   new:
-    strategy: { fail-fast: false, matrix: { os: [windows-2022, windows-2025] } }
+    strategy: { fail-fast: false, matrix: { os: [windows-2025] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 8
     env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
@@ -16,4 +16,4 @@ jobs:
         run: |
           foreach ($v in '0.6.0', '0.6.1') { gh release download "v$v" --pattern Noon.exe --dir "got$v"; mkdir "run$v" | Out-Null; Copy-Item "got$v/Noon.exe" "run$v/noon.exe" }
           $a = Resolve-Path run0.6.0/noon.exe; $b = Resolve-Path run0.6.1/noon.exe
-          tools/feel.ps1 none; tools/feel.ps1 v0.6.0 $a; tools/feel.ps1 v0.6.1 $b; tools/feel.ps1 v0.6.0-again $a; tools/feel.ps1 v0.6.1-again $b
+          tools/feel.ps1 none; tools/feel.ps1 v0.6.1 $b; tools/feel.ps1 none-after; tools/feel.ps1 v0.6.0 $a; tools/feel.ps1 none-at-the-end

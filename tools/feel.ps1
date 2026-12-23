@@ -23,8 +23,14 @@ public class F {
   [DllImport("user32.dll")] static extern void keybd_event(byte k, byte s, uint f, IntPtr e);
   [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e);
+  [StructLayout(LayoutKind.Sequential)] public struct P { public int x, y; }
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(P p);
+  [DllImport("user32.dll")] static extern bool GetCursorPos(out P p);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, System.Text.StringBuilder s, int n);
+  static bool[] got = new bool[100000]; static int[] ys = new int[100000];
+  static string Missed(int from, int to, Dictionary<string, int> under) { int n = 0, lo = 9999, hi = 0, run = 0, most = 0; for (int i = from; i < to; i++) { if (got[i]) { run = 0; continue; } n++; run++; if (run > most) most = run; if (ys[i] < lo) lo = ys[i]; if (ys[i] > hi) hi = ys[i]; } string u = ""; foreach (var k in under) u += k.Key + " " + k.Value + ", "; return string.Format("   missed {0}, between y {1} and {2}, most in a row {3}; under the mouse: {4}", n, lo, hi, most, u); }
   static long[] at = new long[100000]; static List<double> wait = new List<double>(); static Proc keep;
-  static IntPtr On(IntPtr h, uint m, IntPtr w, IntPtr l) { if (m == 0x200) { int i = (int)GetMessageExtraInfo(); if (i > 0 && i < at.Length) lock (wait) wait.Add((Stopwatch.GetTimestamp() - at[i]) * 1e6 / Stopwatch.Frequency); return IntPtr.Zero; } return DefWindowProcW(h, m, w, l); }
+  static IntPtr On(IntPtr h, uint m, IntPtr w, IntPtr l) { if (m == 0x200) { int i = (int)GetMessageExtraInfo(); if (i > 0 && i < at.Length) got[i] = true; if (i > 0 && i < at.Length) lock (wait) wait.Add((Stopwatch.GetTimestamp() - at[i]) * 1e6 / Stopwatch.Frequency); return IntPtr.Zero; } return DefWindowProcW(h, m, w, l); }
   static void Key(byte k, bool up) { keybd_event(k, 0, up ? 2u : 0u, IntPtr.Zero); }
   static string Say(string what, int sent) { lock (wait) { wait.Sort(); int n = wait.Count; int late = 0; foreach (double d in wait) if (d > 8000) late++; string s = n == 0 ? "nothing arrived" : string.Format("{0} of {1} arrived; waited mid {2:N0}  1% above {3:N0}  worst {4:N0} us; over 8 ms: {5}", n, sent, wait[n / 2], wait[n * 99 / 100], wait[n - 1], late); wait.Clear(); return what + ": " + s; } }
   public static List<string> Run(bool noon) {
@@ -38,15 +44,15 @@ public class F {
     }); t.IsBackground = true; t.Start(); ok.WaitOne(); if (err != 0) { o.Add("no window: " + err); return o; } Thread.Sleep(600);
     int id = 1, sw = GetSystemMetrics(0), sh = GetSystemMetrics(1); var one = new IN[1];
     foreach (string what in noon ? new[] { "Noon at rest", "the island opens and closes", "Noon at rest again" } : new[] { "nothing else runs" }) {
-      var k = Stopwatch.StartNew(); int n = 0, keys = 0;
+      var k = Stopwatch.StartNew(); int n = 0, keys = 0, first = id; var under = new Dictionary<string, int>();
       while (k.Elapsed.TotalSeconds < 5) {
         if (what[0] == 't' && k.Elapsed.TotalMilliseconds > keys * 450) { keys++; Key(0x11, false); Key(0x12, false); Key(0x20, false); Key(0x20, true); Key(0x12, true); Key(0x11, true); }
         int x = 760 + (int)(180 * (1 + Math.Sin(n * 0.05))), y = 700 + n % 60;
         one[0].flags = 0x8001; one[0].dx = (int)Math.Ceiling(x * 65536.0 / sw); one[0].dy = (int)Math.Ceiling(y * 65536.0 / sh); one[0].extra = (IntPtr)id;
-        at[id] = Stopwatch.GetTimestamp(); SendInput(1, one, 40); id++; n++;
+        at[id] = Stopwatch.GetTimestamp(); ys[id] = y; SendInput(1, one, 40); id++; n++; if (n % 4 == 0) { P p; GetCursorPos(out p); var c = new System.Text.StringBuilder(99); GetClassNameW(WindowFromPoint(p), c, 99); int v; under.TryGetValue(c.ToString(), out v); under[c.ToString()] = v + 1; }
         while (k.Elapsed.TotalMilliseconds < n * 4) { if (k.Elapsed.TotalMilliseconds < n * 4 - 2) Thread.Sleep(1); }
       }
-      Thread.Sleep(300); o.Add(Say(what, n));
+      Thread.Sleep(300); o.Add(Say(what, n)); o.Add(Missed(first, id, under));
     }
     PostThreadMessageW(tid, 0x12, IntPtr.Zero, IntPtr.Zero); t.Join(1000); return o;
   }
