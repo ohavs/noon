@@ -5,37 +5,15 @@ on:
 permissions:
   contents: read
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal --target x86_64-pc-windows-gnu && rustup default stable
-      - run: sudo apt-get update -q && sudo apt-get install -qy gcc-mingw-w64-x86-64
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            target
-          key: cargo-${{ hashFiles('Cargo.lock') }}
-      - run: cargo build --release --target x86_64-pc-windows-gnu && mkdir out && cp target/x86_64-pc-windows-gnu/release/noon.exe out/new.exe
-      - uses: actions/upload-artifact@v4
-        with:
-          name: new
-          path: out
   new:
-    needs: build
     strategy: { fail-fast: false, matrix: { os: [windows-2022, windows-2025] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 8
     env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: new, path: got }
       - shell: pwsh
         run: |
-          gh release download v0.6.0 --pattern Noon.exe --dir old
-          mkdir run | Out-Null; Copy-Item got/new.exe run/noon.exe; mkdir run0 | Out-Null; Copy-Item old/Noon.exe run0/noon.exe
-          $a = Resolve-Path run0/noon.exe; $b = Resolve-Path run/noon.exe
-          tools/feel.ps1 none; tools/feel.ps1 v0.6.0 $a; tools/feel.ps1 fixed $b; tools/feel.ps1 v0.6.0-again $a; tools/feel.ps1 fixed-again $b
+          foreach ($v in '0.6.0', '0.6.1') { gh release download "v$v" --pattern Noon.exe --dir "got$v"; mkdir "run$v" | Out-Null; Copy-Item "got$v/Noon.exe" "run$v/noon.exe" }
+          $a = Resolve-Path run0.6.0/noon.exe; $b = Resolve-Path run0.6.1/noon.exe
+          tools/feel.ps1 none; tools/feel.ps1 v0.6.0 $a; tools/feel.ps1 v0.6.1 $b; tools/feel.ps1 v0.6.0-again $a; tools/feel.ps1 v0.6.1-again $b
