@@ -97,17 +97,21 @@ impl Frame {
     }
 }
 
+/// The date may come this much closer to the edge than a clock that finds its own place: only the resting line is there.
+const CLOSE: f32 = 0.3;
+fn sizes(f: &Frame) -> (f32, f32) { let base = (f.sw * 0.27).min(f.sh * 0.48); (base, (base * 0.092).clamp(f.sh * 0.018, f.sh * 0.034)) }
+/// How high a clock may stand, `h` high on screen, so that the date above it still has room. On the picture, 0..1.
+pub fn room(f: &Frame, top: f32, h: f32) -> f32 { (top * CLOSE + h / 2.0 + sizes(f).1 * 1.65 - f.y) / f.h }
 /// Where an element goes before anyone moves it: the clock just behind the top of the front object, the date above the clock.
 /// `size` measures an element's ink for a letter size.
 pub fn place(d: &Desk, e: &Element, f: &Frame, summit: f32, top: f32, size: &dyn Fn(&Element, f32) -> (f32, f32)) -> (f32, f32, f32) {
     if let Some((x, y, s)) = e.at { return (f.x + x * f.w, f.y + y * f.h, s * f.h) }
-    let base = (f.sw * 0.27).min(f.sh * 0.48);
-    let small = (base * 0.092).clamp(f.sh * 0.018, f.sh * 0.034);
+    let (base, small) = sizes(f);
     let Some(clock) = d.els.iter().find(|e| e.kind == Kind::Clock) else { return (f.sw / 2.0, f.sh * 0.3, small) };
     match e.kind {
         // Wide faces shrink until they leave the sky some air.
         Kind::Clock => { let (w, h) = size(e, base); let k = (f.sw * 0.66 / w.max(1.0)).min(1.0); let (base, h) = (base * k, h * k); (f.sw / 2.0, (f.y + summit * f.h - h * 0.16).max(top + small * 1.9 + h / 2.0), base) }
-        Kind::Date => { let c = place(d, clock, f, summit, top, size); let h = size(clock, c.2).1; (c.0, (c.1 - h / 2.0 - small * 1.15).max(top + small / 2.0), small) }
+        Kind::Date => { let c = place(d, clock, f, summit, top, size); let h = size(clock, c.2).1; (c.0, (c.1 - h / 2.0 - small * 1.15).max(top * CLOSE + small / 2.0), small) }
         Kind::Text => (f.sw / 2.0, f.sh * 0.6, f.sh * 0.036),
     }
 }
@@ -209,6 +213,18 @@ mod tests {
                 assert!(f.x <= -rx && f.y <= -ry && f.x + f.w >= scr.0 + rx && f.y + f.h >= scr.1 + ry, "{pic:?} {scr:?} {f:?}");
             }
         }
+    }
+    #[test]
+    fn there_is_room_for_the_date() {
+        let ink = |e: &Element, s: f32| if e.kind == Kind::Clock { (s * 1.9, s * 0.72) } else { (s * 8.0, s) };
+        for scr in [(1920.0, 1080.0), (1366.0, 768.0), (3440.0, 1440.0), (1080.0, 1920.0)] { for size in [0.2, 0.4, 0.6] {
+            let f = Frame::cover((1600.0, 900.0), scr, (0.5, 0.46));
+            let h = size * f.h * 0.72;
+            let mut d = Desk::default();
+            d.get_mut(0).unwrap().at = Some((0.5, room(&f, 50.0, h), size));
+            let (c, t) = (place(&d, d.get(0).unwrap(), &f, 0.33, 50.0, &ink), place(&d, d.get(1).unwrap(), &f, 0.33, 50.0, &ink));
+            assert!(t.1 + t.2 / 2.0 < c.1 - h / 2.0 - 5.0 && t.1 - t.2 / 2.0 > 10.0, "{scr:?} {size}");
+        } }
     }
     #[test]
     fn date_follows_the_clock_until_moved() {

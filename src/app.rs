@@ -170,7 +170,7 @@ impl App {
         use std::sync::mpsc::TryRecvError;
         match self.job.as_ref()?.try_recv() {
             Err(TryRecvError::Empty) => return Some(0.03),
-            Ok(Ok(())) => { self.job = None; self.layer(now); n.tidy() }
+            Ok(Ok(())) => { self.job = None; self.layer(now); if self.easel.is_none() { n.tidy() } }
             e => { log(&format!("background: {}", match e { Ok(Err(e)) => e, _ => "stopped".into() })); (self.job, self.retry) = (None, Some(now + 60.0)) }
         }
         None
@@ -200,7 +200,10 @@ impl App {
         let e = self.easel.as_mut()?;
         let (ask, again) = match e.run() { Ok(r) => r, Err(e) => { log(&format!("backgrounds: {e:?}")); self.easel = None; return None } };
         if e.news() { self.soon = Some(now + 0.9) }
-        if ask == Some(easel::Ask::Studio) || self.soon.is_some_and(|t| ask.is_some() || now >= t && !e.held()) { self.commit(now) }
+        // The desktop may still be waiting for the same photo.
+        let (came, held) = (e.came(), e.held());
+        if came && self.retry.is_some() { self.layer(now) }
+        if ask == Some(easel::Ask::Studio) || self.soon.is_some_and(|t| ask.is_some() || now >= t && !held) { self.commit(now) }
         if let Some(a) = ask {
             self.easel = None;
             n.tidy();
@@ -208,7 +211,7 @@ impl App {
             return Some(0.0);
         }
         let e = self.easel.as_mut()?;
-        e.tell(if self.soon.is_some() || self.job.is_some() { Shown::Soon } else if self.set.desk && self.set.pic == Pic::Scene(e.state().scene.id) { Shown::Yes } else { Shown::No });
+        e.tell(if self.soon.is_some() || self.job.is_some() || self.retry.is_some() { Shown::Soon } else if self.set.desk && self.set.pic == Pic::Scene(e.state().scene.id) { Shown::Yes } else { Shown::No });
         Some(self.soon.map_or(again, |t| again.min((t - now).max(0.02))))
     }
     fn layer(&mut self, now: f64) {

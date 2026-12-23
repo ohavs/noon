@@ -10,6 +10,8 @@ At rest it is a line at the top edge, or nothing at all. The graphics card is on
 
 26 backgrounds come with it. Their editor changes the sky, the light, the mist, the moon and where the clock stands, live and inside the limits that keep each of them beautiful. Photos are fetched once, when chosen, from the `backgrounds` branch here.
 
+<p align="center"><img src="docs/backgrounds.jpg" alt="The background editor: a live picture, its controls, and a strip of backgrounds" width="720"></p>
+
 It is young: the notch, the clock and the backgrounds work; an equalizer by frequency, notifications, widgets and depth for any picture come next.
 
 ## Build

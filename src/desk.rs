@@ -99,8 +99,17 @@ impl Plan {
     }
     /// Centre and letter size on screen.
     pub fn spot(&self, e: &Element) -> (f32, f32, f32) {
-        layout::place(&self.doc, e, &self.frame, self.summit, 50.0 * self.unit, &|e, px| self.ink(e, px).map_or((px, px), |i| (i.1[2], i.1[3])))
+        let size = |e: &Element, px: f32| self.ink(e, px).map_or((px, px), |i| (i.1[2], i.1[3]));
+        let (x, y, px) = layout::place(&self.doc, e, &self.frame, self.summit, 50.0 * self.unit, &size);
+        // A clock nobody moved fits itself to screens of other shapes: not wider than the screen, and with room for the date.
+        if e.kind != Kind::Clock || e.at.is_none() || !self.home.els.iter().any(|h| h.kind == Kind::Clock && h.at == e.at && h.font == e.font) { return (x, y, px) }
+        let (w, h) = size(e, px);
+        let k = (self.frame.sw * 0.92 / w.max(1.0)).min(1.0);
+        (x, y.max(self.frame.y + self.least(h * k) * self.frame.h), px * k)
     }
+    /// How high the clock may stand with the date above it: the least y on the picture. Nothing to mind when the date is off or has a place of its own. `h`: how high the clock is on screen.
+    fn least(&self, h: f32) -> f32 { if self.doc.els.iter().any(|e| e.kind == Kind::Date && e.on && e.at.is_none()) { layout::room(&self.frame, 50.0 * self.unit, h) } else { 0.0 } }
+    pub fn room(&self) -> f32 { self.doc.els.iter().find(|e| e.kind == Kind::Clock).map_or(0.0, |c| self.least(self.bounds(c).h())) }
     /// What the eye sees of an element, on screen.
     pub fn bounds(&self, e: &Element) -> Rect { let (x, y, px) = self.spot(e); let i = self.ink(e, px).map_or([0.0; 4], |i| i.1); Rect::around(x, y, i[2], i[3]) }
     pub fn spots(&self) -> Vec<Spot> { self.doc.els.iter().filter(|e| e.on).map(|e| { let (x, y, px) = self.spot(e); let i = self.ink(e, px).map_or([0.0; 4], |i| i.1); Spot { id: e.id, r: Rect::around(x, y, i[2], i[3]), px } }).collect() }
@@ -347,7 +356,8 @@ impl Still {
             None => { let p = Pics::new()?.size_file(&wallpaper()).unwrap_or((size.0 as u32, size.1 as u32)); (Frame::cover((p.0 as f32, p.1 as f32), size, (0.5, 0.5)), 0.4, ([1.0; 3], 1.0)) }
         };
         let ty = Rc::new(Type::new(Need::Only(&Plan::fonts(&doc)))?);
-        let plan = Plan { ty, frame, doc, summit, he, unit, time, date, tone, home: Desk { els: vec![], next: 0 } };
+        let home = ready.as_ref().map_or(Desk { els: vec![], next: 0 }, |r| r.0.desk());
+        let plan = Plan { ty, frame, doc, summit, he, unit, time, date, tone, home };
         let mut s = Self { plan, ready: ready.map(|r| r.2), room, base: None, parts: vec![], drawn: Desk { els: vec![], next: 0 }, he };
         if let Some(r) = &s.ready {
             let (w, h) = (size.0 as i32, size.1 as i32);

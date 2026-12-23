@@ -90,7 +90,7 @@ pub struct Easel {
     hits: Vec<(Act, [f32; 4])>, hover: Option<Act>, down: Option<Act>, hold: Option<Hold>, at: (f32, f32), knobs: Vec<(Act, f32)>, view: [f32; 4],
     word: ID2D1Bitmap1, small: Vec<Option<ID2D1Bitmap1>>, dots: Vec<(&'static str, ID2D1Bitmap1)>, scroll: f32, goal: f32,
     /// The background has to be drawn again; only the letters; drawn small for speed; how long the last full one took.
-    bake: bool, write: bool, rough: bool, took: f32, busy: bool, dirty: bool, first: bool, shown: Shown, seed: u32, touched: bool, changed: bool,
+    bake: bool, write: bool, rough: bool, took: f32, busy: bool, dirty: bool, first: bool, shown: Shown, seed: u32, touched: bool, changed: bool, came: bool,
 }
 
 /// Where a small picture stands in the strip, from its start. A little more air between the groups.
@@ -123,7 +123,7 @@ impl Easel {
             let mut e = Self {
                 c, g, s, he, t0: Instant::now(), last: 0.0, st, past: vec![], clock: false, plan, cut: Cut::of(&frame), raw: None, half: vec![], load: None, failed: false, fresh: false,
                 all: vec![0; n], over: vec![0; n], out: vec![0; n], shot: None, was: None, turned: -1.0, hits: vec![], hover: None, down: None, hold: None, at: (-1.0, -1.0), knobs: vec![], view,
-                word, small: vec![], dots: vec![], scroll: 0.0, goal: 0.0, bake: false, write: false, rough: false, took: 0.0, busy: true, dirty: true, first: true, shown: Shown::Yes, seed: windows::Win32::System::SystemInformation::GetTickCount(), touched: false, changed: false,
+                word, small: vec![], dots: vec![], scroll: 0.0, goal: 0.0, bake: false, write: false, rough: false, took: 0.0, busy: true, dirty: true, first: true, shown: Shown::Yes, seed: windows::Win32::System::SystemInformation::GetTickCount(), touched: false, changed: false, came: false,
             };
             e.small = SCENES.iter().map(|s| e.g.dev.pics.decode(picture::small(s.id), (TW * e.s) as u32).and_then(|p| e.g.bitmap(&p)).ok()).collect();
             e.turn(false);
@@ -137,6 +137,8 @@ impl Easel {
     pub fn held(&self) -> bool { self.hold.is_some() }
     /// True once after every change that the desktop should show too.
     pub fn news(&mut self) -> bool { std::mem::take(&mut self.changed) }
+    /// True once after a background has arrived.
+    pub fn came(&mut self) -> bool { std::mem::take(&mut self.came) }
     pub fn tell(&mut self, s: Shown) { if self.shown != s { (self.shown, self.dirty) = (s, true) } }
     pub fn time(&mut self, t: (u16, u16), d: Date) { if self.plan.time != t || self.plan.date != d { (self.plan.time, self.plan.date, self.write) = (t, d, true) } }
     fn now(&self) -> f64 { self.t0.elapsed().as_secs_f64() }
@@ -151,7 +153,7 @@ impl Easel {
         self.was = self.shot.take();
         self.shot = self.g.dev.pics.decode(picture::small(s.id), 320).and_then(|p| self.g.bitmap(&p)).ok();
         self.turned = self.now();
-        self.plan.doc = self.st.doc.clone();
+        (self.plan.doc, self.plan.home) = (self.st.doc.clone(), s.desk());
         self.load = Some((picture::load(s, self.cut), self.turned));
         self.dots = s.skies.iter().filter_map(|k| Some((*k, self.g.bitmap(&dot(s, k, &self.g)?).ok()?))).collect();
         let i = SCENES.iter().position(|o| o.id == s.id).unwrap_or(0);
@@ -178,15 +180,20 @@ impl Easel {
         self.clock_el().map_or(1.0, |e| tall(self.st.scene.font) / tall(e.font))
     }
     /// Where the clock is: centre and size on the picture.
-    fn place(&self) -> (f32, f32, f32) { self.clock_el().map_or(self.st.scene.clock(), |e| e.at.unwrap_or_else(|| { let p = self.plan.spot(e); pin(&self.plan.frame, p.0, p.1, p.2) })) }
+    fn place(&self) -> (f32, f32, f32) { self.clock_el().map_or(self.st.scene.clock(), |e| { let p = self.here().spot(e); pin(&self.plan.frame, p.0, p.1, p.2) }) }
     fn put(&mut self, p: (f32, f32, f32)) {
         let first = self.st.scene.moon_first(&self.st.look, self.place().0);
         if let Some(e) = self.st.doc.els.iter_mut().find(|e| e.kind == Kind::Clock) { e.at = Some(p) }
+        // The date keeps its place above.
+        let p = (p.0, p.1.clamp(self.span(Dial::Sunk).0, self.st.scene.go().y.1), p.2);
+        if let Some(e) = self.st.doc.els.iter_mut().find(|e| e.kind == Kind::Clock) { e.at = Some(p) }
         self.moved(first != self.st.scene.moon_first(&self.st.look, p.0));
     }
+    /// What stands where at this very moment.
+    fn here(&self) -> Plan { let p = &self.plan; Plan { ty: p.ty.clone(), doc: self.st.doc.clone(), home: p.home.clone(), ..*p } }
     fn span(&self, d: Dial) -> (f32, f32) {
         let g = self.st.scene.go();
-        match d { Dial::Size => { let k = self.ratio(); (g.s.0 * k, g.s.1 * k) } Dial::Sunk => g.y, Dial::Haze => g.haze, Dial::A => g.a, Dial::B => g.b, Dial::D => g.d, Dial::Moon => g.mr, Dial::Stars => (0.0, 1.0), Dial::Warm => g.warm, Dial::Light => g.light }
+        match d { Dial::Size => { let k = self.ratio(); (g.s.0 * k, g.s.1 * k) } Dial::Sunk => (g.y.0.max(self.here().room()).min(g.y.1), g.y.1), Dial::Haze => g.haze, Dial::A => g.a, Dial::B => g.b, Dial::D => g.d, Dial::Moon => g.mr, Dial::Stars => (0.0, 1.0), Dial::Warm => g.warm, Dial::Light => g.light }
     }
     fn get(&self, d: Dial) -> f32 { let l = &self.st.look; match d { Dial::Size => self.place().2, Dial::Sunk => self.place().1, Dial::Haze => l.haze, Dial::A => l.a, Dial::B => l.b, Dial::D => l.d, Dial::Moon => l.mr, Dial::Stars => l.stars, Dial::Warm => l.warm, Dial::Light => l.light } }
     fn set(&mut self, d: Dial, v: f32) {
@@ -221,7 +228,7 @@ impl Easel {
                 // The middle of the picture holds on a little.
                 if (x - 0.5).abs() < 0.008 && g.x.0 < 0.5 && g.x.1 > 0.5 { x = 0.5 }
                 let p = self.place();
-                self.put((x, (y + dy).clamp(g.y.0, g.y.1), p.2));
+                self.put((x, y + dy, p.2));
             }
             Hold::Moon(dx, dy) => { let (x, y) = self.on_picture(); (self.st.look.mx, self.st.look.my) = ((x + dx).clamp(g.mx.0, g.mx.1), (y + dy).clamp(g.my.0, g.my.1)); self.moved(true) }
         }
@@ -274,7 +281,7 @@ impl Easel {
                         return None;
                     }
                     Act::Ink(c) => { for e in &mut self.st.doc.els { if e.kind != Kind::Text { e.color = c } } self.moved(false); return None }
-                    Act::Date => { for e in &mut self.st.doc.els { if e.kind == Kind::Date { e.on ^= true } } self.moved(false); return None }
+                    Act::Date => { for e in &mut self.st.doc.els { if e.kind == Kind::Date { e.on ^= true } } let p = self.place(); self.put(p); return None }
                     _ => {}
                 }
                 self.moved(true);
@@ -338,7 +345,7 @@ impl Easel {
                             self.mark();
                             let (g, p) = (self.st.scene.go(), self.place());
                             let (dx, dy) = match k { VK_LEFT => (-1.0, 0.0), VK_RIGHT => (1.0, 0.0), VK_UP => (0.0, -1.0), _ => (0.0, 1.0) };
-                            self.put(((p.0 + dx * 0.004).clamp(g.x.0, g.x.1), (p.1 + dy * 0.004).clamp(g.y.0, g.y.1), p.2));
+                            self.put(((p.0 + dx * 0.004).clamp(g.x.0, g.x.1), p.1 + dy * 0.004, p.2));
                         }
                         _ => {}
                     }
@@ -354,7 +361,7 @@ impl Easel {
                     let (w, h) = (self.cut.size.0 as usize, self.cut.size.1 as usize);
                     self.half = if r.photo.is_some() { let p = Sheet { w, h, n: 4, data: r.pic }; let half = p.small(w / 2, h / 2).data; r.pic = p.data; half } else { vec![0; (w / 2) * (h / 2) * 4] };
                     (self.raw, self.load) = (Some(r), None);
-                    (self.bake, self.write) = (true, true);
+                    (self.bake, self.write, self.came) = (true, true, true);
                     self.changed |= self.fresh;
                     (self.was, self.turned) = (self.shot.take(), self.now());
                 }
@@ -441,7 +448,7 @@ impl Easel {
         let (g, f, k) = (self.st.scene.go(), &self.plan.frame, 1.0 / self.s);
         let (x, y, w, h) = match self.hold? {
             Hold::Moon(..) => { let r = self.st.look.mr; (g.mx, g.my, r * 2.0 * 9.0 / 16.0, r * 2.0) }
-            Hold::Clock(..) => { let b = self.plan.bounds(self.clock_el()?); (g.x, g.y, b.w() / f.w, b.h() / f.h) }
+            Hold::Clock(..) => { let b = self.plan.bounds(self.clock_el()?); (g.x, self.span(Dial::Sunk), b.w() / f.w, b.h() / f.h) }
             Hold::Slide(_) => return None,
         };
         let at = |v: f32, o: f32, n: f32| (o + v * n) * k;
@@ -622,7 +629,7 @@ impl Pad {
                 g.dot(x, y + 1.0, 9.5, [0.0, 0.0, 0.0, 0.25]);
                 g.dot(x, y, if held { 10.0 } else if self.hover == Some(act) { 9.5 } else { 8.5 }, WHITE);
                 self.hits.push((act, [self.l, y - 13.0, w + 18.0, 26.0]));
-                self.y += 40.0;
+                self.y += 38.0;
             }
             Row::Dots(name, now) => {
                 self.name(g, self.y + 10.0, name);

@@ -31,7 +31,12 @@ fn path(id: &str) -> PathBuf { folder().join("pictures").join(format!("{id}.pack
 fn built_in(id: &str) -> Option<&'static [u8]> { HERE.iter().find(|h| h.0 == id).map(|h| h.1) }
 /// Whether everything a background needs is on this computer.
 pub fn have(s: &Scene) -> bool { s.paint != Paint::Photo || built_in(s.id).is_some() || std::fs::metadata(path(s.id)).is_ok_and(|m| listed(s.id).is_some_and(|l| l.0 as u64 == m.len())) }
-fn fetch(id: &str) -> Told<()> {
+fn fetch(s: &Scene) -> Told<()> {
+    // One at a time: the desktop and the editor may want the same photo.
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock();
+    if have(s) { return Ok(()) }
+    let id = s.id;
     let (size, sum) = listed(id).ok_or("no such photo")?;
     #[cfg(debug_assertions)]
     let from = std::env::var("NOON_PACKS").unwrap_or(FROM.into());
@@ -71,7 +76,9 @@ impl Cut {
 /// What a background is drawn from, at the size it is wanted: the photo itself, and what belongs to it.
 pub struct Raw { pub pic: Vec<u8>, pub photo: Option<Photo>, pub moon: Sheet }
 pub fn moon(p: &Pics) -> Told<Sheet> { let mut m = Sheet { w: 512, h: 512, n: 1, data: vec![0; 512 * 512] }; p.part(include_bytes!("../assets/scenes/moon.jpg"), (512, 512), (0, 0, 512, 512), true, &mut m.data).map_err(said)?; Ok(m) }
-fn raw(p: &Pics, s: &Scene, c: &Cut) -> Told<Raw> {
+/// A photo that cannot be read goes away, so that the next try fetches it again.
+fn raw(p: &Pics, s: &Scene, c: &Cut) -> Told<Raw> { read_raw(p, s, c).inspect_err(|_| if built_in(s.id).is_none() { let _ = std::fs::remove_file(path(s.id)); }) }
+fn read_raw(p: &Pics, s: &Scene, c: &Cut) -> Told<Raw> {
     let moon = moon(p)?;
     let mut pic = vec![0; (c.size.0 * c.size.1 * 4) as usize];
     if s.paint != Paint::Photo { return Ok(Raw { pic, photo: None, moon }) }
@@ -164,10 +171,10 @@ fn aside<T: Send + 'static>(f: impl FnOnce() -> Told<T> + Send + 'static) -> Rec
 }
 /// Fetches what is missing, then draws the finished picture. `None`: only fetch.
 pub fn prepare(s: &'static Scene, look: Look, clock_x: f32, still: Option<Cut>) -> Receiver<Told<()>> {
-    aside(move || { if !have(s) { fetch(s.id)? } still.map_or(Ok(()), |c| make(s, &look, &c, clock_x)) })
+    aside(move || { fetch(s)?; still.map_or(Ok(()), |c| make(s, &look, &c, clock_x)) })
 }
 /// The same for the editor: what to draw from, in memory.
-pub fn load(s: &'static Scene, c: Cut) -> Receiver<Told<Raw>> { aside(move || { if !have(s) { fetch(s.id)? } raw(&Pics::new().map_err(said)?, s, &c) }) }
+pub fn load(s: &'static Scene, c: Cut) -> Receiver<Told<Raw>> { aside(move || { fetch(s)?; raw(&Pics::new().map_err(said)?, s, &c) }) }
 
 // ---------- what the user made of it ----------
 fn notes(id: &str) -> PathBuf { folder().join("desks").join(format!("{id}.txt")) }
