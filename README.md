@@ -6,7 +6,7 @@ A notch for Windows, and a big desktop clock that hides behind the mountain. Wri
 
 <p align="center"><img src="docs/screenshot.png" alt="The notch open over a desktop clock that stands behind a mountain" width="720"></p>
 
-It is young: the notch, the clock and its edit screen work; lyrics, a live equalizer, widgets and depth for any picture come next.
+It is young: the notch, the clock and its edit screen work; an equalizer by frequency, notifications, widgets and depth for any picture come next.
 
 ## Build
 
