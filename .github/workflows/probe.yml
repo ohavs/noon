@@ -23,19 +23,6 @@ jobs:
         with:
           name: new
           path: out
-  old:
-    # What people have now, right away.
-    strategy: { fail-fast: false, matrix: { os: [windows-2022, windows-2025] } }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 8
-    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
-    steps:
-      - uses: actions/checkout@v4
-      - shell: pwsh
-        run: |
-          gh release download v0.6.0 --pattern Noon.exe --dir old
-          mkdir run | Out-Null; Copy-Item old/Noon.exe run/noon.exe
-          tools/mouse.ps1 none -Covered; tools/mouse.ps1 v0.6.0 (Resolve-Path run/noon.exe) -Covered; tools/mouse.ps1 none-again -Covered; tools/mouse.ps1 v0.6.0-again (Resolve-Path run/noon.exe) -Covered
   new:
     needs: build
     strategy: { fail-fast: false, matrix: { os: [windows-2022, windows-2025] } }
@@ -50,4 +37,5 @@ jobs:
         run: |
           gh release download v0.6.0 --pattern Noon.exe --dir old
           mkdir run | Out-Null; Copy-Item got/new.exe run/noon.exe; mkdir run0 | Out-Null; Copy-Item old/Noon.exe run0/noon.exe
-          tools/mouse.ps1 v0.6.0 (Resolve-Path run0/noon.exe) -Covered; tools/mouse.ps1 fixed (Resolve-Path run/noon.exe) -Covered; tools/mouse.ps1 fixed-desktop (Resolve-Path run/noon.exe)
+          $a = Resolve-Path run0/noon.exe; $b = Resolve-Path run/noon.exe
+          tools/feel.ps1 none; tools/feel.ps1 v0.6.0 $a; tools/feel.ps1 fixed $b; tools/feel.ps1 v0.6.0-again $a; tools/feel.ps1 fixed-again $b
