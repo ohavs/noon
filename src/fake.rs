@@ -88,6 +88,7 @@ pub fn moments(post: crate::services::Post, plan: &str) {
                 "more" => blue("האוזניות שלי", Kind::Ears, Some(86), Told::More),
                 "low" => blue("MX Master 3S", Kind::Mouse, Some(12), Told::Low),
                 "off" => blue("האוזניות שלי", Kind::Ears, None, Told::Off),
+                "song" => News::Music(Some(crate::services::Track { title: "אור ראשון".into(), artist: "להקת הבוקר".into(), playing: true, pos: 74.0, dur: 214.0, art: Some(crate::picture::small("dawn").to_vec()), new: true })),
                 "dark" => News::Light(None),
                 b => match b.strip_prefix("light") { Some(v) => News::Light(v.trim().parse().ok()), None => continue },
             });

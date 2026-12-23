@@ -70,7 +70,7 @@ pub struct Model {
     pub fly: [Option<Sq>; 2],
     pub page: Page, pub prev_page: Option<Page>, pub rest: Rest, pub split: bool,
     pub pill: bool, pub rtl: bool, pub hidden: bool, pub calm: bool,
-    pub inside: bool, pub drag: bool,
+    pub inside: bool, pub drag: bool, pub turned: f64,
     pub tuck: Tuck,
     /// Opens only by a click; the mouse alone just brings it down.
     pub by_click: bool,
@@ -95,7 +95,7 @@ impl Model {
             w: Spring::new(184.0), h: Spring::new(0.0), r: Spring::new(10.0), e: Spring::new(10.0), y: Spring::new(0.0), b: Spring::new(0.0), o: Spring::new(0.0),
             view: View::Rest(Rest::Idle), born: -9.0, dir: 0.0, from_rest: false, old: None, fly: [None; 2],
             page: Page::Home, prev_page: None, rest: Rest::Idle, split: false, pill: false, rtl, hidden: false, calm: false,
-            inside: false, drag: false, tuck: Tuck::Full, by_click: false, stay: 1.0, shots: 470.0, toast: (470.0, 88.0), blue: (360.0, 82.0), using: 340.0, band: 0.0, dot: false, p: Spring::new(0.0), up: None, pinned: false, open_at: None, close_at: None, hud_until: None,
+            inside: false, drag: false, turned: -9.0, tuck: Tuck::Full, by_click: false, stay: 1.0, shots: 470.0, toast: (470.0, 88.0), blue: (360.0, 82.0), using: 340.0, band: 0.0, dot: false, p: Spring::new(0.0), up: None, pinned: false, open_at: None, close_at: None, hud_until: None,
         };
         m.aim();
         m
@@ -197,6 +197,8 @@ impl Model {
             _ => 0.0,
         };
         self.from_rest = !matches!(self.view, View::Page(_));
+        // Another page may be narrower than where the mouse just pressed: it gets time to come back in.
+        if !self.from_rest && matches!(v, View::Page(_)) { self.turned = now }
         // Out of the line nothing was seen, so nothing leaves.
         self.old = (!self.calm && !self.low()).then_some((self.view, now));
         self.view = v;
@@ -283,7 +285,7 @@ impl Model {
         } else {
             self.open_at = None;
             if self.view.asks() { self.hud_until = match self.view { View::Hud(Hud::Pick | Hud::Count) => None, View::Hud(Hud::Using) => Some(now + 0.35), View::Hud(Hud::Light | Hud::Mic) => Some(now + 1.2), _ => Some(now + 2.5) }; return }
-            if self.is_open() { if !self.pinned { self.close_at = Some(now + 0.26) } } else { self.aim() }
+            if self.is_open() { if !self.pinned { self.close_at = Some(now + if now - self.turned < 1.2 { 2.4 } else { 0.26 }) } } else { self.aim() }
         }
     }
     pub fn click_outside(&mut self, now: f64) { if self.is_open() && !self.drag { self.inside = false; self.close(now) } }
@@ -332,6 +334,23 @@ mod tests {
         assert!(m.is_open(), "a short slip keeps it open");
         run(&mut m, &mut t, 1.5);
         assert!(!m.is_open() && m.w.v == 184.0);
+    }
+    #[test]
+    fn a_narrower_page_waits_for_the_mouse() {
+        let (mut m, mut t) = (Model::new(true), 10.0);
+        m.pointer(Some((240.0, 10.0)), t);
+        m.pointer(Some((0.0, 10.0)), t);
+        run(&mut m, &mut t, 0.4);
+        m.open(Page::Music, false, t);
+        m.pointer(None, t);
+        run(&mut m, &mut t, 1.5);
+        assert!(m.is_open(), "the press was on its edge, which moved in");
+        m.pointer(Some((200.0, 10.0)), t);
+        run(&mut m, &mut t, 2.0);
+        assert!(m.is_open());
+        m.pointer(None, t);
+        run(&mut m, &mut t, 0.5);
+        assert!(!m.is_open(), "from then on it leaves as always");
     }
     #[test]
     fn a_message_waits_for_the_mouse_and_gives_way_to_nothing_small() {

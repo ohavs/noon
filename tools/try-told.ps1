@@ -45,7 +45,7 @@ Remove-Item "$Out/at.txt" -ErrorAction SilentlyContinue; Comes 'The camera' '9-c
 if (!(Dark ($mid + 72) 1)) { $bad += 'no dot while the camera is in use' }
 Point ($mid + 72) 6; Start-Sleep -Milliseconds 900; Shot '9-dot-hover'; if (!(Dark ($mid - 80) 12)) { $bad += 'the dot does not say who' }; Point $mid 700
 foreach ($k in 'microphone', 'webcam') { Set-ItemProperty "$asked\$k\$who" LastUsedTimeStop ([DateTime]::UtcNow.ToFileTimeUtc()) }; Start-Sleep 3
-if (Dark ($mid + 72) 1) { $bad += 'the dot stayed' }; foreach ($k in 'microphone', 'webcam') { Remove-Item "$asked\$k\$who" -Recurse }
+if (Dark ($mid + 72) 1) { $bad += 'the dot stayed'; Shot '9-dot-stayed'; Get-ItemProperty "$asked\webcam\$who", "$asked\microphone\$who" | Format-List LastUsed*; Start-Sleep 4; Shot '9-dot-stayed-later' }; foreach ($k in 'microphone', 'webcam') { Remove-Item "$asked\$k\$who" -Recurse }
 # This machine has no microphone, and its screen has no brightness: the island says so.
 Keys 0x11, 0x12, 0x4D; Alert 'microphone'; Goes 'the microphone' 6
 Point $mid 1; [U]::keybd_event(0x11, 0, 0, 0); [U]::mouse_event(0x800, 0, 0, 120, 0); Start-Sleep -Milliseconds 60; [U]::keybd_event(0x11, 0, 2, 0); Point $mid 700; Alert 'brightness'; Goes 'the brightness' 6

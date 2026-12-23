@@ -749,9 +749,12 @@ impl Notch {
                 self.m.aim();
                 self.felt = RECT::default();
             }
+            // Windows does not always say that the mouse left, when the window changed under it.
+            if self.m.inside && !self.m.drag && !has(&self.felt, { let mut p = POINT::default(); let _ = GetCursorPos(&mut p); p }) { self.m.pointer(None, now); self.d.hover = None; self.dirty = true }
             // Opened from the keyboard: a click anywhere else closes it.
             let click = GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 1 != 0;
-            if click && self.m.is_open() && !self.m.inside && !self.m.drag { self.shut() }
+            // The press that turned a page was not elsewhere, even if the page moved in from under it.
+            if click && self.m.is_open() && !self.m.inside && !self.m.drag && now - self.m.turned > 1.2 { self.shut() }
         }
         if let Some(l) = services::keyboard() && l != self.lang {
             if self.lang != 0 {
@@ -810,6 +813,7 @@ impl Notch {
                     self.m.using = view::using(&self.d, self.m.rtl);
                     if more { self.m.hud(Hud::Using, now) } else if self.m.view == View::Hud(Hud::Using) && !self.m.dot { self.m.close(now) }
                     self.m.aim();
+                    self.dirty = true;
                 }
                 News::Blue(b) => {
                     use crate::ears::Told;
@@ -875,7 +879,8 @@ impl Notch {
         let plays = self.d.media.as_ref().is_some_and(|m| m.playing);
         let seen = self.d.look < 3 && !self.m.low() && !self.m.hidden && matches!(self.m.view, View::Rest(Rest::Music) | View::Page(Page::Music));
         if seen && plays { self.unseen = now }
-        if self.sound.as_ref().is_some_and(|s| s.over()) { (self.sound, self.deaf) = (None, now + 4.0) }
+        // It ends when the speakers change: then again. Where it never worked, not again and again.
+        if let Some(s) = self.sound.as_ref().filter(|s| s.over()) { (self.deaf, self.sound) = (now + if s.heard() { 1.0 } else { 60.0 }, None) }
         if seen && plays && self.sound.is_none() && now >= self.deaf { self.sound = Listen::new() }
         if self.sound.is_some() && now > self.unseen + 1.5 { self.sound = None }
         if !seen { return }

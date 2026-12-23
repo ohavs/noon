@@ -33,11 +33,13 @@ impl Listen {
 fn hear(s: &Shared) -> Result<()> {
     unsafe {
         let all: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-        let c: IAudioClient = all.GetDefaultAudioEndpoint(eRender, eMultimedia)?.Activate(CLSCTX_ALL, None)?;
+        // Where nothing lets itself be listened to (Wine), a test build listens to what is recorded.
+        let test = cfg!(debug_assertions) && std::env::var_os("NOON_RECORD").is_some();
+        let c: IAudioClient = all.GetDefaultAudioEndpoint(if test { eCapture } else { eRender }, eMultimedia)?.Activate(CLSCTX_ALL, None)?;
         let f = c.GetMixFormat()?;
         let (rate, ch, bits, size) = ((*f).nSamplesPerSec as f32, (*f).nChannels.max(1) as usize, (*f).wBitsPerSample, (*f).nBlockAlign as usize);
         // Two tenths of a second, so that a late look loses nothing.
-        let r = c.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, 2_000_000, 0, f, None);
+        let r = c.Initialize(AUDCLNT_SHAREMODE_SHARED, if test { 0 } else { AUDCLNT_STREAMFLAGS_LOOPBACK }, 2_000_000, 0, f, None);
         CoTaskMemFree(Some(f.cast()));
         r?;
         let q: IAudioCaptureClient = c.GetService()?;
