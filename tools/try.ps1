@@ -23,13 +23,12 @@ if (Dark ($mid - 250) 12) { $bad += 'the notch did not leave with the mouse' }
 Start-Sleep 14; Note 'Resting, opened once' (Mem $run.Id)
 # The lamps of the keyboard, and its language.
 foreach ($k in @(0x14, 'caps'), @(0x90, 'num')) {
-  Keys $k[0]; $t = [Diagnostics.Stopwatch]::StartNew(); while (!(Dark ($mid - 60) 8) -and $t.ElapsedMilliseconds -lt 3000) { Start-Sleep -Milliseconds 20 }
-  Note "Alert for $($k[1]) after" "$($t.ElapsedMilliseconds) ms"; if ($t.ElapsedMilliseconds -ge 3000) { $bad += "no alert for $($k[1])" }
-  Start-Sleep -Milliseconds 500; Shot "3-$($k[1])"; Keys $k[0]; Start-Sleep 4
+  Keys $k[0]; Alert $k[1]; Keys $k[0]; Start-Sleep 4
 }
 # A second start opens the settings of the one that runs.
 $pad = Start-Process notepad -PassThru; Start-Sleep 3; Shot '3-beside'
 if (!(Dark $mid 1)) { $bad += 'the line is gone beside an ordinary window' }
+[U]::PostMessage([U]::GetForegroundWindow(), 0x50, 0, [U]::LoadKeyboardLayout('0000040d', 0)) | Out-Null; Alert 'language'
 $pad.Kill(); Start-Sleep 1
 Start-Process $noon; Start-Sleep 3; Shot '4-settings'
 if (!(Dark $mid 1)) { $bad += 'the line is gone while the settings are open' }

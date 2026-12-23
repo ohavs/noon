@@ -13,6 +13,8 @@ public class U {
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr LoadKeyboardLayout(string id, uint f);
 }
 '@
 function Shot($name) {
@@ -34,6 +36,12 @@ function Pref($x, $y) { Point ([int]($mid - 405 + 40 + $x)) ([int]([U]::GetSyste
 function Dark($x, $y) {
   $i = New-Object System.Drawing.Bitmap 1, 1; $g = [System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($x, $y, 0, 0, $i.Size)
   $c = $i.GetPixel(0, 0); $g.Dispose(); $i.Dispose(); ($c.R + $c.G + $c.B) -lt 120
+}
+# Waits for something to come down at the top of the screen, and says how long it took.
+function Alert($what) {
+  $t = [Diagnostics.Stopwatch]::StartNew(); while (!(Dark ($mid - 60) 8) -and $t.ElapsedMilliseconds -lt 3000) { Start-Sleep -Milliseconds 20 }
+  Note "Alert for $what after" "$($t.ElapsedMilliseconds) ms"; if ($t.ElapsedMilliseconds -ge 3000) { $script:bad += "no alert for $what" }
+  Start-Sleep -Milliseconds 500; Shot "3-$what"
 }
 function Click { [U]::mouse_event(2, 0, 0, 0, 0); Start-Sleep -Milliseconds 80; [U]::mouse_event(4, 0, 0, 0, 0) }
 $mid = [int]([U]::GetSystemMetrics(0) / 2)

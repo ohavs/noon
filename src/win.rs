@@ -243,7 +243,7 @@ pub struct Notch {
     scale: f32, mid: i32, top: i32, t0: Instant, last: f64, minute: (u16, u16), art: Option<Vec<u8>>, tint: Rgba, tag: f32, looks: u32, shown: bool,
     audio: Option<Audio>, orders: Sender<Order>, pub post: Post, news: Receiver<News>, lang: u16, plugged: Option<(u8, bool)>, dirty: bool, front: isize, seen: bool, beat: f64, level: f32, quiet: Option<f64>, gap: Option<f32>,
     /// When it came to rest, when to give memory back, and what is known about the card.
-    rest_at: Option<f64>, trim_at: Option<f64>, pub card: String, pub woke: Vec<f32>, pub drew: Vec<f32>,
+    rest_at: Option<f64>, trim_at: Option<f64>, pub card: String, lamps: f64, pub woke: Vec<f32>, pub drew: Vec<f32>,
 }
 
 enum Pace { Full, Easy, Until(f64), Sleep }
@@ -255,6 +255,7 @@ impl Notch {
         let (tx, news) = channel();
         let post = Post(tx);
         let (scale, mid, top) = place();
+        let locks = services::locks().unwrap_or_default();
         let feel = window(w!("Noon input"), WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED, WS_POPUP, None)?;
         let line = window(w!("Noon line"), WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT, WS_POPUP, None)?;
         unsafe {
@@ -272,13 +273,13 @@ impl Notch {
         m.calm = calm();
         let d = Data {
             clock: String::new(), date: String::new(), weekday: String::new(), day: String::new(), month: String::new(), hebrew: String::new(), battery, volume, shown_volume: Spring::new(volume), muted,
-            lang: Default::default(), caps: services::locks().0, num: services::locks().1, media: None, timer: Timer { total: 600.0, left: 600.0, run: false, mode: 0 }, odo: [Spring::new(1.0), Spring::new(0.0), Spring::new(0.0), Spring::new(0.0)],
+            lang: Default::default(), caps: locks.0, num: locks.1, media: None, timer: Timer { total: 600.0, left: 600.0, run: false, mode: 0 }, odo: [Spring::new(1.0), Spring::new(0.0), Spring::new(0.0), Spring::new(0.0)],
             eq: [0.0; 5], update: None, note: ("check", String::new()), hover: None, down: None,
         };
         let mut n = Self {
             stage: None, line, line_on: false, feel, felt: RECT::default(), plain, sharp: false, how, m, d, hits: vec![], at: (0.0, -99.0), last_move: None, scale, mid, top, t0: Instant::now(), last: 0.0, minute: (99, 99), art: None, tint: hex(0x8fb4ff, 1.0), tag: 0.0, looks: 0, shown: true,
             audio, orders: services::music(post.clone()), post, news, lang: services::keyboard().unwrap_or(0), plugged: battery, dirty: true, front: 0, seen: false, beat: 0.0, level: 0.0, quiet: None, gap: None,
-            rest_at: None, trim_at: Some(3.0), card: String::new(), woke: vec![], drew: vec![],
+            rest_at: None, trim_at: Some(3.0), card: String::new(), lamps: 0.0, woke: vec![], drew: vec![],
         };
         n.behave(how);
         // It starts out of the way, without a flight there.
@@ -527,7 +528,9 @@ impl Notch {
             }
             self.lang = l;
         }
-        let locks = services::locks();
+        // Asking is not free, so only after a press, and now and then in case one was missed.
+        if services::locked() { self.lamps = 0.0 }
+        let locks = if now >= self.lamps { self.lamps = now + 5.0; services::locks() } else { None }.unwrap_or((self.d.caps, self.d.num));
         if locks != (self.d.caps, self.d.num) {
             let caps = locks.0 != self.d.caps;
             (self.d.caps, self.d.num) = locks;
