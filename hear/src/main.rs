@@ -25,7 +25,20 @@ fn words(n: &UserNotification) -> Result<(String, String, String)> {
     let t: Vec<String> = n.Notification()?.Visual()?.GetBinding(&KnownNotificationBindings::ToastGeneric()?)?.GetTextElements()?.into_iter().filter_map(|t| t.Text().ok()).map(|t| t.to_string_lossy()).collect();
     Ok((name, id, t.join(" | ")))
 }
+/// 0: not quiet, 1: only important ones, 2: only alarms. Windows has no documented way to ask.
+fn quiet() -> Option<u32> {
+    use windows::Win32::System::LibraryLoader::*;
+    unsafe {
+        let f = GetProcAddress(GetModuleHandleW(w!("ntdll.dll")).ok()?, s!("NtQueryWnfStateData"))?;
+        let f: unsafe extern "system" fn(*const u64, *const u8, *const u8, *mut u32, *mut u32, *mut u32) -> i32 = std::mem::transmute(f);
+        let (name, mut stamp, mut v, mut n) = (0x0D83063EA3BF1C75u64, 0u32, 0u32, 4u32);
+        let r = f(&name, std::ptr::null(), std::ptr::null(), &mut stamp, &mut v, &mut n);
+        println!("quiet: {r:x} stamp {stamp} value {v} size {n}");
+        (r == 0).then_some(v)
+    }
+}
 fn main() -> Result<()> {
+    if std::env::args().nth(1).as_deref() == Some("quiet") { quiet(); return Ok(()) }
     let from = Instant::now();
     let secs: f32 = std::env::args().nth(1).and_then(|a| a.parse().ok()).unwrap_or(14.0);
     unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok()?; }

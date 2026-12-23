@@ -7,7 +7,7 @@ permissions:
   actions: read
 jobs:
   new:
-    strategy: { fail-fast: false, matrix: { os: [windows-2025, windows-2022] } }
+    strategy: { fail-fast: false, matrix: { os: [windows-2025] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
