@@ -1,6 +1,7 @@
-//! The edit screen: the desktop as it will be, with handles, magnet lines and one panel.
+//! The edit screen: the desktop as it will be, with handles, magnet lines and one panel. It asks before work that is not saved gets lost.
 use crate::desk::Painter;
 use crate::gfx::*;
+use crate::prefs::question;
 use crate::win::Canvas;
 use std::cell::RefCell;
 use noon::editor::{Editor, Grip, Spot, from_size, pin, to_size};
@@ -40,14 +41,17 @@ const DARK: Rgba = hex(0x10131a, 1.0);
 const PW: f32 = 332.0;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Do { Done, Undo, Reset, Pick(u32), Add, Text, Format(u8), Face(usize), Size, Cover, Front(bool), Color(u32), Remove, ShowDate, Hold, Scroll }
+enum Do { Done, Undo, Reset, Pick(u32), Add, Text, Format(u8), Face(usize), Size, Cover, Front(bool), Color(u32), Remove, ShowDate, Hold, Scroll, Drop, Stay }
+/// How the edit screen stands: still open, to be saved and closed, or closed as if nothing was.
+#[derive(Clone, Copy, PartialEq)]
+pub enum End { Open, Save, Drop }
 #[derive(Clone, Copy)]
 struct Spotted { x: f32, y: f32, w: f32, h: f32, act: Do }
 
 pub struct Studio {
     c: Canvas, p: Painter, back: ID2D1Bitmap1, front: Option<ID2D1Bitmap1>,
     ed: Editor, spots: Vec<Spot>, unit: f32, hits: Vec<Spotted>, tall: f32, at: (f32, f32), hold: Option<Do>, grab: (f32, f32), off: (f32, f32),
-    scroll: f32, room: f32, cover: Option<f32>, typing: bool, fresh: bool, dirty: bool, cover_old: bool, hover: Option<Do>, before: Option<Desk>,
+    scroll: f32, room: f32, cover: Option<f32>, typing: bool, fresh: bool, dirty: bool, cover_old: bool, hover: Option<Do>, before: Option<Desk>, start: Desk, end: End, asking: bool, down: Option<Do>,
 }
 
 impl Studio {
@@ -61,7 +65,7 @@ impl Studio {
             let (back, front) = p.layers()?;
             IN.with(|v| v.borrow_mut().clear());
             let unit = p.unit;
-            let mut s = Self { c, back, front, ed: Editor::default(), spots: vec![], unit, hits: vec![], tall: 0.0, at: (0.0, 0.0), hold: None, grab: (0.0, 0.0), off: (0.0, 0.0), scroll: 0.0, room: 0.0, cover: None, typing: false, fresh: false, dirty: true, cover_old: true, hover: None, before: None, p };
+            let mut s = Self { c, back, front, ed: Editor::default(), spots: vec![], unit, hits: vec![], tall: 0.0, at: (0.0, 0.0), hold: None, grab: (0.0, 0.0), off: (0.0, 0.0), scroll: 0.0, room: 0.0, cover: None, typing: false, fresh: false, dirty: true, cover_old: true, hover: None, before: None, start: p.doc.clone(), end: End::Open, asking: false, down: None, p };
             s.ed.sel = s.p.doc.els.iter().find(|e| e.kind == Kind::Clock).map_or(0, |e| e.id);
             s.changed();
             s.paint()?;
@@ -72,6 +76,8 @@ impl Studio {
         }
     }
     pub fn doc(&self) -> &Desk { &self.p.doc }
+    pub fn edited(&self) -> bool { self.p.doc != self.start }
+    fn leave(&mut self) { if self.edited() { (self.asking, self.typing, self.hold, self.dirty) = (true, false, None, true); self.ed.up() } else { self.end = End::Drop } }
     pub fn time(&mut self, t: (u16, u16)) { if self.p.time != t { self.p.time = t; self.changed() } }
     fn changed(&mut self) { self.spots = self.p.spots(); self.cover_old = true; self.dirty = true; self.tall = 0.0 }
     fn el(&self) -> Option<&layout::Element> { self.p.doc.get(self.ed.sel) }
@@ -80,20 +86,33 @@ impl Studio {
         (0..FACES.len()).filter(|&i| if clock { !matches!(FACES[i].id, "gs" | "playpen") } else { !FACES[i].digits_only }).collect()
     }
 
-    /// Handles what came in and draws once. Returns false when it is time to close.
-    pub fn run(&mut self) -> Result<bool> {
+    /// Handles what came in and draws once.
+    pub fn run(&mut self) -> Result<End> {
         let q = IN.with(|v| std::mem::take(&mut *v.borrow_mut()));
         for (i, e) in q.iter().enumerate() {
             // Only the last of a run of moves matters.
             if matches!(e, In::Move(..)) && matches!(q.get(i + 1), Some(In::Move(..))) { continue }
-            if !self.take(*e) { return Ok(false) }
+            self.take(*e);
+            if self.end != End::Open { return Ok(self.end) }
         }
         if self.dirty { self.paint()? }
-        Ok(true)
+        Ok(End::Open)
     }
     fn hit(&self) -> Option<Do> { let (x, y) = (self.at.0 / self.unit, self.at.1 / self.unit); self.hits.iter().rev().find(|h| x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + h.h).map(|h| h.act) }
-    fn take(&mut self, e: In) -> bool {
+    fn take(&mut self, e: In) {
         let key = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) } < 0;
+        if self.asking {
+            match e {
+                In::Move(x, y) => { self.at = (x, y); let h = self.hit(); if h != self.hover { self.hover = h; self.dirty = true } unsafe { if let Ok(c) = LoadCursorW(None, IDC_ARROW) { SetCursor(Some(c)); } } }
+                In::Down(x, y) => { self.at = (x, y); self.down = self.hit(); self.dirty = true }
+                In::Up => if let Some(d) = self.down.take() { self.dirty = true; if self.hit() == Some(d) { self.act(d) } },
+                In::Key(k) if VIRTUAL_KEY(k) == VK_RETURN => self.act(Do::Done),
+                In::Key(k) if VIRTUAL_KEY(k) == VK_ESCAPE => self.act(Do::Stay),
+                In::Paint => self.dirty = true,
+                _ => {}
+            }
+            return;
+        }
         match e {
             In::Move(x, y) => {
                 self.at = (x, y);
@@ -117,7 +136,7 @@ impl Studio {
                     match h {
                         Do::Size | Do::Cover => { self.before = Some(self.p.doc.clone()); self.hold = Some(h); self.slide() }
                         Do::Hold => { self.hold = Some(h); self.grab = (x - self.off.0 * self.unit, y - self.off.1 * self.unit) }
-                        _ => return self.act(h),
+                        _ => self.act(h),
                     }
                 } else {
                     let old = self.ed.sel;
@@ -146,9 +165,10 @@ impl Studio {
                 let k = VIRTUAL_KEY(k);
                 let step = if key(VK_SHIFT) { 10.0 } else { 1.0 };
                 match k {
-                    VK_ESCAPE => { if self.typing { self.typing = false; self.dirty = true } else { return false } }
+                    VK_ESCAPE => { if self.typing { self.typing = false; self.dirty = true } else { self.leave() } }
                     VK_RETURN if self.typing => { self.typing = false; self.dirty = true }
                     VK_BACK if self.typing => { let f = std::mem::take(&mut self.fresh); let id = self.ed.sel; if let Some(e) = self.p.doc.get_mut(id) { if f { e.text.clear() } else { e.text.pop(); } } self.changed() }
+                    VK_S if key(VK_CONTROL) => self.act(Do::Done),
                     VK_Z if key(VK_CONTROL) => { self.ed.undo(&mut self.p.doc); self.changed() }
                     VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN if !self.typing => {
                         let (dx, dy) = match k { VK_LEFT => (-step, 0.0), VK_RIGHT => (step, 0.0), VK_UP => (0.0, -step), _ => (0.0, step) };
@@ -159,10 +179,9 @@ impl Studio {
                     _ => {}
                 }
             }
-            In::Close => return false,
+            In::Close => self.leave(),
             In::Paint => self.dirty = true,
         }
-        true
     }
     /// Text that placed itself keeps its place while its words change.
     fn pin_now(&mut self, id: u32) { if let Some(s) = self.spots.iter().find(|s| s.id == id).copied() { let f = self.p.frame; if let Some(e) = self.p.doc.get_mut(id) && e.at.is_none() { e.at = Some(pin(&f, s.r.cx(), s.r.cy(), s.px)) } } }
@@ -181,10 +200,12 @@ impl Studio {
         } else { self.p.hide(id, v * 0.7); self.cover = Some(v * 0.7) }
         self.spots = self.p.spots();
     }
-    fn act(&mut self, a: Do) -> bool {
+    fn act(&mut self, a: Do) {
         let id = self.ed.sel;
         match a {
-            Do::Done => return false,
+            Do::Done => { self.end = End::Save; return }
+            Do::Drop => { self.end = End::Drop; return }
+            Do::Stay => { (self.asking, self.dirty) = (false, true); return }
             Do::Undo => self.ed.undo(&mut self.p.doc),
             Do::Pick(i) => { self.ed.sel = i; self.scroll = 0.0 }
             Do::Text | Do::Hold | Do::Size | Do::Cover | Do::Scroll => {}
@@ -221,7 +242,6 @@ impl Studio {
             }
         }
         self.changed();
-        true
     }
 
     pub fn paint(&mut self) -> Result<()> {
@@ -246,6 +266,14 @@ impl Studio {
             let x = (if self.p.he { w - 24.0 - PW } else { 24.0 } + self.off.0).clamp(0.0, (w - PW).max(0.0));
             let y = (h - 24.0 - self.tall + self.off.1).clamp(0.0, (h - self.tall).max(0.0));
             self.panel(x, y);
+            if self.asking {
+                let he = self.p.he;
+                self.p.g.bar(0.0, 0.0, w, h, 0.0, [0.02, 0.024, 0.032, 0.5]);
+                let of = [Do::Done, Do::Drop, Do::Stay];
+                let which = |a: Option<Do>| of.iter().position(|o| a == Some(*o));
+                let at = question(&self.p.g, he, (w, h), 1.0, if he { "לשמור את השינויים?" } else { "Save the changes?" }, which(self.hover), which(self.down));
+                self.hits = of.into_iter().zip(at).map(|(act, [x, y, w, h])| Spotted { x, y, w, h, act }).collect();
+            }
         })? }
         // The panel may have moved under the mouse.
         let hv = if self.hold.is_none() { self.hit() } else { self.hover };
@@ -309,7 +337,7 @@ impl Studio {
         let mut y = py + 14.0;
         g.text(t("עריכה", "Edit"), start, y + 17.0, 17.0, 700, WHITE, side, 120.0);
         // The three commands sit at the far end.
-        let names = [(t("סיום", "Done"), Do::Done, true, false), (t("אפס", "Reset"), Do::Reset, false, false), (t("בטל פעולה", "Undo"), Do::Undo, false, !self.ed.can_undo())];
+        let names = [(t("שמור", "Save"), Do::Done, true, false), (t("אפס", "Reset"), Do::Reset, false, false), (t("בטל פעולה", "Undo"), Do::Undo, false, !self.ed.can_undo())];
         let mut e0 = if he { l } else { r };
         for (n, a, acc, dim) in names { let w = g.width(n, 13.5, 600) + 26.0; pill(g, &mut hits, if he { e0 + w } else { e0 - w }, y, n, a, false, acc, dim); e0 += if he { w + 6.0 } else { -(w + 6.0) } }
         y += 45.0;

@@ -13,6 +13,8 @@ public class U {
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [StructLayout(LayoutKind.Sequential)] public struct R { public int l, t, r, b; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr LoadKeyboardLayout(string id, uint f);
 }
@@ -35,6 +37,9 @@ function Pref($x, $y) { Point ([int]($mid - 405 + 40 + $x)) ([int]([U]::GetSyste
 # The same for the background editor.
 function Easel($x, $y) { Point ([int]($mid - 602 + $x)) ([int]([U]::GetSystemMetrics(1) / 2 - 328 + $y)); Start-Sleep -Milliseconds 200 }
 function Easel2($x, $y) { Point ([int]($mid - 602 + $x)) ([int]([U]::GetSystemMetrics(1) / 2 - 328 + $y)); Start-Sleep -Milliseconds 16 }
+# The enlarged windows lie in the upper left corner of the screen. Their first line, from the corner on: close, smaller, the three sizes, save.
+function Large($x, $y) { Point $x $y; Start-Sleep -Milliseconds 300; Click; Start-Sleep -Milliseconds 1500 }
+function Wide($class) { $r = New-Object U+R; [U]::GetWindowRect([U]::FindWindow($class, 'Noon'), [ref]$r) | Out-Null; ($r.r - $r.l) -ge [U]::GetSystemMetrics(0) - 4 }
 # Waits for a line in the settings file.
 function Chosen($id) { $t = [Diagnostics.Stopwatch]::StartNew(); while (!(Select-String "^picture $id`$" "$data\settings.txt" -Quiet) -and $t.ElapsedMilliseconds -lt 20000) { Start-Sleep -Milliseconds 100 }; Start-Sleep 2; $t.ElapsedMilliseconds -lt 20000 }
 # Whether the screen is almost black there.

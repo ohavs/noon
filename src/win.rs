@@ -97,7 +97,10 @@ enum Screen {
 impl Drop for Screen { fn drop(&mut self) { unsafe { match self { Self::Composed { ready, .. } => { let _ = CloseHandle(*ready); } Self::Layered { dc, _bmp, .. } => { let _ = DeleteDC(*dc); let _ = DeleteObject((*_bmp).into()); } } } } }
 
 /// A window one can draw on, whichever way works on this computer.
-pub struct Canvas { pub hwnd: HWND, screen: Screen, pub w: u32, pub h: u32 }
+pub struct Canvas { pub hwnd: HWND, screen: Screen, pub w: u32, pub h: u32,
+    /// Where the window goes together with its next picture.
+    to: std::cell::Cell<Option<(i32, i32)>>,
+}
 impl Drop for Canvas { fn drop(&mut self) { unsafe { let _ = DestroyWindow(self.hwnd); } } }
 impl Canvas {
     pub fn new(g: &Gfx, w: u32, h: u32, plain: bool, make: impl Fn(WINDOW_EX_STYLE) -> Result<HWND>) -> Result<Self> {
@@ -107,23 +110,48 @@ impl Canvas {
             match Self::composed(g, hwnd, w, h) { Ok(s) => made = Some((hwnd, s)), Err(e) => { crate::app::log(&format!("composition: {e:?}")); unsafe { let _ = DestroyWindow(hwnd); } } }
         }
         let (hwnd, screen) = match made { Some(m) => m, None => (make(WS_EX_LAYERED)?, Self::layered(g, w, h)?) };
-        Ok(Self { hwnd, screen, w, h })
+        Ok(Self { hwnd, screen, w, h, to: Default::default() })
+    }
+    /// Another size and place. The window changes only with the next picture, so nothing stretched or empty is ever seen.
+    pub fn fit(&mut self, g: &Gfx, r: RECT) -> Result<()> {
+        let (w, h) = ((r.right - r.left) as u32, (r.bottom - r.top) as u32);
+        if (w, h) != (self.w, self.h) {
+            match &mut self.screen {
+                Screen::Composed { swap, back, ready, _dcomp: (_, _, visual) } => {
+                    let (s, b, wait) = Self::chain(g, w, h)?;
+                    unsafe { visual.SetContent(&s)?; let _ = CloseHandle(*ready); }
+                    (*swap, *back, *ready) = (s, b, wait);
+                }
+                old => *old = Self::layered(g, w, h)?,
+            }
+            (self.w, self.h) = (w, h);
+        }
+        self.to.set(Some((r.left, r.top)));
+        Ok(())
+    }
+    fn chain(g: &Gfx, w: u32, h: u32) -> Result<(IDXGISwapChain2, ID2D1Bitmap1, HANDLE)> {
+        unsafe {
+            let dxgi: IDXGIDevice = g.dev.gpu.d3d.cast()?;
+            let factory: IDXGIFactory2 = dxgi.GetAdapter()?.GetParent()?;
+            let d = DXGI_SWAP_CHAIN_DESC1 { Width: w, Height: h, Format: DXGI_FORMAT_B8G8R8A8_UNORM, SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT, BufferCount: 2, Scaling: DXGI_SCALING_STRETCH, SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED, Flags: DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT.0 as u32, ..Default::default() };
+            let swap: IDXGISwapChain2 = factory.CreateSwapChainForComposition(&g.dev.gpu.d3d, &d, None)?.cast()?;
+            swap.SetMaximumFrameLatency(1)?;
+            let back = g.dc.CreateBitmapFromDxgiSurface(&swap.GetBuffer::<IDXGISurface>(0)?, Some(&props(D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW)))?;
+            let wait = swap.GetFrameLatencyWaitableObject();
+            Ok((swap, back, wait))
+        }
     }
     fn composed(g: &Gfx, hwnd: HWND, w: u32, h: u32) -> Result<Screen> {
         unsafe {
             SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)?;
             let dxgi: IDXGIDevice = g.dev.gpu.d3d.cast()?;
-            let factory: IDXGIFactory2 = dxgi.GetAdapter()?.GetParent()?;
-            let d = DXGI_SWAP_CHAIN_DESC1 { Width: w, Height: h, Format: DXGI_FORMAT_B8G8R8A8_UNORM, SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT, BufferCount: 2, Scaling: DXGI_SCALING_STRETCH, SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED, Flags: DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT.0 as u32, ..Default::default() };
             let dcomp: IDCompositionDevice = DCompositionCreateDevice(&dxgi)?;
-            let swap: IDXGISwapChain2 = factory.CreateSwapChainForComposition(&g.dev.gpu.d3d, &d, None)?.cast()?;
-            swap.SetMaximumFrameLatency(1)?;
+            let (swap, back, ready) = Self::chain(g, w, h)?;
             let (target, visual) = (dcomp.CreateTargetForHwnd(hwnd, true)?, dcomp.CreateVisual()?);
             visual.SetContent(&swap)?;
             target.SetRoot(&visual)?;
             dcomp.Commit()?;
-            let back = g.dc.CreateBitmapFromDxgiSurface(&swap.GetBuffer::<IDXGISurface>(0)?, Some(&props(D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW)))?;
-            Ok(Screen::Composed { ready: swap.GetFrameLatencyWaitableObject(), swap, back, _dcomp: (dcomp, target, visual) })
+            Ok(Screen::Composed { ready, swap, back, _dcomp: (dcomp, target, visual) })
         }
     }
     fn layered(g: &Gfx, w: u32, h: u32) -> Result<Screen> {
@@ -148,7 +176,10 @@ impl Canvas {
             g.dc.SetTarget(None);
             done?;
             match &self.screen {
-                Screen::Composed { swap, .. } => swap.Present(1, DXGI_PRESENT(0)).ok()?,
+                Screen::Composed { swap, _dcomp: (dcomp, ..), .. } => {
+                    swap.Present(1, DXGI_PRESENT(0)).ok()?;
+                    if let Some((x, y)) = self.to.take() { SetWindowPos(self.hwnd, None, x, y, self.w as i32, self.h as i32, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW)?; dcomp.Commit()?; }
+                }
                 Screen::Layered { out, cpu, dc, bits, .. } => {
                     cpu.CopyFromBitmap(None, out, None)?;
                     let map = cpu.Map(D2D1_MAP_OPTIONS_READ)?;
@@ -157,7 +188,8 @@ impl Canvas {
                     cpu.Unmap()?;
                     let (size, zero) = (SIZE { cx: self.w as i32, cy: self.h as i32 }, POINT::default());
                     let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
-                    UpdateLayeredWindow(self.hwnd, None, None, Some(&size), Some(*dc), Some(&zero), COLORREF(0), Some(&blend), ULW_ALPHA)?;
+                    let to = self.to.take().map(|(x, y)| POINT { x, y });
+                    UpdateLayeredWindow(self.hwnd, None, to.as_ref().map(|p| p as *const _), Some(&size), Some(*dc), Some(&zero), COLORREF(0), Some(&blend), ULW_ALPHA)?;
                 }
             }
         }
@@ -700,6 +732,17 @@ fn calm() -> bool {
     !on.as_bool()
 }
 pub fn class_of(h: HWND) -> String { let mut b = [0u16; 128]; let n = unsafe { GetClassNameW(h, &mut b) }; String::from_utf16_lossy(&b[..n.max(0) as usize]) }
+/// The part of its screen a window of ours may fill: all but the taskbar.
+pub fn room(h: HWND) -> RECT {
+    unsafe {
+        let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if !GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTOPRIMARY), &mut i).as_bool() { return RECT { right: GetSystemMetrics(SM_CXSCREEN), bottom: GetSystemMetrics(SM_CYSCREEN) - 2, ..Default::default() } }
+        let mut r = i.rcWork;
+        // A taskbar that hides itself needs a line to come back by, and a window that covers everything would be taken for a film.
+        if r == i.rcMonitor { r.bottom -= 2 }
+        r
+    }
+}
 /// A film, a game or a presentation covers the main screen. The desktop itself does not count.
 fn fullscreen(h: HWND) -> bool { unsafe { covers(h) && MonitorFromWindow(h, MONITOR_DEFAULTTONULL) == MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) } }
 /// The same on any screen.

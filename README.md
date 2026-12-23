@@ -8,7 +8,7 @@ A notch for Windows, and a big desktop clock that hides behind the mountain, the
 
 At rest it is a line at the top edge, or nothing at all. The graphics card is only used while something is shown: point at the line, change the volume, start a song. Everything is set in its own window, one click on the tray icon.
 
-26 backgrounds come with it. Their editor changes the sky, the light, the mist, the moon and where the clock stands, live and inside the limits that keep each of them beautiful. Photos are fetched once, when chosen, from the `backgrounds` branch here.
+26 backgrounds come with it. Their editor changes the sky, the light, the mist, the moon and where the clock stands, live and inside the limits that keep each of them beautiful. It shows them in three sizes, in a window or on the whole screen, and the desktop changes when you save. Photos are fetched once, when chosen, from the `backgrounds` branch here.
 
 <p align="center"><img src="docs/backgrounds.jpg" alt="The background editor: a live picture, its controls, and a strip of backgrounds" width="720"></p>
 
@@ -36,6 +36,7 @@ tools/pack.sh                                 # Noon.exe, latest.txt and the zip
 | `src/picture.rs`, `easel.rs` | fetching a background and finishing it for this screen; the window that edits it |
 | `src/raster.rs` | shapes to pixels without a graphics card, for the line and the clock at rest |
 | `src/prefs.rs` | the settings window |
+| `src/grid.rs` | where everything stands in the window of backgrounds, for any screen and any size |
 | `src/games.rs`, `game.rs` | telling a game from a film; game mode, when only the tray icon stays |
 | `src/setup.rs`, `card.rs`, `update.rs` | install, remove, look for a newer version |
 | `tools/logo.py` | the logo, drawn from a few numbers |

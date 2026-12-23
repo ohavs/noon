@@ -2,6 +2,7 @@
 pub mod dates;
 pub mod editor;
 pub mod games;
+pub mod grid;
 pub mod icons;
 pub mod layout;
 pub mod model;
