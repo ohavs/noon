@@ -40,6 +40,8 @@ pub fn lost() { unsafe { let _ = PostMessageW(Some(HWND(services::UI.load(std::s
 /// What the window procedure saw. It only notes things down; the loop acts on them, so nothing ever runs twice at once.
 #[derive(Clone, Copy, Debug)]
 pub enum Ev { Move(i32, i32), Leave, Down, Up, Wheel(f32, bool), Beat, Power, Screen, Tray, Hotkey(i32), Colors, Lost, Update, Settings, Quit, Clip, Snap(Ask),
+    /// The pages that can be left out: something pressed there, something pulled off, how loud a program shall be. Then what is dragged over us, and that it was let go; and the keyboard while we have it.
+    Tool(Act), Pull(Act), Level(u8, f32), Drag(Option<(i32, i32)>), Dropped, Key(u16), Type(u16), Blur,
     /// The brightness Windows told us, in hundredths; a Bluetooth device came or went; something was plugged in; a message to open.
     Bright(u32), Radio(u64, bool), Devices }
 /// What was pressed on the island about screenshots. Numbers: which of them, or which way to choose.
@@ -57,6 +59,7 @@ pub const KEY_EDIT: i32 = 3;
 pub const KEY_GAME: i32 = 4;
 pub const KEY_SHOT: i32 = 5;
 const KEY_MIC: i32 = 6;
+pub const KEY_CLIPS: i32 = 7;
 
 unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
@@ -99,6 +102,9 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             WM_HOTKEY => note(Ev::Hotkey(wp.0 as i32)),
             WM_CLOSE | WM_ENDSESSION => note(Ev::Quit),
             WM_CLIPBOARDUPDATE => note(Ev::Clip),
+            WM_KEYDOWN => note(Ev::Key(wp.0 as u16)),
+            WM_CHAR => note(Ev::Type(wp.0 as u16)),
+            WM_KILLFOCUS => note(Ev::Blur),
             services::WAKE => {}
             SHOW => note(Ev::Settings),
             LOST => note(Ev::Lost),
@@ -302,7 +308,9 @@ impl Stage {
 #[derive(Clone, Copy, PartialEq)]
 pub struct Manner { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub by_click: bool, pub volume: bool, pub lang: bool, pub caps: bool, pub num: bool, pub power: bool, pub song: bool, pub stay: f32,
     /// Messages of other programs, and whether only the program is told; Bluetooth; the brightness; the microphone; who uses the camera; how the bars look.
-    pub toasts: bool, pub veil: bool, pub blue: bool, pub light: bool, pub mic: bool, pub uses: bool, pub look: u8 }
+    pub toasts: bool, pub veil: bool, pub blue: bool, pub light: bool, pub mic: bool, pub uses: bool, pub look: u8,
+    /// Which of the pages that can be left out are there: files, copies, sound. And files as a list instead of cards.
+    pub tools: [bool; 3], pub list: bool }
 
 pub struct Notch {
     /// Everything that needs the graphics card. Exists only while there is something to show, and a little after.
@@ -320,6 +328,8 @@ pub struct Notch {
     /// A message that waits for its turn; when a copied code may go; since when Windows tells the brightness, and what it said last; the shortcut of the microphone.
     waits: bool, copied_at: Option<f64>, told: Option<windows::Win32::System::Power::HPOWERNOTIFY>, bright: Option<u32>, calm_until: f64, key_mic: bool, pub mic_free: bool,
     lent: bool, ears: bool, key: bool, pub free: bool, pub mail: Vec<crate::snap::Mail>,
+    /// What came back for the pages that can be left out; files can be dropped here; something is being dragged now; the shortcut of the copies; Escape is ours for now; who had the keyboard before us.
+    pub kits: Vec<crate::tools::Mail>, takes: bool, strip: bool, key_clips: bool, pub clips_free: bool, esc: bool, before: isize,
     rest_at: Option<f64>, trim_at: Option<f64>, pub card: String, lamps: f64, above: f64, pub woke: Vec<f32>, pub drew: Vec<f32>,
 }
 
@@ -353,13 +363,14 @@ impl Notch {
             clock: String::new(), date: String::new(), weekday: String::new(), day: String::new(), month: String::new(), hebrew: String::new(), battery, volume, shown_volume: Spring::new(volume), muted,
             lang: Default::default(), caps: locks.0, num: locks.1, game: false, media: None, timer: Timer { total: 600.0, left: 600.0, run: false, mode: 0 }, odo: [Spring::new(1.0), Spring::new(0.0), Spring::new(0.0), Spring::new(0.0)],
             eq: [0.0; 5], update: None, note: ("check", String::new()), shots: vec![], way: 0, count: 0.0, done: (false, false), hover: None, down: None,
-            bars: [0.0; crate::listen::BARS], look: how.look, pile: Default::default(), sign: None, code: None, copied: false, veil: how.veil, blue: None, light: Spring::new(0.5), hushed: false, uses: vec![], sample: false,
+            bars: [0.0; crate::listen::BARS], look: how.look, pile: Default::default(), sign: None, code: None, copied: false, veil: how.veil, blue: None, light: Spring::new(0.5), hushed: false, uses: vec![], sample: false, kit: Default::default(),
         };
         let mut n = Self {
             stage: None, line, line_on: false, feel, felt: RECT::default(), cut: false, plain, sharp: false, how, m, d, hits: vec![], at: (0.0, -99.0), last_move: None, scale, mid, top, t0: Instant::now(), last: 0.0, minute: (99, 99), art: None, tint: hex(0x8fb4ff, 1.0), tag: 0.0, looks: 0, shown: true,
             audio, orders: services::music(post.clone()), post, news, lang: services::keyboard().unwrap_or(0), plugged: battery, dirty: true, front: 0, seen: false, beat: 0.0, level: 0.0, quiet: None, gap: None,
             hears: Ears::default(), sound: None, deaf: 0.0, unseen: 0.0, lights: Light::default(), choice: Default::default(), wrote: vec![], turned: false, waits: false, copied_at: None, told: None, bright: None, calm_until: 0.0, key_mic: false, mic_free: true,
             lent: false, ears: false, key: false, free: true, mail: vec![],
+            kits: vec![], takes: false, strip: false, key_clips: false, clips_free: true, esc: false, before: 0,
             rest_at: None, trim_at: Some(3.0), card: String::new(), lamps: 0.0, above: 0.0, woke: vec![], drew: vec![],
         };
         n.behave(how);
@@ -376,10 +387,15 @@ impl Notch {
         (self.d.look, self.d.veil) = (how.look, how.veil);
         self.m.band = if how.look < 3 { 62.0 } else { 0.0 };
         if !how.uses { self.d.uses.clear(); self.m.dot = false }
+        self.m.offer(how.tools, self.t0.elapsed().as_secs_f64());
+        self.d.kit.list = how.list;
+        self.m.tall = self.d.kit.tall();
+        if how.tools[0] != self.takes { self.takes = how.tools[0]; crate::drop::welcome(self.feel, self.takes) }
         self.hears.want(crate::ears::Wants { toasts: how.toasts, uses: how.uses, blue: how.blue }, &self.post, self.feel);
         if let Some(a) = &mut self.audio && how.mic != a.hears() { a.hear(how.mic); self.d.hushed = a.hushed().unwrap_or(false) }
         unsafe {
             if how.mic != self.key_mic { self.key_mic = how.mic; if how.mic { self.mic_free = RegisterHotKey(Some(self.feel), KEY_MIC, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_M.0 as u32).is_ok() } else { let _ = UnregisterHotKey(Some(self.feel), KEY_MIC); self.mic_free = true } }
+            if how.tools[1] != self.key_clips { self.key_clips = how.tools[1]; if self.key_clips { self.clips_free = RegisterHotKey(Some(self.feel), KEY_CLIPS, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_V.0 as u32).is_ok() } else { let _ = UnregisterHotKey(Some(self.feel), KEY_CLIPS); self.clips_free = true } }
             if how.light != self.told.is_some() {
                 match self.told.take() { Some(t) => { let _ = windows::Win32::System::Power::UnregisterPowerSettingNotification(t); } None => { self.bright = None; self.told = windows::Win32::System::Power::RegisterPowerSettingNotification(HANDLE(self.feel.0), &crate::light::BRIGHT, DEVICE_NOTIFY_WINDOW_HANDLE).ok() } }
             }
@@ -416,6 +432,7 @@ impl Notch {
         if let Some(m) = &mut self.d.media { m.art = None }
         for s in &mut self.d.shots { s.art = None }
         if let Some(s) = &mut self.d.sign { s.1 = None }
+        self.d.kit.rest();
         // The words were read. Nothing of them stays.
         if !self.waits && self.m.view != View::Hud(Hud::Toast) { self.d.pile.all.clear(); (self.d.sign, self.d.code) = (None, None) }
         self.rest_at = None;
@@ -463,7 +480,11 @@ impl Notch {
         let (l, t, w, h) = self.m.bounds();
         let s = self.scale;
         let mut r = RECT { left: self.mid + (l * s) as i32, top: self.top + (t * s).min(0.0) as i32, right: self.mid + ((l + w) * s) as i32, bottom: self.top + ((t + h) * s) as i32 };
-        let drop = self.m.drop().map(|(l, t, w, h)| RECT { left: self.mid + (l * s) as i32, top: self.top + (t * s) as i32, right: self.mid + ((l + w) * s) as i32, bottom: self.top + ((t + h) * s) as i32 });
+        // While something is dragged it finds a wider place to go to, and once it is there no edge is near.
+        let far = |x: f32| (x * s) as i32;
+        if self.m.view == View::Hud(Hud::Drop) { r = RECT { left: r.left - far(40.0), top: r.top, right: r.right + far(40.0), bottom: r.bottom + far(40.0) } }
+        else if self.strip { r = RECT { left: r.left.min(self.mid - far(150.0)), top: self.top, right: r.right.max(self.mid + far(150.0)), bottom: r.bottom.max(self.top + far(12.0)) } }
+        let drop = self.m.drop().filter(|_| !self.strip).map(|(l, t, w, h)| RECT { left: self.mid + (l * s) as i32, top: self.top + (t * s) as i32, right: self.mid + ((l + w) * s) as i32, bottom: self.top + ((t + h) * s) as i32 });
         let body = r;
         if let Some(d) = drop { r = RECT { left: r.left.min(d.left), top: r.top.min(d.top), right: r.right.max(d.right), bottom: r.bottom.max(d.bottom) } }
         if r == self.felt && drop.is_some() == self.cut { return }
@@ -485,11 +506,42 @@ impl Notch {
         self.stage = None;
         for s in &mut self.d.shots { s.art = None }
         if let Some(s) = &mut self.d.sign { s.1 = None }
+        self.d.kit.lose();
         (self.felt, self.dirty) = (RECT::default(), true);
         self.touch();
     }
     /// What the island needs to know about the screenshots at hand: how wide it gets, and their small pictures.
     pub fn lay(&mut self) { self.hits.clear(); self.m.shots = view::shots(&self.d); self.m.aim(); self.upload(); self.again() }
+    /// The pages that can be left out are as high now as what is on them.
+    pub fn size_up(&mut self) { let t = self.d.kit.tall(); if t != self.m.tall { self.m.tall = t; if self.m.is_open() { self.m.aim() } self.again() } }
+    /// A picture as it is drawn. None while nothing is.
+    pub fn art(&self, p: &Pixels) -> Option<ID2D1Bitmap1> { self.stage.as_ref()?.g.bitmap(p).ok() }
+    /// Whether a point of the screen is on the body.
+    pub fn within(&self, x: i32, y: i32) -> bool { let (l, t, w, h) = self.m.bounds(); let (x, y) = ((x - self.mid) as f32 / self.scale, (y - self.top) as f32 / self.scale); x >= l && x < l + w && y < t + h }
+    /// What is under the mouse while files are dragged: their sheets, and how many.
+    pub fn ghost(&mut self, which: &[usize]) -> Pixels {
+        let (s, files) = (self.scale, &self.d.kit.files);
+        let made = self.stage.as_mut().and_then(|t| t.g.aside((88.0 * s) as u32, (72.0 * s) as u32, |g| {
+            g.set(scale_at(s, 0.0, 0.0));
+            for (i, n) in which.iter().take(3).enumerate().rev() { let f = &files[*n]; let (x, y) = (22.0 + 8.0 * i as f32, 14.0 - 5.0 * i as f32); match &f.art { Some(b) => g.photo(b, x - 5.0, y, 48.0, 48.0, 9.0), None => view::kit::doc(g, x, y, 48.0, &f.path, f.dir, 1.0) } }
+            if which.len() > 1 { g.dot(24.0, 58.0, 11.0, hex(0x8fb4ff, 1.0)); g.text(&which.len().to_string(), 24.0, 58.0, 12.5, 700, hex(0x0a1430, 1.0), At::Mid, 22.0); }
+        }).ok());
+        made.unwrap_or(Pixels { w: 1, h: 1, data: vec![0; 4] })
+    }
+    /// While files of ours are dragged: the island gets out of the way once they left it. Called again and again on the way.
+    pub fn during(&mut self) {
+        let now = self.now();
+        if now - self.last < 0.012 { return }
+        let mut p = POINT::default();
+        unsafe { let _ = GetCursorPos(&mut p); }
+        if self.m.is_open() && !has(&self.felt, p) { self.m.inside = false; self.shut(); self.dirty = true }
+        if self.dirty || self.m.moving(now) { if now - self.last > 0.1 { self.last = now - 0.008 } if let Err(e) = self.frame() { crate::app::log(&format!("island: {e:?}")) } }
+    }
+    /// Takes the keyboard, and gives it back to whoever had it. Returns the window the user writes in.
+    pub fn focus(&mut self, again: bool) { unsafe { let h = GetForegroundWindow(); if h != self.feel { if !again { self.before = h.0 as isize } let _ = SetForegroundWindow(self.feel); let _ = SetFocus(Some(self.feel)); } } }
+    pub fn unfocus(&mut self) -> isize { unsafe { let h = GetForegroundWindow(); if h != self.feel { return h.0 as isize } let _ = SetForegroundWindow(HWND(self.before as _)); self.before } }
+    /// Escape closes the island, but only while it is open: every other program needs it too.
+    pub fn escape(&mut self, on: bool) { if on != self.esc { self.esc = on; unsafe { if on { let _ = RegisterHotKey(Some(self.feel), KEY_ESC, MOD_NOREPEAT, VK_ESCAPE.0 as u32); } else { let _ = UnregisterHotKey(Some(self.feel), KEY_ESC); } } } }
     pub fn again(&mut self) { self.dirty = true; self.touch() }
     /// Size of the body as it wants to be, and where it hangs: size of a unit, middle and top.
     pub fn body(&self) -> (f32, f32) { (self.m.w.t, self.m.h.t) }
@@ -556,12 +608,15 @@ impl Notch {
         let was = (self.m.view, self.m.hidden, self.m.low());
         match e {
             Ev::Move(x, y) => {
+                // What was dragged is gone, and with it the wider place: nothing of ours is there.
+                if self.strip && unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) | GetAsyncKeyState(VK_RBUTTON.0 as i32) } >= 0 { self.strip = false; self.touch(); if !has(&self.felt, POINT { x, y }) { return } }
                 self.at = ((x - self.mid) as f32 / self.scale, (y - self.top) as f32 / self.scale);
                 if let Some((x, y, w, h)) = self.m.drop() && self.d.down.is_none() && (x..x + w).contains(&self.at.0) && (y..y + h).contains(&self.at.1) && !self.d.uses.is_empty() { self.m.using = view::using(&self.d, self.m.rtl); self.m.hud(Hud::Using, now) }
                 self.m.pointer(Some(self.at), now);
                 self.drag();
                 // Pulled away while pressed: it goes along to wherever it is let go.
                 if let (Some(Act::Shot(i)), Some(p)) = (self.d.down, self.last_move) && (self.at.0 - p.0).hypot(self.at.1 - p.1) > 6.0 { (self.d.down, self.last_move) = (None, None); note(Ev::Snap(Ask::Carry(i))) }
+                if let (Some(a @ (Act::File(_) | Act::All)), Some(p)) = (self.d.down, self.last_move) && (self.at.0 - p.0).hypot(self.at.1 - p.1) > 6.0 { (self.d.down, self.last_move) = (None, None); note(Ev::Pull(a)) }
                 let h = self.find();
                 if h != self.d.hover { self.d.hover = h; self.dirty = true }
             }
@@ -572,7 +627,7 @@ impl Notch {
                 match self.d.down {
                     Some(Act::Seek) => { self.m.drag = true; self.drag() }
                     Some(Act::Ruler) => { self.m.drag = true; self.d.timer.run = false; if self.d.timer.mode == 2 { self.d.timer.choose(0) } self.tag = self.d.timer.left / 60.0 }
-                    Some(Act::Slide) => { self.m.drag = true; self.drag() }
+                    Some(Act::Slide | Act::Level(_)) => { self.m.drag = true; self.drag() }
                     None if !self.m.is_open() && !self.m.view.asks() => self.m.open(self.m.page, false, now),
                     _ => {}
                 }
@@ -599,10 +654,13 @@ impl Notch {
             }
             Ev::Wheel(n, true) | Ev::Wheel(n, _) if self.m.view == View::Hud(Hud::Light) || matches!(e, Ev::Wheel(_, true)) => if self.how.light { self.lights.ask(Do::Add(n * 0.05), &self.post) },
             Ev::Wheel(n, _) => if self.m.is_open() {
-                let i = PAGES.iter().position(|p| *p == self.m.page).unwrap_or(0) as i32 - n.signum() as i32;
-                if now - self.m.born > 0.25 && let Some(p) = PAGES.get(i as usize) { self.m.open(*p, false, now) }
+                let pages: Vec<Page> = self.m.pages().collect();
+                let i = pages.iter().position(|p| *p == self.m.page).unwrap_or(0) as i32 - n.signum() as i32;
+                // A page that is longer than what is seen of it moves; the line of signs above it turns the pages.
+                if self.at.1 > 46.0 && self.d.kit.limit(self.m.page) > 0.5 { self.d.kit.wheel(self.m.page, n); self.dirty = true }
+                else if now - self.m.born > 0.25 && let Some(p) = pages.get(i as usize) { self.m.open(*p, false, now) }
             } else if let Some(a) = &self.audio { a.set(self.d.volume + n * 0.04) },
-            Ev::Hotkey(KEY_OPEN) => if self.m.is_open() { self.shut() } else { self.m.open(self.m.page, true, now); unsafe { let _ = RegisterHotKey(Some(self.feel), KEY_ESC, MOD_NOREPEAT, VK_ESCAPE.0 as u32); } },
+            Ev::Hotkey(KEY_OPEN) => if self.m.is_open() { self.shut() } else { self.m.open(self.m.page, true, now); self.escape(true) },
             Ev::Hotkey(KEY_ESC) => self.shut(),
             Ev::Hotkey(KEY_MIC) => self.hush(),
             Ev::Radio(a, on) => self.hears.say(Say::Radio(a, on)),
@@ -649,7 +707,7 @@ impl Notch {
     fn ring(&mut self) {
         let now = self.now();
         if self.d.pile.all.is_empty() { self.waits = false; return }
-        self.waits = self.m.is_open() || self.m.hidden || matches!(self.m.view, View::Hud(Hud::Shot | Hud::Pick | Hud::Count | Hud::Light | Hud::Mic | Hud::Update));
+        self.waits = self.m.is_open() || self.m.hidden || matches!(self.m.view, View::Hud(Hud::Shot | Hud::Pick | Hud::Count | Hud::Light | Hud::Mic | Hud::Update | Hud::Drop));
         if !self.waits { self.m.toast = view::toast(&self.d); self.m.aim(); self.m.hud(Hud::Toast, now) }
         self.dirty = true;
     }
@@ -689,7 +747,7 @@ impl Notch {
     /// A timer that went on while Noon was away.
     pub fn go_on(&mut self, t: Timer) { self.d.timer = t; self.alive(); self.dirty = true }
     pub fn say(&mut self, icon: &'static str, words: String) { let now = self.now(); self.d.note = (icon, words); self.m.hud(Hud::Note, now); self.dirty = true }
-    fn shut(&mut self) { let now = self.now(); self.m.close(now); unsafe { let _ = UnregisterHotKey(Some(self.feel), KEY_ESC); } }
+    pub fn shut(&mut self) { let now = self.now(); self.m.close(now); self.escape(false) }
     fn find(&self) -> Option<Act> {
         if !self.m.is_open() && !self.m.view.asks() { return None }
         let (x, y) = (self.at.0 + view::W / 2.0, self.at.1);
@@ -700,6 +758,7 @@ impl Notch {
         match self.d.down {
             Some(Act::Seek) => if let (Some(m), Some(h)) = (&mut self.d.media, self.hits.iter().find(|h| h.act == Act::Seek)) { m.pos = ((self.at.0 + view::W / 2.0 - h.x - 4.0) / (h.w - 8.0)).clamp(0.0, 1.0) * m.dur },
             Some(Act::Slide) => if let Some(h) = self.hits.iter().find(|h| h.act == Act::Slide) { let v = ((self.at.0 + view::W / 2.0 - h.x - 6.0) / (h.w - 12.0)).clamp(0.0, 1.0); if (v - self.d.light.t).abs() > 0.004 { self.d.light = Spring::new(v); self.lights.ask(Do::Set(v), &self.post) } },
+            Some(a @ Act::Level(i)) => if let Some(h) = self.hits.iter().find(|h| h.act == a) { let v = ((self.at.0 + view::W / 2.0 - h.x - 6.0) / (h.w - 12.0)).clamp(0.0, 1.0); if self.d.kit.voices.get(i as usize).is_some_and(|s| (s.level - v).abs() > 0.004 || s.mute) { note(Ev::Level(i, v)) } },
             Some(Act::Ruler) => if let Some(p) = self.last_move && p != self.at { self.tag = (self.tag - (self.at.0 - p.0) / 11.0).clamp(1.0, 90.0); self.d.timer.total = self.tag * 60.0; self.d.timer.left = self.d.timer.total; self.last_move = Some(self.at) },
             _ => {}
         }
@@ -714,7 +773,7 @@ impl Notch {
             Act::Prev => { let _ = self.orders.send(Order::Prev); }
             Act::Timer => { let t = &mut self.d.timer; if t.left <= 0.0 { t.left = t.total } t.run = !t.run }
             Act::Mode(m) => self.d.timer.choose(m),
-            Act::Seek | Act::Ruler | Act::Slide => {}
+            Act::Seek | Act::Ruler | Act::Slide | Act::Level(_) => {}
             Act::Mic => self.hush(),
             Act::Shut => self.over(false),
             Act::Open => { if let Some(t) = self.d.pile.all.last() && t.id != 0 { crate::ears::open(t.key.clone()) } self.over(true) }
@@ -727,6 +786,7 @@ impl Notch {
             Act::Clear => note(Ev::Snap(Ask::Clear)),
             Act::Way(w) => note(Ev::Snap(Ask::Way(w))),
             Act::Cancel => note(Ev::Snap(Ask::Cancel)),
+            Act::File(_) | Act::Rid(_) | Act::All | Act::Clean | Act::Paste(_) | Act::Pin(_) | Act::Of(_) | Act::Find | Act::Quiet(_) | Act::Out(_) => note(Ev::Tool(a)),
         }
     }
     /// Three times a second: the few things Windows has no message for.
@@ -752,11 +812,17 @@ impl Notch {
             // Windows does not always say that the mouse left, when the window changed under it.
             if self.m.inside && !self.m.drag && !has(&self.felt, { let mut p = POINT::default(); let _ = GetCursorPos(&mut p); p }) { self.m.pointer(None, now); self.d.hover = None; self.dirty = true }
             // Opened from the keyboard: a click anywhere else closes it.
-            let click = GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 1 != 0;
+            let (left, right) = (GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16, GetAsyncKeyState(VK_RBUTTON.0 as i32) as u16);
+            let click = left & 1 != 0;
+            // Something is on its way, maybe to us. Looked at only while a button is held.
+            self.strip = self.takes && !self.m.hidden && (left | right) & 0x8000 != 0 && crate::drop::going();
+            // Closed in some other way than by the key.
+            if self.esc && !self.m.is_open() { self.escape(false) }
             // The press that turned a page was not elsewhere, even if the page moved in from under it.
             if click && self.m.is_open() && !self.m.inside && !self.m.drag && now - self.m.turned > 1.2 { self.shut() }
         }
-        if let Some(l) = services::keyboard() && l != self.lang {
+        // While we have the keyboard its language is our own business.
+        if self.front != self.feel.0 as isize && let Some(l) = services::keyboard() && l != self.lang {
             if self.lang != 0 {
                 self.d.lang = (services::language(self.lang), services::language(l));
                 if self.how.lang { self.m.hud(Hud::Lang, now); self.dirty = true }
@@ -803,6 +869,7 @@ impl Notch {
                 News::Device => if let Some(a) = &mut self.audio { a.follow(); if let Some((v, m)) = a.level() { (self.d.volume, self.d.muted) = (v, m); self.d.shown_volume = Spring::new(v) } },
                 News::Update(crate::update::Found::Ready(v)) => if self.d.update.as_ref() != Some(&v) { self.d.update = Some(v); self.m.hud(Hud::Update, now) },
                 News::Snap(m) => self.mail.push(m),
+                News::Kit(m) => self.kits.push(m),
                 News::Mic(off) => if off != self.d.hushed { self.d.hushed = off; if self.how.mic { self.m.hud(Hud::Mic, now) } },
                 News::Light(Some(v)) => if self.d.down != Some(Act::Slide) { self.bright = Some((v * 100.0).round() as u32); self.shine(v) },
                 News::Light(None) => self.say("sun", if self.m.rtl { "המסך הזה לא מאפשר" } else { "This screen does not allow it" }.into()),
@@ -917,6 +984,8 @@ impl Notch {
         if self.waits && matches!(self.m.view, View::Rest(_)) && !self.m.hidden { self.ring() }
         self.d.light.step(step);
         if self.d.light.rest(0.002) { self.d.light.snap() } else { moving = true }
+        self.d.kit.scroll.step(step);
+        if self.d.kit.scroll.rest(0.3) { self.d.kit.scroll.snap() } else { moving = true }
         self.tune(now, step);
         if self.m.view == View::Rest(Rest::Music) && (self.d.look > 2 || self.sound.as_ref().is_none_or(|s| !s.heard())) {
             let on = self.d.media.as_ref().is_some_and(|m| m.playing);

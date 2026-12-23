@@ -32,14 +32,14 @@ if (!(Dark $mid 1)) { $bad += 'the line is gone beside an ordinary window' }
 $pad.Kill(); Start-Sleep 1
 Start-Process $noon; Start-Sleep 3; Shot '4-settings'
 if (!(Dark $mid 1)) { $bad += 'the line is gone while the settings are open' }
-Pref 640 150; Shot '4-island'
+Pref 640 148; Shot '4-island'
 # Turning an alert off and on shows it on the island.
-Pref 640 196; Pref 75 256; Pref 75 256; Shot '4-alerts'
+Pref 640 192; Pref 75 256; Pref 75 256; Shot '4-alerts'
 if (!(Dark $mid 6)) { $bad += 'turning an alert on did not show it' }
 Start-Sleep 3
-Pref 640 242; Shot '4-messages'; Pref 640 288; Shot '4-shots'
-Pref 640 334; Pref 75 200; Start-Sleep 2; Shot '4-own'; Pref 440 200; Start-Sleep 2; Shot '4-ours'
-Pref 640 380; Shot '4-game'; Pref 640 426; Shot '4-about'
+Pref 640 236; Shot '4-messages'; Pref 640 280; Shot '4-shots'
+Pref 640 368; Pref 75 200; Start-Sleep 2; Shot '4-own'; Pref 440 200; Start-Sleep 2; Shot '4-ours'
+Pref 640 412; Shot '4-game'; Pref 640 456; Shot '4-about'
 Note 'Settings open' (Mem $run.Id)
 # As large as the screen, with every page at once.
 Keys 0x7A; Start-Sleep 2; Shot '4-large'; Note 'Settings, as large as the screen' (Mem $run.Id)
@@ -51,7 +51,7 @@ $t = [Diagnostics.Stopwatch]::StartNew(); Click; while ([U]::IsWindowVisible($w)
 Note 'Settings close in' "$($t.ElapsedMilliseconds) ms"
 Start-Sleep 1; Shot '4-closed'
 # The background editor: a photo that has to be fetched, moving the clock by hand, a surprise, and what stays on the desktop.
-Start-Process $noon; Start-Sleep 2; Pref 640 334; Pref 272 231; Start-Sleep 2; Shot '7-backgrounds'
+Start-Process $noon; Start-Sleep 2; Pref 640 368; Pref 272 231; Start-Sleep 2; Shot '7-backgrounds'
 if ([U]::FindWindow('NoonBackgrounds', 'Noon') -eq [IntPtr]::Zero) { $bad += 'the background editor did not open' }
 Note 'Backgrounds open' (Mem $run.Id)
 Easel 688 585; Click; $t = [Diagnostics.Stopwatch]::StartNew()

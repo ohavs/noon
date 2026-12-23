@@ -183,9 +183,10 @@ fn quiet() -> Option<u32> {
 /// The program as Windows shows it in its menu.
 fn item<T: windows::core::Interface>(key: &str) -> Result<T> { unsafe { SHCreateItemFromParsingName(&HSTRING::from(format!("shell:AppsFolder\\{key}")), None) } }
 /// Its picture, small.
-fn sign(key: &str) -> Option<Pixels> {
+fn sign(key: &str) -> Option<Pixels> { drawn(&item(key).ok()?) }
+/// The sign Windows has for something.
+pub fn drawn(f: &IShellItemImageFactory) -> Option<Pixels> {
     unsafe {
-        let f: IShellItemImageFactory = item(key).ok()?;
         let b = f.GetImage(SIZE { cx: 64, cy: 64 }, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK).ok()?;
         let dc = GetDC(None);
         let mut i = BITMAP::default();

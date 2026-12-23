@@ -138,8 +138,8 @@ pub fn uninstall(settings: bool) -> std::result::Result<(), String> {
     // What was silenced in Windows while Noon showed the messages speaks again.
     let choice = crate::app::folder().join("messages.txt");
     if let Ok(t) = std::fs::read_to_string(&choice) { let mut c = noon::toast::Choice::read(&t); for (k, v) in std::mem::take(&mut c.hushed) { crate::ears::banner(&k, v); } if !settings { crate::app::keep("messages.txt", &c.text()) } }
-    // Screenshots at hand are not settings: they never stay behind.
-    if let Some(p) = local() { let _ = std::fs::remove_dir_all(p.join("Noon").join("shots")); }
+    // Screenshots, copies and files at hand are not settings: they never stay behind. The files on the shelf themselves are where they always were.
+    if let Some(p) = local() { for d in ["shots", "copies"] { let _ = std::fs::remove_dir_all(p.join("Noon").join(d)); } let _ = std::fs::remove_file(p.join("Noon").join("shelf.txt")); }
     if settings && let Some(p) = local() {
         let p = p.join("Noon");
         for f in ["settings.txt", "settings.new", "desk.txt", "desk.new", "games.txt", "games.new", "messages.txt", "messages.new", "report.txt", "report.new", "log.txt"] { let _ = std::fs::remove_file(p.join(f)); }

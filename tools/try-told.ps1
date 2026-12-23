@@ -51,13 +51,13 @@ Keys 0x11, 0x12, 0x4D; Alert 'microphone'; Goes 'the microphone' 6
 Point $mid 1; [U]::keybd_event(0x11, 0, 0, 0); [U]::mouse_event(0x800, 0, 0, 120, 0); Start-Sleep -Milliseconds 60; [U]::keybd_event(0x11, 0, 2, 0); Point $mid 700; Alert 'brightness'; Goes 'the brightness' 6
 
 # Windows' own window for messages: off only while the island shows them.
-Start-Process $noon; Start-Sleep 3; Pref 640 242; Shot '9-page'; Pref 63 230; Start-Sleep 3; Shot '9-page-only-here'
+Start-Process $noon; Start-Sleep 3; Pref 640 236; Shot '9-page'; Pref 63 230; Start-Sleep 3; Shot '9-page-only-here'
 Note 'Banner of Windows while only here' "$(Banner)"; if ((Banner) -ne 0) { $bad += 'the window of Windows was not turned off' }
 Keys 0x1B; Start-Sleep 1; Toast 'רק כאן' 'בלי החלונית של Windows'; Comes 'A message only here' '9-only-here'; Goes 'the message only here' 9
 # From one program nothing more.
-Start-Process $noon; Start-Sleep 2; Pref 640 242; Pref 400 318; Start-Sleep 1; Shot '9-page-one-off'; if ($null -ne (Banner)) { $bad += 'a program that is off stays silent in Windows too' }
+Start-Process $noon; Start-Sleep 2; Pref 640 236; Pref 400 318; Start-Sleep 1; Shot '9-page-one-off'; if ($null -ne (Banner)) { $bad += 'a program that is off stays silent in Windows too' }
 Keys 0x1B; Start-Sleep 1; Toast 'לא באי' 'רק של Windows'; Start-Sleep 4; if (Dark $mid 6) { $bad += 'a program that is off still shows' }; Shot '9-one-off'
-Start-Process $noon; Start-Sleep 2; Pref 640 242; Pref 400 318; Start-Sleep 1; if ((Banner) -ne 0) { $bad += 'turned on again, but the window of Windows came back' }; Keys 0x1B
+Start-Process $noon; Start-Sleep 2; Pref 640 236; Pref 400 318; Start-Sleep 1; if ((Banner) -ne 0) { $bad += 'turned on again, but the window of Windows came back' }; Keys 0x1B
 
 # At rest, long after.
 Point $mid 700; Start-Sleep 16; Note 'Resting at the end' (Mem $run.Id)

@@ -13,12 +13,12 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::DataExchange::*;
 use windows::Win32::System::Memory::*;
-use windows::Win32::System::Ole::{CF_BITMAP, CF_DIB, CF_HDROP, CF_UNICODETEXT, DROPEFFECT_COPY, OleInitialize};
+use windows::Win32::System::Ole::{CF_BITMAP, CF_DIB, CF_HDROP, CF_UNICODETEXT};
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_SNAPSHOT};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{HSTRING, PWSTR, Result, w};
+use windows::core::{PWSTR, Result, w};
 
 /// One screenshot. The picture itself is `file`; with things drawn on it, `made` is the finished one.
 pub struct Shot { pub id: u32, pub file: PathBuf, pub made: Option<PathBuf>, pub size: (u32, u32), pub thumb: Pixels, pub art: Option<ID2D1Bitmap1>, pub sheet: Option<Sheet>, pub k: f32, pub at: f64, pub ready: bool }
@@ -44,8 +44,8 @@ pub enum Mail {
 /// What Windows takes over when something is copied: the picture the old way, and as a file for programs that know it.
 pub struct Clip { dib: usize, png: usize }
 impl Drop for Clip { fn drop(&mut self) { for h in [self.dib, self.png] { if h != 0 { unsafe { let _ = GlobalFree(Some(HGLOBAL(h as _))); } } } } }
-fn png_format() -> u32 { unsafe { RegisterClipboardFormatW(w!("PNG")) } }
-fn lump(n: usize, fill: impl FnOnce(&mut [u8]) -> Result<()>) -> Result<usize> {
+pub fn png_format() -> u32 { unsafe { RegisterClipboardFormatW(w!("PNG")) } }
+pub fn lump(n: usize, fill: impl FnOnce(&mut [u8]) -> Result<()>) -> Result<usize> {
     unsafe {
         let h = GlobalAlloc(GMEM_MOVEABLE, n)?;
         let r = fill(std::slice::from_raw_parts_mut(GlobalLock(h).cast(), n));
@@ -87,7 +87,7 @@ impl Clip {
     }
 }
 /// The clipboard is one for all programs, so it may take a few tries.
-fn open(owner: Option<HWND>) -> bool { (0..12).any(|i| { if i > 0 { std::thread::sleep(Duration::from_millis(25)) } unsafe { OpenClipboard(owner).is_ok() } }) }
+pub fn open(owner: Option<HWND>) -> bool { (0..12).any(|i| { if i > 0 { std::thread::sleep(Duration::from_millis(25)) } unsafe { OpenClipboard(owner).is_ok() } }) }
 
 fn program(h: HWND) -> String {
     unsafe {
@@ -105,7 +105,7 @@ fn program(h: HWND) -> String {
 pub fn is_shot(own: HWND) -> bool {
     unsafe {
         let has = |f: u32| IsClipboardFormatAvailable(f).is_ok();
-        if !has(CF_BITMAP.0 as u32) && !has(CF_DIB.0 as u32) { return false }
+        if !has(CF_BITMAP.0 as u32) && !has(CF_DIB.0 as u32) || has(crate::clip::ours()) { return false }
         let owner = GetClipboardOwner().ok().filter(|h| !h.is_invalid());
         if owner == Some(own) { return false }
         // The lamp says whether the key was pressed since it was last asked.
@@ -166,7 +166,7 @@ pub fn catch(post: Post, he: bool, scale: f32) {
     });
 }
 /// Any bitmap as plain rows from the top.
-fn bits(b: HBITMAP) -> Result<(u32, u32, Vec<u8>)> {
+pub fn bits(b: HBITMAP) -> Result<(u32, u32, Vec<u8>)> {
     unsafe {
         let mut o = BITMAP::default();
         if GetObjectW(b.into(), size_of::<BITMAP>() as i32, Some((&raw mut o).cast())) == 0 { return Err(windows::core::Error::from_thread()) }
@@ -305,21 +305,4 @@ pub fn make(post: Post, id: u32, file: PathBuf, sheet: Sheet, k: f32, scale: f32
 pub fn rescue(file: &Path, sheet: &Sheet, k: f32) {
     let to = free(&folder(), &file.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
     match Pics::new().and_then(|p| draw(&p, file, sheet, k, &to)) { Ok(_) => { store(&to); } Err(e) => crate::app::log(&format!("shot: {e:?}")) }
-}
-
-/// Lets the user drag the file into another program or folder. Returns when it was let go.
-pub fn carry(file: &Path, thumb: &Pixels) -> Result<bool> {
-    unsafe {
-        let _ = OleInitialize(None);
-        let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(file.as_os_str()), None)?;
-        let data: IDataObject = item.BindToHandler(None, &BHID_DataObject)?;
-        // Under the mouse goes the small picture itself.
-        let mut p = std::ptr::null_mut();
-        if let (Ok(help), Ok(b)) = (CoCreateInstance::<_, IDragSourceHelper>(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER), CreateDIBSection(None, &top_down(thumb.w as i32, thumb.h as i32), DIB_RGB_COLORS, &mut p, None, 0)) {
-            std::ptr::copy_nonoverlapping(thumb.data.as_ptr(), p.cast(), thumb.data.len());
-            let i = SHDRAGIMAGE { sizeDragImage: SIZE { cx: thumb.w as i32, cy: thumb.h as i32 }, ptOffset: POINT { x: thumb.w as i32 / 2, y: thumb.h as i32 / 2 }, hbmpDragImage: b, crColorKey: COLORREF(0xffff_ffff) };
-            if help.InitializeFromBitmap(&i, &data).is_err() { let _ = DeleteObject(b.into()); }
-        }
-        Ok(SHDoDragDrop(None, &data, None, DROPEFFECT_COPY)?.0 != 0)
-    }
 }

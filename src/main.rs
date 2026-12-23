@@ -4,7 +4,11 @@ mod app;
 #[cfg(windows)]
 mod card;
 #[cfg(windows)]
+mod clip;
+#[cfg(windows)]
 mod desk;
+#[cfg(windows)]
+mod drop;
 #[cfg(all(windows, debug_assertions))]
 mod fake;
 #[cfg(windows)]
@@ -19,6 +23,8 @@ mod ears;
 mod light;
 #[cfg(windows)]
 mod listen;
+#[cfg(windows)]
+mod mix;
 #[cfg(windows)]
 mod picture;
 #[cfg(windows)]
@@ -39,6 +45,8 @@ mod shots;
 mod snap;
 #[cfg(windows)]
 mod studio;
+#[cfg(windows)]
+mod tools;
 #[cfg(windows)]
 mod update;
 #[cfg(windows)]

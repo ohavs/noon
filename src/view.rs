@@ -5,6 +5,8 @@ use noon::motion::*;
 use noon::shape;
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 
+pub mod kit;
+
 pub const W: f32 = 920.0;
 pub const H: f32 = 360.0;
 pub const TIMER: Rgba = hex(0xff7f5c, 1.0);
@@ -16,7 +18,13 @@ pub enum Act { Go(Page), Play, Next, Prev, Seek, Timer, Mode(u8), Ruler, Update,
     /// Back to the screenshots at hand; one of them; and what can be done with the last.
     Shots, Shot(u8), Edit, Keep, Clear, Way(u8), Cancel,
     /// A message: open its program, copy its code, or send it away. The brightness, and the microphone.
-    Open, Code, Shut, Slide, Mic }
+    Open, Code, Shut, Slide, Mic,
+    /// A file on the shelf, away with it, all of them together, and away with all.
+    File(u8), Rid(u8), All, Clean,
+    /// Something copied: put it where the user writes, pin it; which kind to show, and the words to look for.
+    Paste(u8), Pin(u8), Of(u8), Find,
+    /// How loud a program is, silence it, and where all sound goes.
+    Level(u8), Quiet(u8), Out(u8) }
 #[derive(Clone, Copy)]
 pub struct Hit { pub x: f32, pub y: f32, pub w: f32, pub h: f32, pub act: Act }
 
@@ -38,6 +46,8 @@ pub struct Data {
     pub pile: noon::toast::Pile, pub sign: Option<(crate::gfx::Pixels, Option<ID2D1Bitmap1>)>, pub code: Option<String>, pub copied: bool, pub veil: bool,
     /// The device that came or went, the brightness, whether the microphone is silenced, and who uses it or the camera.
     pub blue: Option<crate::ears::Blue>, pub light: Spring, pub hushed: bool, pub uses: Vec<noon::gear::Use>, pub sample: bool,
+    /// The pages that can be left out.
+    pub kit: kit::Kit,
     pub hover: Option<Act>, pub down: Option<Act>,
 }
 /// Green for the camera, orange for the microphone alone.
@@ -54,6 +64,7 @@ impl Data {
             View::Page(Page::Focus) | View::Rest(Rest::Timer) | View::Hud(Hud::TimerDone) => TIMER,
             View::Hud(Hud::LowBattery) => RED,
             View::Hud(Hud::Light) => hex(0xffd38a, 1.0),
+            View::Hud(Hud::Drop) | View::Page(Page::Shelf | Page::Clips) => hex(0x8fb4ff, 1.0),
             View::Hud(_) => GREEN,
             _ => self.media.as_ref().map_or(hex(0x8fb4ff, 1.0), |m| m.tint),
         }
@@ -151,12 +162,17 @@ impl Ctx<'_> {
         self.g.bar(x + 2.3, y + 2.3, (17.6 * v as f32 / 100.0).max(2.0), 7.4, 1.9, c);
         self.g.fill(&shape::svg("M23 4v4c.9-.3 1.5-1.1 1.500-2S23.900 4.300 23 4z").iter().map(|s| nudge(*s, x, y)).collect::<Vec<_>>(), fade(c, 0.45));
     }
+    /// The sign and the name of a page.
+    fn label(&self, p: Page) -> (&'static str, &'static str) {
+        let (icon, he, en) = match p { Page::Home => ("house", "בית", "Home"), Page::Music => ("music", "מוזיקה", "Music"), Page::Focus => ("timer", "מיקוד", "Focus"), Page::Shelf => ("archive", "קבצים", "Files"), Page::Clips => ("clipboard-list", "העתקות", "Copied"), Page::Sound => ("volume-2", "צליל", "Sound") };
+        (icon, if self.m.rtl { he } else { en })
+    }
     fn header(&mut self) {
         let k = if self.m.dir != 0.0 { SNAPPY.at(progress(self.now, self.m.born, 0.0, 0.42)) } else { 1.0 };
         let before = match self.m.old { Some((View::Page(p), _)) => Some(p), _ => self.m.prev_page };
         let mut a = 12.0;
-        for p in PAGES {
-            let (icon, label) = match p { Page::Home => ("house", if self.m.rtl { "בית" } else { "Home" }), Page::Music => ("music", if self.m.rtl { "מוזיקה" } else { "Music" }), Page::Focus => ("timer", if self.m.rtl { "מיקוד" } else { "Focus" }) };
+        for p in self.m.pages() {
+            let (icon, label) = self.label(p);
             let on = if View::Page(p) == self.v { k } else if before == Some(p) && self.m.dir != 0.0 { 1.0 - k } else { 0.0 };
             let tw = self.g.width(label, 12.5, 600);
             let w = 32.0 + on * (tw + 5.0);
@@ -169,6 +185,8 @@ impl Ctx<'_> {
             self.hit(x, 8.0, w, 34.0, Act::Go(p));
             a += w + 2.0;
         }
+        // Those pages have buttons of their own there.
+        if let View::Page(p) = self.v && p.tool().is_some() { return }
         if self.d.update.is_some() {
             let label = if self.m.rtl { "עדכון" } else { "Update" };
             let w = self.g.width(label, 12.5, 600) + 38.0;
@@ -188,7 +206,9 @@ impl Ctx<'_> {
         let mut e = 20.0;
         if self.d.battery.is_some() { self.battery(if self.m.rtl { e } else { self.w - e - 25.0 }, 19.0, INK); e += 35.0 }
         e += self.end(&self.d.clock, e, 24.0, 13.0, 600, INK) + 10.0;
-        self.end(&self.d.date, e, 24.0, 13.0, 500, MUTE);
+        // On the narrow page there is not always room for it.
+        let more = if self.d.update.is_some() { 100.0 } else { 0.0 } + if self.d.shots.is_empty() { 0.0 } else { 50.0 };
+        if a + more + e + self.g.width(&self.d.date, 13.0, 500) < self.w { self.end(&self.d.date, e, 24.0, 13.0, 500, MUTE); }
     }
     fn sep(&mut self, a: f32) { let x = self.x(a, 1.0); self.piece(How::Glow, x, 130.0, |c| c.g.bar(x, 55.0, 1.0, 151.0, 0.0, white(0.11))) }
 
@@ -496,6 +516,7 @@ impl Ctx<'_> {
                 self.piece(How::Pop, x + w / 2.0, 20.0, |c| { c.g.bar(x, 7.6, w, 24.8, 12.4, if on { WHITE } else { white(0.14) }); c.g.text(state, x + w / 2.0, 20.0, 13.5, 700, if on { hex(0x0c0d11, 1.0) } else { INK }, At::Mid, 80.0); });
             }
             Hud::Shot => self.shots(),
+            Hud::Drop => self.drop_here(),
             Hud::Toast => self.toast(),
             Hud::Blue => self.blue(),
             Hud::Light => {
@@ -623,7 +644,7 @@ impl Ctx<'_> {
         match self.v {
             View::Page(p) => {
                 if self.m.from_rest && self.out.is_none() { let w = self.w; self.piece(How::Rise, w / 2.0, 25.0, |c| c.header()) } else if self.out.is_none() || !self.m.is_open() { self.header() }
-                match p { Page::Home => self.home(), Page::Music => self.music(), Page::Focus => self.focus() }
+                match p { Page::Home => self.home(), Page::Music => self.music(), Page::Focus => self.focus(), Page::Shelf => self.shelf(), Page::Clips => self.clips(), Page::Sound => self.sound() }
             }
             View::Rest(r) => self.rest(r),
             View::Hud(h) => self.hud(h),

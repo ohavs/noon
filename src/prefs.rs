@@ -48,12 +48,14 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Want { Page(usize), Lang(bool), Startup, Auto, Check, Update, Install, Tuck(Tuck), Pill(bool), Click(bool), Volume, Keys, Caps, Num, Power, Song, Stay(u8), Game, Games, Said(bool), Shots, ShotKey, ShotFile, ShotNow, Desk, Pic(Pic), Scenes, Motion, Card, Edit, Report, Remove, Quit, Large, Size(u8), Close,
     /// Messages: at all, only who wrote, only here, from one program, and the page of Windows that allows it. Then the other new ones.
-    Toasts, Veil, Hush, Writer(u16), Allow, Blue, Light, Mic, Uses, Bars(u8) }
+    Toasts, Veil, Hush, Writer(u16), Allow, Blue, Light, Mic, Uses, Bars(u8),
+    /// Files at hand, and as a list; what was copied, whether it stays, away with it; the sound of each program.
+    Shelf, List(bool), Clips, ClipsStay, ClipsClear, Mixer }
 /// What the pages show. Asked for anew before every drawing.
 #[derive(Clone, PartialEq)]
 pub struct Facts { pub set: Settings, pub startup: Option<bool>, pub updates: bool, pub ready: Option<String>, pub rest: Option<usize>, pub games: noon::games::Notes, pub now: usize,
     /// Whether the shortcut for screenshots is ours and not another program's.
-    pub free: bool, pub mic_free: bool,
+    pub free: bool, pub mic_free: bool, pub clips_free: bool,
     /// Whether Windows lets us hear messages (1 yes, 2 no), and the programs that send them: name, and whether they show.
     pub access: u8, pub writers: Vec<(String, bool)> }
 
@@ -136,7 +138,7 @@ impl Prefs {
             IN.with(|v| v.borrow_mut().clear());
             Ok(Self {
                 c, g, s, page: 0, turned: 0.0, tab: 0.0, t0: Instant::now(), last: 0.0, hits: vec![], hover: None, down: None, at: (-1.0, -1.0), knobs: vec![], word: None, pics: [None, None, None], ours: "", own: String::new(), busy: true, dirty: true, shown: None,
-                big, stale: false, w: w as f32 / s, h: h as f32 / s, tall: [212.0, 314.0, 440.0, 420.0, 290.0, 960.0, 280.0, 400.0], scroll: 0.0, goal: 0.0, all: SCENES.iter().map(|_| None).collect(), tile: 0.0, begun: 0.0, pressed: None,
+                big, stale: false, w: w as f32 / s, h: h as f32 / s, tall: [212.0, 314.0, 440.0, 420.0, 290.0, 450.0, 960.0, 280.0, 400.0], scroll: 0.0, goal: 0.0, all: SCENES.iter().map(|_| None).collect(), tile: 0.0, begun: 0.0, pressed: None,
             })
         }
     }
@@ -393,7 +395,7 @@ impl Pen {
     }
 
     /// One page, from its title on. Returns where it ends.
-    fn page(&mut self, g: &mut Gfx, i: usize, f: &Facts, pics: &[Option<ID2D1Bitmap1>; 3]) -> f32 { match i { 0 => self.general(g, f), 1 => self.island(g, f, pics), 2 => self.alerts(g, f), 3 => self.messages(g, f), 4 => self.shots(g, f), DESK => self.desk(g, f, pics), 6 => self.game(g, f), _ => self.about(g, f) } }
+    fn page(&mut self, g: &mut Gfx, i: usize, f: &Facts, pics: &[Option<ID2D1Bitmap1>; 3]) -> f32 { match i { 0 => self.general(g, f), 1 => self.island(g, f, pics), 2 => self.alerts(g, f), 3 => self.messages(g, f), 4 => self.shots(g, f), 5 => self.tools(g, f), DESK => self.desk(g, f, pics), 7 => self.game(g, f), _ => self.about(g, f) } }
     /// Large or small, and close, in the far corner. `x`: where that corner is.
     fn corner(&mut self, g: &mut Gfx, x: f32, big: bool) {
         for (want, icon, a) in [(Want::Close, "x", 0.0), (Want::Large, if big { "minimize-2" } else { "maximize-2" }, 34.0)] {
@@ -454,16 +456,16 @@ impl Pen {
         let w = 96.0;
         if let Some(b) = word { g.image(b, if self.he { r - 14.0 - w } else { l + 14.0 }, 32.0, w, w * 28.8 / 124.0) }
         let (l, r) = if self.he { (l + 10.0, r) } else { (l, r - 10.0) };
-        let row = |i: f32| 84.0 + i * 46.0;
+        let row = |i: f32| 84.0 + i * 44.0;
         g.tile(l, row(tab), r - l, 40.0, 14.0, white(0.11));
-        for (i, (he, en)) in [("כללי", "General"), ("האי", "Island"), ("התראות", "Alerts"), ("הודעות", "Messages"), ("צילום מסך", "Screenshots"), ("שולחן העבודה", "Desktop"), ("מצב משחק", "Game mode"), ("אודות", "About")].iter().enumerate() {
+        for (i, (he, en)) in [("כללי", "General"), ("האי", "Island"), ("התראות", "Alerts"), ("הודעות", "Messages"), ("צילום מסך", "Screenshots"), ("כלים", "Tools"), ("שולחן העבודה", "Desktop"), ("מצב משחק", "Game mode"), ("אודות", "About")].iter().enumerate() {
             let (y, on, want) = (row(i as f32), i == page, Want::Page(i));
             if self.hover == Some(want) && !on { g.tile(l, y, r - l, 40.0, 14.0, white(0.05)) }
             let c = if on { INK } else { MUTE };
             let x = if self.he { r - 13.0 - 18.0 } else { l + 13.0 };
             match i {
                 1 => { g.frame(x + 1.0, y + 12.5, 16.0, 14.5, 4.0, 1.5, c); g.fill(&shape::notch(x + 9.0, 8.0, 4.0, 2.0, 1.0, y + 12.5), c) }
-                _ => g.icon(["sliders-horizontal", "", "bell", "message-circle", "crop", "image", "gamepad-2", "info"][i], x, y + 11.0, 18.0, c, false),
+                _ => g.icon(["sliders-horizontal", "", "bell", "message-circle", "crop", "archive", "image", "gamepad-2", "info"][i], x, y + 11.0, 18.0, c, false),
             }
             g.text(self.t(he, en), if self.he { x - 10.0 } else { x + 28.0 }, y + 20.0, 14.5, 600, c, if self.he { At::Right } else { At::Left }, 120.0);
             self.hits.push((want, [l, y, r - l, 40.0]));
@@ -588,6 +590,29 @@ impl Pen {
         g.text(self.t("כל צילום מועתק מיד, אז אפשר להדביק אותו בלי ללחוץ על כלום.", "Each one is copied right away, ready to paste."), x + if self.he { -4.0 } else { 4.0 }, y + 3.0 * ROW + 20.0, 12.5, 400, MUTE, at, 450.0);
         y + 3.0 * ROW + 28.0
     }
+    fn tools(&mut self, g: &mut Gfx, f: &Facts) -> f32 {
+        self.title(g, self.t("כלים", "Tools"));
+        self.head(g, 80.0, self.t("עמודים באי, לצד הבית והמוזיקה", "Pages of the island, beside home and music"));
+        let (mut y, s) = (94.0, &f.set);
+        self.group(g, y, if s.shelf { 2 } else { 1 });
+        self.toggle(g, y, self.t("מדף קבצים", "File shelf"), self.t("גוררים קובץ לקצה העליון של המסך, והוא בהישג יד", "Drag a file to the top of the screen to keep it at hand"), Want::Shelf, s.shelf);
+        if s.shelf { y += ROW; self.pick(g, y, self.t("איך הקבצים נראים", "How the files look"), "", &[(self.t("כרטיסים", "Cards"), Want::List(false), !s.list), (self.t("רשימה", "List"), Want::List(true), s.list)]) }
+        y += ROW + 14.0;
+        self.group(g, y, if s.clips { 3 } else { 1 });
+        self.toggle(g, y, self.t("היסטוריית העתקות", "Copy history"), if f.clips_free { self.t("30 האחרונות. לוחצים והיא מודבקת. גם Ctrl+Alt+V", "The last 30. Press one to paste it. Also Ctrl+Alt+V") } else { self.t("30 האחרונות. הקיצור Ctrl+Alt+V תפוס בתוכנה אחרת", "The last 30. Ctrl+Alt+V is taken by another program") }, Want::Clips, s.clips);
+        if s.clips {
+            self.toggle(g, y + ROW, self.t("נשארת גם אחרי כיבוי", "Stays after a restart"), self.t("שמורה מוצפנת, רק במחשב הזה", "Kept encrypted, only on this computer"), Want::ClipsStay, s.clips_stay);
+            y += 2.0 * ROW;
+            self.words(g, y, self.t("ניקוי ההיסטוריה", "Clear the history"), self.t("מה שנעצת נשאר", "What you pinned stays"), 300.0);
+            self.button(g, y, self.t("נקה", "Clear"), Want::ClipsClear, false);
+        }
+        y += ROW + 14.0;
+        self.group(g, y, 1);
+        self.toggle(g, y, self.t("צליל לכל תוכנה", "Sound of each program"), self.t("ווליום נפרד, ומעבר בין רמקולים לאוזניות", "A volume of its own, and speakers or headphones"), Want::Mixer, s.mixer);
+        y += ROW;
+        if s.clips { let (x, at) = self.start(); g.text(self.t("מה שמנהל סיסמאות מסמן כסודי לא נשמר.", "What a password manager marks as secret is not kept."), x + if self.he { -4.0 } else { 4.0 }, y + 20.0, 12.5, 400, MUTE, at, 450.0); y += 28.0 }
+        y
+    }
     fn desk(&mut self, g: &mut Gfx, f: &Facts, pics: &[Option<ID2D1Bitmap1>; 3]) -> f32 {
         self.title(g, self.t("שולחן העבודה", "Desktop"));
         let y = 76.0;
@@ -674,9 +699,9 @@ impl Pen {
     }
 }
 const ROW: f32 = 56.0;
-const PAGES: usize = 8;
+const PAGES: usize = 9;
 /// The page that shows backgrounds.
-const DESK: usize = 5;
+const DESK: usize = 6;
 const PICTURE: f32 = 86.0;
 /// The large window: free space at both sides, between columns, and above the pages.
 const SIDES: f32 = 40.0;
@@ -706,7 +731,7 @@ pub fn shots(dir: &str, s: f32) -> Result<()> {
     for he in [true, false] {
         for page in 0..PAGES {
             let set = Settings { rtl: he, pic: Pic::Scene("dune"), last: "dune", ..Default::default() };
-            let f = Facts { set, startup: Some(true), updates: true, ready: None, rest: Some(9_437_184), games: noon::games::Notes { last: Some(("hades2".into(), true)), took: Some(1_300_000), ..Default::default() }, now: 52 << 20, free: true, mic_free: true, access: 1, writers: ["WhatsApp", "Outlook", "Chrome", "Discord", "Telegram Desktop", "Microsoft Teams", "Slack", "Spotify"].iter().enumerate().map(|(i, n)| (n.to_string(), i != 7)).collect() };
+            let f = Facts { set, startup: Some(true), updates: true, ready: None, rest: Some(9_437_184), games: noon::games::Notes { last: Some(("hades2".into(), true)), took: Some(1_300_000), ..Default::default() }, now: 52 << 20, free: true, mic_free: true, clips_free: true, access: 1, writers: ["WhatsApp", "Outlook", "Chrome", "Discord", "Telegram Desktop", "Microsoft Teams", "Slack", "Spotify"].iter().enumerate().map(|(i, n)| (n.to_string(), i != 7)).collect() };
             g.rtl = he;
             let mut p = Pen { he, l: 0.0, r: 0.0, hover: None, down: None, hits: vec![], knobs: vec![], k: 1.0, busy: false, first: true };
             unsafe {

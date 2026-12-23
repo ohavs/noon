@@ -40,11 +40,40 @@ pub fn sample(g: &Gfx, view: &str) -> Data {
         blue: match view {
             "b_on" => Some(("האוזניות שלי", Kind::Ears, Some(86), Told::On)), "b_low" => Some(("MX Master 3S", Kind::Mouse, Some(12), Told::Low)), "b_off" => Some(("האוזניות שלי", Kind::Ears, None, Told::Off)), "b_plain" => Some(("Galaxy S24 Ultra של הבית", Kind::Phone, None, Told::On)), _ => None,
         }.map(|(name, kind, battery, told)| Blue { name: name.into(), kind, battery, told }),
-        light: Spring::new(0.7), hushed: view == "h_hushed", sample: false,
+        kit: kit(g, view), light: Spring::new(0.7), hushed: view == "h_hushed", sample: false,
         uses: match view { "h_cam" | "l_cam" | "r_cam" | "g_cam" => noon::gear::uses(vec!["Zoom".into()], vec!["Zoom".into()]), "h_using" | "l_using" => noon::gear::uses(vec![], vec!["Discord".into()]), _ => vec![] },
     }
 }
 
+/// The pages that can be left out, with something on them.
+fn kit(g: &Gfx, view: &str) -> view::kit::Kit {
+    use noon::copies::{Copies, Kind::*};
+    use view::kit::*;
+    let mut k = Kit { ready: [true; 3], list: view.starts_with("k_list"), time: 100_000, over: view == "k_over", ..Default::default() };
+    let small = |id| g.dev.pics.decode(crate::picture::small(id), 320).ok().and_then(|p| g.bitmap(&p).ok());
+    let files: &[(&str, &str)] = &[("D:\\לוגו סופי.psd", "24 MB"), ("D:\\תקציב 2027.xlsx", "88 KB"), ("D:\\גופנים.zip", "6.2 MB"), ("D:\\שקיעה.jpg", "3.4 MB"), ("D:\\חוזה חתום של הדירה ברחוב האלון.pdf", "1.8 MB"), ("D:\\טיול", "-"), ("E:\\Summer mix.mp3", "8.1 MB"), ("E:\\old.docx", "?"), ("D:\\x.torrent", "12 KB"), ("D:\\setup.exe", "90 MB")];
+    let n = match view { "k_shelf" | "k_drag" => 3, "k_list" => 4, "k_many" | "k_list_many" => 10, _ => 0 };
+    for (p, s) in &files[..n] { k.files.push(Filed { path: p.to_string(), size: Some(s.to_string()), there: *s != "?", dir: *s == "-", art: if p.ends_with("jpg") { small("dune") } else { None } }) }
+    if view.starts_with("k_clip") {
+        let mut c = Copies::default();
+        let words = ["נפגשים ב-10:30 בלובי, קומה 2", "example.com/plan", "#FF9A62", "", "רחוב האלון 14, דירה 6", "#1D2A36", "https://example.org/trip/2027/long-way-round?from=here&to=there", "תודה על המהירות! אחזור עם תשובה עד מחר בצהריים, ואם יהיה צורך נקבע שיחה קצרה עם כולם בשבוע הבא.", "D:\\תקציב 2027.xlsx\nD:\\a.pdf", "Meeting notes: ship on Tuesday"];
+        for (i, w) in words.iter().enumerate().rev() { c.add(match i { 3 => Picture, 8 => Files, _ => noon::copies::kind(w) }, w.to_string(), (0, 0), 100_000 - [40, 250, 730, 1300, 3700, 4000, 7300, 9000, 30_000, 90_000][i]); }
+        let id = c.all[4].id;
+        c.pin(id);
+        if view == "k_clip_none" { c.all.clear() }
+        k.clips = c.all.into_iter().map(|c| Copied { art: if c.kind == Picture { small("lake") } else { None }, c }).collect();
+        if view == "k_clip_find" { (k.find, k.typing) = ("example".into(), true) }
+    }
+    if view.starts_with("k_mix") {
+        k.voices = [("Spotify", 0.8, false), ("Google Chrome", 0.45, false), ("Discord", 0.65, true), ("Hades II", 0.3, false)].map(|(n, level, mute)| Voice { key: n.into(), name: n.into(), level, mute }).into();
+        if view == "k_mix_none" { k.voices.clear() }
+        k.outs = [("speaker", "רמקולים"), ("headphones", "אוזניות"), ("monitor", "מסך")].iter().enumerate().map(|(i, (icon, n))| Out { id: String::new(), icon, name: n.to_string(), on: i == 1 }).collect();
+        if view == "k_mix_long" { for (o, n) in k.outs.iter_mut().zip(["Realtek High Definition Audio", "WH-1000XM4", "NVIDIA HDMI Output"]) { o.name = n.into() } }
+    }
+    k.many = [k.files.len(), k.clips.len(), k.voices.len()];
+    k.sift();
+    k
+}
 /// Messages to show.
 fn pile(view: &str) -> noon::toast::Pile {
     let mut p = noon::toast::Pile::default();
@@ -74,6 +103,7 @@ pub fn run(dir: &str, scale: f32, after: Option<f64>) -> Result<()> {
     let (inner, out) = (g.target(w, h)?, g.target(w, h)?);
     for name in ["home", "music", "focus", "r_idle", "r_music", "r_timer", "r_both", "h_vol", "h_chg", "h_low", "h_lang", "h_caps", "h_num", "h_game", "h_done", "h_update", "h_note", "h_shot", "h_shots", "h_pick", "h_count", "quiet", "line", "l_music", "l_timer", "l_pill",
         "music_wave", "music_dots", "r_wave", "r_dots", "t_long", "t_mixed", "t_short", "t_many", "t_veil", "t_code", "t_copied", "b_on", "b_low", "b_off", "b_plain", "h_light", "h_mic", "h_hushed", "h_cam", "h_using", "l_cam", "l_using", "r_cam", "g_cam",
+        "k_drop", "k_over", "k_none", "k_shelf", "k_many", "k_list", "k_list_many", "k_clip", "k_clip_find", "k_clip_none", "k_mix", "k_mix_long", "k_mix_none", "k_music", "e_k_drop", "e_k_shelf", "e_k_list", "e_k_clip", "e_k_mix",
         "e_t_mixed", "e_t_many", "e_t_code", "e_b_on", "e_b_off", "e_h_light", "e_h_mic", "e_h_using", "e_l_cam", "e_music"] {
         // The same in English, from left to right.
         let (file, name) = (name, name.strip_prefix("e_").unwrap_or(name));
@@ -86,11 +116,16 @@ pub fn run(dir: &str, scale: f32, after: Option<f64>) -> Result<()> {
         if let Some(b) = &d.blue { m.blue = match b.told { Told::Off => (300.0, 58.0), _ if b.battery.is_none() => (310.0, 74.0), _ => (360.0, 82.0) } }
         if name == "g_cam" { m.tuck = Tuck::Gone; m.settle() }
         if name.starts_with('l') { m.tuck = Tuck::Line; m.pill = name == "l_pill"; m.settle() }
+        if name.starts_with("k_") { m.tools = [true; 3]; m.tall = d.kit.tall() }
         let mut t = 0.0;
         let mut go = |m: &mut Model, secs: f64| { let end = t + secs; while t < end { t += 1.0 / 120.0; m.tick(t, 1.0 / 120.0); } t };
         m.activity(d.media.is_some(), matches!(name, "r_timer" | "r_both" | "focus" | "l_timer" | "l_cam"), 0.0);
         let now = go(&mut m, 2.0);
         match name {
+            "k_drop" | "k_over" => m.hud(Hud::Drop, now), "k_music" => m.open(Page::Music, true, now),
+            n if n.starts_with("k_clip") => m.open(Page::Clips, true, now),
+            n if n.starts_with("k_mix") => m.open(Page::Sound, true, now),
+            n if n.starts_with("k_") => m.open(Page::Shelf, true, now),
             "home" | "quiet" => m.open(Page::Home, true, now),
             "t_long" | "t_mixed" | "t_short" | "t_many" | "t_veil" | "t_code" | "t_copied" => m.hud(Hud::Toast, now), "b_on" | "b_low" | "b_off" | "b_plain" => m.hud(Hud::Blue, now),
             "h_light" => m.hud(Hud::Light, now), "h_mic" | "h_hushed" => m.hud(Hud::Mic, now), "h_cam" | "h_using" => m.hud(Hud::Using, now),

@@ -2,8 +2,14 @@
 use crate::motion::{FLY, Spring, lerp, progress};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Page { Home, Music, Focus }
-pub const PAGES: [Page; 3] = [Page::Home, Page::Music, Page::Focus];
+pub enum Page { Home, Music, Focus,
+    /// Files at hand, what was copied lately, and the sound of each program. Each is there only if it is wanted.
+    Shelf, Clips, Sound }
+pub const PAGES: [Page; 6] = [Page::Home, Page::Music, Page::Focus, Page::Shelf, Page::Clips, Page::Sound];
+impl Page {
+    /// Which of the pages that can be left out this is.
+    pub fn tool(self) -> Option<usize> { match self { Self::Shelf => Some(0), Self::Clips => Some(1), Self::Sound => Some(2), _ => None } }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Rest { Idle, Music, Timer }
@@ -13,14 +19,16 @@ pub enum Hud { Volume, Charge, Unplugged, LowBattery, Lang, Caps, Num, Game, Tim
     /// Screenshots that were just taken; choosing what to take; and the seconds before it.
     Shot, Pick, Count,
     /// A message of another program; a Bluetooth device; the brightness; the microphone; who uses it or the camera.
-    Toast, Blue, Light, Mic, Using }
+    Toast, Blue, Light, Mic, Using,
+    /// Something is being dragged here and can be let go.
+    Drop }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum View { Rest(Rest), Page(Page), Hud(Hud) }
 
 impl View {
     /// Has buttons of its own: the mouse on it opens no page, and it stays as long as the mouse does.
-    pub fn asks(self) -> bool { matches!(self, View::Hud(Hud::Update | Hud::Shot | Hud::Pick | Hud::Count | Hud::Toast | Hud::Light | Hud::Mic | Hud::Using)) }
+    pub fn asks(self) -> bool { matches!(self, View::Hud(Hud::Update | Hud::Shot | Hud::Pick | Hud::Count | Hud::Toast | Hud::Light | Hud::Mic | Hud::Using | Hud::Drop)) }
 }
 
 /// Elements that fly from one view to the next instead of fading.
@@ -82,6 +90,10 @@ pub struct Model {
     pub toast: (f32, f32), pub blue: (f32, f32), pub using: f32, pub band: f32,
     /// The little drop beside the island: somebody uses the camera or the microphone.
     pub dot: bool, pub p: Spring,
+    /// Which of the pages that can be left out are there, how high they are now, and whether the open one is being written in: then it stays.
+    pub tools: [bool; 3], pub tall: [f32; 3], pub held: bool,
+    /// The page to come back to, after one that was opened for a moment.
+    back: Option<Page>,
     up: Option<f64>,
     pinned: bool, open_at: Option<f64>, close_at: Option<f64>, hud_until: Option<f64>,
 }
@@ -95,7 +107,7 @@ impl Model {
             w: Spring::new(184.0), h: Spring::new(0.0), r: Spring::new(10.0), e: Spring::new(10.0), y: Spring::new(0.0), b: Spring::new(0.0), o: Spring::new(0.0),
             view: View::Rest(Rest::Idle), born: -9.0, dir: 0.0, from_rest: false, old: None, fly: [None; 2],
             page: Page::Home, prev_page: None, rest: Rest::Idle, split: false, pill: false, rtl, hidden: false, calm: false,
-            inside: false, drag: false, turned: -9.0, tuck: Tuck::Full, by_click: false, stay: 1.0, shots: 470.0, toast: (470.0, 88.0), blue: (360.0, 82.0), using: 340.0, band: 0.0, dot: false, p: Spring::new(0.0), up: None, pinned: false, open_at: None, close_at: None, hud_until: None,
+            inside: false, drag: false, turned: -9.0, tuck: Tuck::Full, by_click: false, stay: 1.0, shots: 470.0, toast: (470.0, 88.0), blue: (360.0, 82.0), using: 340.0, band: 0.0, dot: false, p: Spring::new(0.0), tools: [false; 3], tall: [176.0, 290.0, 234.0], held: false, back: None, up: None, pinned: false, open_at: None, close_at: None, hud_until: None,
         };
         m.aim();
         m
@@ -108,6 +120,9 @@ impl Model {
             View::Page(Page::Home) => (650.0, 226.0),
             View::Page(Page::Music) => (470.0, 236.0 + self.band),
             View::Page(Page::Focus) => (560.0, 214.0),
+            View::Page(Page::Shelf) => (620.0, self.tall[0]),
+            View::Page(Page::Clips) => (690.0, self.tall[1]),
+            View::Page(Page::Sound) => (600.0, self.tall[2]),
             View::Hud(Hud::Volume) => (320.0, 46.0),
             View::Hud(Hud::Lang) => (200.0, 40.0),
             View::Hud(Hud::Caps | Hud::Num) => (216.0, 40.0),
@@ -122,8 +137,19 @@ impl Model {
             View::Hud(Hud::Light) => (340.0, 50.0),
             View::Hud(Hud::Mic) => (286.0, 50.0),
             View::Hud(Hud::Using) => (self.using, 58.0),
+            View::Hud(Hud::Drop) => (470.0, 132.0),
             View::Hud(_) => (268.0, 40.0),
         }
+    }
+    /// The pages that are there, in their order.
+    pub fn pages(&self) -> impl Iterator<Item = Page> { let t = self.tools; PAGES.into_iter().filter(move |p| p.tool().is_none_or(|i| t[i])) }
+    /// Which of the pages that can be left out are there from now on.
+    pub fn offer(&mut self, tools: [bool; 3], now: f64) {
+        self.tools = tools;
+        let gone = |p: Page| p.tool().is_some_and(|i| !tools[i]);
+        if gone(self.page) { self.page = Page::Home }
+        self.back = self.back.filter(|p| !gone(*p));
+        if let View::Page(p) = self.view && gone(p) { self.close(now) }
     }
     pub fn is_open(&self) -> bool { matches!(self.view, View::Page(_)) }
     /// Out of the way: only the line, or nothing.
@@ -211,13 +237,16 @@ impl Model {
         self.aim();
     }
     pub fn open(&mut self, p: Page, pin: bool, now: f64) {
-        self.pinned = pin;
+        (self.pinned, self.back) = (pin, None);
         (self.hud_until, self.open_at, self.close_at) = (None, None, None);
         self.show(View::Page(p), now);
     }
+    /// Opens one for a moment. The next time the mouse comes, the one from before is there.
+    pub fn visit(&mut self, p: Page, pin: bool, now: f64) { let was = self.back.unwrap_or(self.page); self.open(p, pin, now); self.back = Some(was) }
     pub fn close(&mut self, now: f64) {
         (self.hud_until, self.open_at, self.close_at) = (None, None, None);
-        self.pinned = false;
+        (self.pinned, self.held) = (false, false);
+        if let Some(p) = self.back.take() { self.page = p }
         self.show(View::Rest(self.rest), now);
         self.aim();
     }
@@ -225,12 +254,12 @@ impl Model {
     pub fn hud(&mut self, h: Hud, now: f64) {
         let small = matches!(h, Hud::Lang | Hud::Caps | Hud::Num);
         // Screenshots are asked for, so they may take the place of a page. While one is being taken nothing else talks.
-        let shot = matches!(h, Hud::Shot | Hud::Pick | Hud::Count);
-        if self.is_open() && !shot || self.hidden && small || matches!(self.view, View::Hud(Hud::Pick | Hud::Count)) && !shot || matches!(self.view, View::Hud(Hud::Shot | Hud::Toast)) && small { return }
+        let shot = matches!(h, Hud::Shot | Hud::Pick | Hud::Count | Hud::Drop);
+        if self.is_open() && !shot || self.hidden && small || matches!(self.view, View::Hud(Hud::Pick | Hud::Count | Hud::Drop)) && !shot || matches!(self.view, View::Hud(Hud::Shot | Hud::Toast)) && small { return }
         // Nor does one that the mouse is on give way to one that comes by itself.
         if self.inside && self.view.asks() && View::Hud(h) != self.view && matches!(h, Hud::Toast | Hud::Blue | Hud::Using) { return }
         if shot { (self.open_at, self.close_at, self.pinned) = (None, None, false) }
-        self.hud_until = Some(now + match h { h if self.inside && View::Hud(h).asks() && h != Hud::Update => 1e9, Hud::Toast => 6.0 * self.stay.max(1.0) as f64, Hud::Blue => 4.0 * self.stay.max(1.0) as f64, Hud::Using => 3.2, Hud::Mic => 2.2, Hud::Shot => 6.5 * self.stay.max(1.0) as f64, Hud::Pick | Hud::Count => 1e9, Hud::TimerDone => 6.0, Hud::Update => 9.0, Hud::Note => 3.2, Hud::Game => GAME_SAYS, Hud::Lang | Hud::Caps | Hud::Num => 1.4 * self.stay as f64, Hud::Volume => 1.7 * self.stay as f64, _ => 2.6 * self.stay as f64 });
+        self.hud_until = Some(now + match h { h if self.inside && View::Hud(h).asks() && h != Hud::Update => 1e9, Hud::Toast => 6.0 * self.stay.max(1.0) as f64, Hud::Blue => 4.0 * self.stay.max(1.0) as f64, Hud::Using => 3.2, Hud::Mic => 2.2, Hud::Shot => 6.5 * self.stay.max(1.0) as f64, Hud::Pick | Hud::Count | Hud::Drop => 1e9, Hud::TimerDone => 6.0, Hud::Update => 9.0, Hud::Note => 3.2, Hud::Game => GAME_SAYS, Hud::Lang | Hud::Caps | Hud::Num => 1.4 * self.stay as f64, Hud::Volume => 1.7 * self.stay as f64, _ => 2.6 * self.stay as f64 });
         self.show(View::Hud(h), now);
     }
     /// Picks what the closed notch shows from what is really going on.
@@ -284,10 +313,12 @@ impl Model {
             }
         } else {
             self.open_at = None;
-            if self.view.asks() { self.hud_until = match self.view { View::Hud(Hud::Pick | Hud::Count) => None, View::Hud(Hud::Using) => Some(now + 0.35), View::Hud(Hud::Light | Hud::Mic) => Some(now + 1.2), _ => Some(now + 2.5) }; return }
-            if self.is_open() { if !self.pinned { self.close_at = Some(now + if now - self.turned < 1.2 { 2.4 } else { 0.26 }) } } else { self.aim() }
+            if self.view.asks() { self.hud_until = match self.view { View::Hud(Hud::Pick | Hud::Count | Hud::Drop) => None, View::Hud(Hud::Using) => Some(now + 0.35), View::Hud(Hud::Light | Hud::Mic) => Some(now + 1.2), _ => Some(now + 2.5) }; return }
+            if self.is_open() { if !self.pinned && !self.held { self.close_at = Some(now + if now - self.turned < 1.2 { 2.4 } else { 0.26 }) } } else { self.aim() }
         }
     }
+    /// Closes then, unless the mouse comes to it.
+    pub fn leave(&mut self, at: f64) { if !self.inside { self.close_at = Some(at) } }
     pub fn click_outside(&mut self, now: f64) { if self.is_open() && !self.drag { self.inside = false; self.close(now) } }
 
     /// Moves everything on. Returns true while something is still moving.
@@ -554,5 +585,44 @@ mod tests {
     fn timer_counts_and_reports_once() {
         let mut t = Timer { total: 2.0, left: 2.0, run: true, mode: 0 };
         assert!(!t.tick(1.5) && t.tick(1.0) && !t.tick(1.0));
+    }
+    #[test]
+    fn a_page_opened_for_a_moment_leaves_the_one_before() {
+        let (mut m, mut t) = (Model::new(true), 0.0);
+        run(&mut m, &mut t, 1.0);
+        m.offer([true, false, true], t);
+        assert_eq!(m.pages().collect::<Vec<_>>(), [Page::Home, Page::Music, Page::Focus, Page::Shelf, Page::Sound]);
+        m.open(Page::Music, false, t);
+        m.close(t);
+        m.visit(Page::Shelf, true, t);
+        m.visit(Page::Shelf, true, t);
+        assert_eq!(m.view, View::Page(Page::Shelf));
+        m.close(t);
+        assert_eq!(m.page, Page::Music);
+        // Chosen by hand it is the one to come back to.
+        m.open(Page::Shelf, false, t);
+        m.close(t);
+        assert_eq!(m.page, Page::Shelf);
+        m.open(Page::Shelf, false, t);
+        m.offer([false; 3], t);
+        assert_eq!((m.page, m.is_open()), (Page::Home, false));
+    }
+    #[test]
+    fn written_in_it_stays_and_a_drag_is_not_disturbed() {
+        let (mut m, mut t) = (Model::new(true), 0.0);
+        m.offer([true; 3], t);
+        m.open(Page::Clips, false, t);
+        run(&mut m, &mut t, 1.0);
+        m.pointer(Some((0.0, 20.0)), t);
+        m.held = true;
+        m.pointer(None, t);
+        run(&mut m, &mut t, 3.0);
+        assert!(m.is_open());
+        m.close(t);
+        assert!(!m.held);
+        m.hud(Hud::Drop, t);
+        for h in [Hud::Volume, Hud::Toast, Hud::Caps, Hud::Charge] { m.hud(h, t); }
+        run(&mut m, &mut t, 9.0);
+        assert_eq!(m.view, View::Hud(Hud::Drop));
     }
 }

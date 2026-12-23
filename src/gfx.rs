@@ -161,8 +161,29 @@ impl Pics {
         unsafe {
             let s = self.0.CreateStream()?;
             s.InitializeFromFilename(&HSTRING::from(path.as_os_str()), windows::Win32::Foundation::GENERIC_WRITE.0)?;
+            self.write(&s.cast()?, w, h)
+        }
+    }
+    /// The same picture as such a file, but only in memory.
+    pub fn pack(&self, p: &Pixels) -> Result<Vec<u8>> {
+        unsafe {
+            let s = windows::Win32::UI::Shell::SHCreateMemStream(None).ok_or_else(windows::core::Error::empty)?;
+            let mut f = self.write(&s, p.w, p.h)?;
+            f.rows(&p.data, p.w as usize * 4)?;
+            f.end()?;
+            let mut n = 0;
+            s.Seek(0, windows::Win32::System::Com::STREAM_SEEK_CUR, Some(&mut n))?;
+            s.Seek(0, windows::Win32::System::Com::STREAM_SEEK_SET, None)?;
+            let (mut out, mut got) = (vec![0u8; n as usize], 0);
+            s.Read(out.as_mut_ptr().cast(), out.len() as u32, Some(&mut got)).ok()?;
+            out.truncate(got as usize);
+            Ok(out)
+        }
+    }
+    fn write(&self, s: &windows::Win32::System::Com::IStream, w: u32, h: u32) -> Result<Png> {
+        unsafe {
             let e = self.0.CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null())?;
-            e.Initialize(&s, WICBitmapEncoderNoCache)?;
+            e.Initialize(s, WICBitmapEncoderNoCache)?;
             let mut f = None;
             e.CreateNewFrame(&mut f, std::ptr::null_mut())?;
             let f = f.ok_or_else(windows::core::Error::empty)?;
@@ -394,6 +415,8 @@ impl Gfx {
         let r = r.min(w / 2.0).min(h / 2.0);
         unsafe { self.dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: rect(x, y, w, h), radiusX: r, radiusY: r }, self.ink(c)) }
     }
+    /// A frame of short dashes.
+    pub fn dashed(&self, x: f32, y: f32, w: f32, h: f32, r: f32, line: f32, c: Rgba) { unsafe { self.dc.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: rect(x, y, w, h), radiusX: r, radiusY: r }, self.ink(c), line, &self.dash) } }
     pub fn frame(&self, x: f32, y: f32, w: f32, h: f32, r: f32, line: f32, c: Rgba) {
         unsafe { self.dc.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: rect(x, y, w, h), radiusX: r, radiusY: r }, self.ink(c), line, None) }
     }
@@ -464,6 +487,35 @@ impl Gfx {
             Some((l, wd))
         }
     }
+    /// Words over a few lines from the reading start of a box, `n` at most. What does not fit ends in dots.
+    pub fn block(&self, s: &str, x: f32, y: f32, w: f32, n: usize, size: f32, weight: u32, c: Rgba) {
+        // Its place among the other texts: no line is ever this wide.
+        let key = (s.to_string(), (size * 10.0) as u32 * 10000 + weight, 100_000 + w as u32 * 20 + n as u32 * 2 + self.rtl as u32);
+        let known = self.texts.borrow().get(&key).map(|l| l.0.clone());
+        let l = known.or_else(|| unsafe {
+            let f = self.dev.ty.dwrite.CreateTextFormat(w!("Google Sans"), &self.dev.ty.fonts, DWRITE_FONT_WEIGHT(weight as i32), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("he-IL")).ok()?;
+            let rtl = leans(s);
+            f.SetWordWrapping(if n == 1 { DWRITE_WORD_WRAPPING_CHARACTER } else { DWRITE_WORD_WRAPPING_EMERGENCY_BREAK }).ok()?;
+            f.SetReadingDirection(if rtl { DWRITE_READING_DIRECTION_RIGHT_TO_LEFT } else { DWRITE_READING_DIRECTION_LEFT_TO_RIGHT }).ok()?;
+            f.SetTextAlignment(if rtl == self.rtl { DWRITE_TEXT_ALIGNMENT_LEADING } else { DWRITE_TEXT_ALIGNMENT_TRAILING }).ok()?;
+            let mut t: Vec<u16> = s.encode_utf16().collect();
+            loop {
+                let l = self.dev.ty.dwrite.CreateTextLayout(&t, &f, w, 1000.0).ok()?;
+                let mut lines = [DWRITE_LINE_METRICS::default(); 40];
+                let mut all = 0;
+                let _ = l.GetLineMetrics(Some(&mut lines), &mut all);
+                if all as usize <= n { self.texts.borrow_mut().insert(key.clone(), (l.clone(), w)); return Some(l) }
+                let end = lines[..n].iter().map(|l| l.length as usize).sum::<usize>().min(t.len());
+                // Room for the dots, and never half a letter.
+                let mut end = end.min(t.len() - 1).saturating_sub(2);
+                while end > 0 && (t[end - 1] == 32 || (0xd800..0xdc00).contains(&t[end - 1])) { end -= 1 }
+                t.truncate(end);
+                t.push(0x2026);
+                if end == 0 { return None }
+            }
+        });
+        if let Some(l) = l { unsafe { self.dc.DrawTextLayout(v2((x, y)), &l, self.ink(c), D2D1_DRAW_TEXT_OPTIONS_NONE) } }
+    }
     /// Breaks words into two lines where they fit. The second keeps the direction of the whole.
     pub fn split(&self, s: &str, size: f32, weight: u32, max: f32) -> (String, String) {
         if self.width(s, size, weight) <= max { return (s.into(), String::new()) }
@@ -502,10 +554,33 @@ impl Gfx {
             if let Ok(b) = self.dc.CreateBitmapBrush(inner, Some(&p), Some(&D2D1_BRUSH_PROPERTIES { opacity: 1.0, transform: m(k, 0.0, 0.0, k, 0.0, 0.0) })) { self.dc.FillGeometry(path, &b, None) }
         }
     }
-    pub fn clip(&mut self, x: f32, y: f32, w: f32, h: f32, f: impl FnOnce(&mut Self)) {
-        unsafe { self.dc.PushAxisAlignedClip(&rect(x, y, w, h), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE) }
-        f(self);
-        unsafe { self.dc.PopAxisAlignedClip() }
+    pub fn clip(&mut self, x: f32, y: f32, w: f32, h: f32, f: impl FnOnce(&mut Self)) { self.push(x, y, w, h); f(self); self.pop() }
+    /// From here on only what lies in this box is drawn, until `pop`.
+    pub fn push(&self, x: f32, y: f32, w: f32, h: f32) { unsafe { self.dc.PushAxisAlignedClip(&rect(x, y, w, h), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE) } }
+    pub fn pop(&self) { unsafe { self.dc.PopAxisAlignedClip() } }
+    /// Draws something small aside, as large as said, and hands over the picture.
+    pub fn aside(&mut self, w: u32, h: u32, f: impl FnOnce(&mut Self)) -> Result<Pixels> {
+        let (out, keep, a) = (self.target(w, h)?, self.xf, self.alpha);
+        unsafe {
+            self.dc.SetTarget(&out);
+            self.dc.BeginDraw();
+            self.set(shift(0.0, 0.0));
+            self.alpha = 1.0;
+            self.dc.Clear(None);
+            f(self);
+            let done = self.dc.EndDraw(None, None);
+            self.dc.SetTarget(None);
+            self.alpha = a;
+            self.set(keep);
+            done?;
+            let cpu = self.dc.CreateBitmap(D2D_SIZE_U { width: w, height: h }, None, 0, &props(D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW))?;
+            cpu.CopyFromBitmap(None, &out, None)?;
+            let m = cpu.Map(D2D1_MAP_OPTIONS_READ)?;
+            let mut data = Vec::with_capacity((w * h * 4) as usize);
+            for y in 0..h { data.extend_from_slice(std::slice::from_raw_parts(m.bits.add((y * m.pitch) as usize), (w * 4) as usize)) }
+            cpu.Unmap()?;
+            Ok(Pixels { w, h, data })
+        }
     }
     /// Only what lies inside of a shape is drawn, all of it as see-through as `alpha` says. Costs more than `clip`, so only while something moves.
     pub fn within(&mut self, segs: &[Seg], alpha: f32, f: impl FnOnce(&mut Self)) {

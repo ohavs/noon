@@ -39,7 +39,7 @@ impl Shots {
                 Ask::Keep => if let Some(s) = n.d.shots.last().filter(|s| s.ready) { snap::save(n.post.clone(), s.best().into()) },
                 Ask::Carry(i) => if let Some(s) = n.d.shots.get(i as usize).filter(|s| s.ready) {
                     unsafe { let _ = ReleaseCapture(); }
-                    match snap::carry(s.best(), &s.thumb) { Ok(_) => {} Err(e) => log(&format!("dragging: {e:?}")) }
+                    match crate::drop::carry(&[s.best()], &s.thumb, || {}) { Ok(_) => {} Err(e) => log(&format!("dragging: {e:?}")) }
                     n.here();
                 },
                 Ask::Clear => { let k = n.d.shots.len().saturating_sub(1); n.d.shots.drain(..k); n.lay(); n.m.close(now) }
