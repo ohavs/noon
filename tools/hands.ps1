@@ -39,7 +39,7 @@ function Dark($x, $y) {
 }
 # Waits for something to come down at the top of the screen, and says how long it took.
 function Alert($what) {
-  $t = [Diagnostics.Stopwatch]::StartNew(); while (!(Dark ($mid - 60) 8) -and $t.ElapsedMilliseconds -lt 3000) { Start-Sleep -Milliseconds 20 }
+  $t = [Diagnostics.Stopwatch]::StartNew(); while (!(Dark $mid 6) -and $t.ElapsedMilliseconds -lt 3000) { Start-Sleep -Milliseconds 20 }
   Note "Alert for $what after" "$($t.ElapsedMilliseconds) ms"; if ($t.ElapsedMilliseconds -ge 3000) { $script:bad += "no alert for $what" }
   Start-Sleep -Milliseconds 500; Shot "3-$what"
 }

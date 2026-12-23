@@ -35,7 +35,7 @@ if (!(Dark $mid 1)) { $bad += 'the line is gone while the settings are open' }
 Pref 640 150; Shot '4-island'
 # Turning an alert off and on shows it on the island.
 Pref 640 196; Pref 75 256; Pref 75 256; Shot '4-alerts'
-if (!(Dark ($mid - 60) 8)) { $bad += 'turning an alert on did not show it' }
+if (!(Dark $mid 6)) { $bad += 'turning an alert on did not show it' }
 Start-Sleep 3
 Pref 640 242; Pref 275 200; Start-Sleep 2; Shot '4-night'
 Pref 75 200; Start-Sleep 2; Shot '4-own'; Pref 275 200; Start-Sleep 1
