@@ -1,6 +1,6 @@
 //! Puts the parts together: settings, the notch, the desktop layer and the report.
 use crate::desk::{Layer, Painter, Pic, Scene, Way};
-use crate::gfx::{Device, Need};
+use crate::gfx::{CARD, Device, Need};
 use crate::prefs::{self, Facts, Prefs, Want};
 use crate::studio::Studio;
 use crate::win::{self, Ev, Item, Manner, Notch};
@@ -39,8 +39,8 @@ fn tell(s: &str) { unsafe { MessageBoxW(None, &HSTRING::from(s), w!("Noon"), MB_
 fn keep(name: &str, text: &str) { let p = folder().join(name); let t = p.with_extension("new"); if std::fs::write(&t, text).is_ok() { let _ = std::fs::rename(&t, &p); } }
 
 #[derive(Clone, Copy, PartialEq)]
-pub struct Settings { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub click: bool, pub volume: bool, pub lang: bool, pub power: bool, pub song: bool, pub desk: bool, pub pic: Pic, pub motion: bool, pub auto: bool }
-impl Default for Settings { fn default() -> Self { Self { rtl: true, pill: false, tuck: Tuck::Line, click: false, volume: true, lang: true, power: true, song: true, desk: true, pic: Pic::Dawn, motion: false, auto: true } } }
+pub struct Settings { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub click: bool, pub volume: bool, pub lang: bool, pub power: bool, pub song: bool, pub desk: bool, pub pic: Pic, pub motion: bool, pub auto: bool, pub card: bool }
+impl Default for Settings { fn default() -> Self { Self { rtl: true, pill: false, tuck: Tuck::Line, click: false, volume: true, lang: true, power: true, song: true, desk: true, pic: Pic::Dawn, motion: false, auto: true, card: false } } }
 impl Settings {
     fn read(text: &str) -> Self {
         let mut s = Self::default();
@@ -59,6 +59,7 @@ impl Settings {
                 "desk" => s.desk = on,
                 "motion" => s.motion = v == "on",
                 "updates" => s.auto = on,
+                "card" => s.card = v == "on",
                 "picture" => s.pic = match v { "night" => Pic::Night, "own" => Pic::Own, _ => Pic::Dawn },
                 _ => {}
             }
@@ -70,7 +71,7 @@ impl Settings {
         [
             ("language", if self.rtl { "he" } else { "en" }), ("shape", if self.pill { "pill" } else { "attached" }), ("rest", match self.tuck { Tuck::Line => "line", Tuck::Gone => "hidden", Tuck::Full => "full" }), ("opens", if self.click { "click" } else { "hover" }),
             ("volume", on(self.volume)), ("keyboard", on(self.lang)), ("power", on(self.power)), ("song", on(self.song)),
-            ("desk", on(self.desk)), ("picture", match self.pic { Pic::Dawn => "dawn", Pic::Night => "night", Pic::Own => "own" }), ("motion", on(self.motion)), ("updates", on(self.auto)),
+            ("desk", on(self.desk)), ("picture", match self.pic { Pic::Dawn => "dawn", Pic::Night => "night", Pic::Own => "own" }), ("motion", on(self.motion)), ("updates", on(self.auto)), ("card", on(self.card)),
         ].iter().map(|(k, v)| format!("{k} {v}\n")).collect()
     }
     fn write(&self) { keep("settings.txt", &self.text()) }
@@ -155,11 +156,11 @@ impl App {
         let mb = |b: usize| b as f64 / 1048576.0;
         if let Some((r, a)) = self.rest { s += &format!("Memory at rest: {:.1} MB, with what Windows put aside {:.1} MB\n", mb(r), mb(a)) }
         s += &format!("Memory now: {:.1} MB, with what Windows put aside {:.1} MB\n", mb(now), mb(all));
-        if self.frames.len() > 20 {
-            let mut f = self.frames.clone();
+        for (what, all) in [("Motion", &self.frames), ("Drawing", &n.drew)] {
+            let mut f = all.clone();
             f.sort_by(f32::total_cmp);
             let at = |p: f32| f[((f.len() - 1) as f32 * p) as usize];
-            s += &format!("Motion: {} frames, usual {:.1} ms, slowest 1% {:.1} ms\n", f.len(), at(0.5), at(0.99));
+            if !f.is_empty() { s += &format!("{what}: {} frames, usual {:.1} ms, slowest tenth {:.1} ms, slowest 1% {:.1} ms\n", f.len(), at(0.5), at(0.9), at(0.99)) }
         }
         match &self.layer {
             Some(l) => {
@@ -225,6 +226,7 @@ impl App {
             Want::Desk => s.desk ^= true,
             Want::Pic(p) => (s.pic, s.desk) = (p, true),
             Want::Motion => s.motion ^= true,
+            Want::Card => s.card ^= true,
             Want::Auto => { s.auto ^= true; update::AUTO.store(s.auto, std::sync::atomic::Ordering::Relaxed) }
             Want::Startup => setup::start_with_windows(!setup::starts_with_windows()),
             Want::Check => if let Some(a) = &self.ask { let _ = a.send(()); },
@@ -240,6 +242,11 @@ impl App {
         if set == was { return }
         set.write();
         if set.manner() != was.manner() { n.behave(set.manner()) }
+        if set.card != was.card {
+            CARD.store(set.card, std::sync::atomic::Ordering::Relaxed);
+            n.rebuild();
+            if set.motion { self.layer(now) }
+        }
         if (set.desk, set.pic, set.motion) != (was.desk, was.pic, was.motion) { if set.motion != was.motion { self.tried.clear() } self.layer(now) }
         else if set.rtl != was.rtl && let Some(l) = &mut self.layer { l.plan().he = set.rtl; if let Err(e) = l.refresh() { log(&format!("desktop: {e:?}")) } }
     }
@@ -284,6 +291,7 @@ pub fn start() -> Result<()> {
     if let Some(i) = has("--settings-shot") { return prefs::shots(get(i + 1), get(i + 2).parse().unwrap_or(1.0)) }
     setup::follow_first_test();
     let set = Settings::read(&std::fs::read_to_string(folder().join("settings.txt")).unwrap_or_default());
+    CARD.store(set.card, std::sync::atomic::Ordering::Relaxed);
     let quiet = has("--quiet").is_some();
     if has("--uninstall").is_some() { return remove(set.rtl, quiet) }
     if has("--install").is_some() && quiet { return settle(setup::install(true, set.rtl)) }

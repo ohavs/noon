@@ -243,7 +243,7 @@ pub struct Notch {
     scale: f32, mid: i32, top: i32, t0: Instant, last: f64, minute: (u16, u16), art: Option<Vec<u8>>, tint: Rgba, tag: f32, looks: u32, shown: bool,
     audio: Option<Audio>, orders: Sender<Order>, pub post: Post, news: Receiver<News>, lang: u16, plugged: Option<(u8, bool)>, dirty: bool, front: isize, seen: bool, beat: f64, level: f32, quiet: Option<f64>, gap: Option<f32>,
     /// When it came to rest, when to give memory back, and what is known about the card.
-    rest_at: Option<f64>, trim_at: Option<f64>, pub card: String, pub woke: Vec<f32>,
+    rest_at: Option<f64>, trim_at: Option<f64>, pub card: String, pub woke: Vec<f32>, pub drew: Vec<f32>,
 }
 
 enum Pace { Full, Easy, Until(f64), Sleep }
@@ -278,7 +278,7 @@ impl Notch {
         let mut n = Self {
             stage: None, line, line_on: false, feel, felt: RECT::default(), plain, sharp: false, how, m, d, hits: vec![], at: (0.0, -99.0), last_move: None, scale, mid, top, t0: Instant::now(), last: 0.0, minute: (99, 99), art: None, tint: hex(0x8fb4ff, 1.0), tag: 0.0, looks: 0, shown: true,
             audio, orders: services::music(post.clone()), post, news, lang: services::keyboard().unwrap_or(0), plugged: battery, dirty: true, front: 0, seen: false, beat: 0.0, level: 0.0, quiet: None, gap: None,
-            rest_at: None, trim_at: Some(3.0), card: String::new(), woke: vec![],
+            rest_at: None, trim_at: Some(3.0), card: String::new(), woke: vec![], drew: vec![],
         };
         n.behave(how);
         // It starts out of the way, without a flight there.
@@ -624,7 +624,9 @@ impl Notch {
         let show = !(self.m.hidden && !moving);
         let s = self.stage.as_mut().unwrap();
         if show != self.shown { self.shown = show; unsafe { let _ = ShowWindow(s.c.hwnd, if show { SW_SHOWNA } else { SW_HIDE }); } }
+        let from = Instant::now();
         s.draw(&self.m, &self.d, self.last, self.scale, &mut self.hits)?;
+        if self.drew.len() < 2000 { self.drew.push(from.elapsed().as_secs_f32() * 1000.0) }
         // The line made by hand leaves once this one is surely there.
         if self.seen && self.line_on { self.line_on = false; unsafe { let _ = ShowWindow(self.line, SW_HIDE); } }
         // The buttons may have moved under a resting mouse.

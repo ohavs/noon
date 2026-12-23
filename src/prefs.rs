@@ -42,7 +42,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
 
 /// What the user asked for by a press.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Want { Page(usize), Lang(bool), Startup, Auto, Check, Update, Install, Tuck(Tuck), Pill(bool), Click(bool), Volume, Keys, Power, Song, Desk, Pic(Pic), Motion, Edit, Report, Remove, Quit, Close }
+pub enum Want { Page(usize), Lang(bool), Startup, Auto, Check, Update, Install, Tuck(Tuck), Pill(bool), Click(bool), Volume, Keys, Power, Song, Desk, Pic(Pic), Motion, Card, Edit, Report, Remove, Quit, Close }
 /// What the pages show. Asked for anew before every drawing.
 #[derive(Clone, PartialEq)]
 pub struct Facts { pub set: Settings, pub startup: Option<bool>, pub updates: bool, pub ready: Option<String>, pub rest: Option<usize>, pub now: usize }
@@ -347,12 +347,13 @@ impl Pen {
         self.title(g, self.t("אודות", "About"));
         let y = 76.0;
         let value = |s: &Self, g: &Gfx, y: f32, v: &str| { let x = s.end(18.0, 0.0); g.text(v, x, y + ROW / 2.0, 16.0, 700, INK, if s.he { At::Left } else { At::Right }, 140.0); };
-        self.group(g, y, 2);
+        self.group(g, y, 3);
         self.words(g, y, self.t("זיכרון במנוחה", "Memory at rest"), self.t("כשהאי מוסתר וההגדרות סגורות", "While the island hides and this window is closed"), 300.0);
         value(self, g, y, &f.rest.map_or(self.t("עוד לא נמדד", "Not measured yet").to_string(), mb));
         self.words(g, y + ROW, self.t("זיכרון עכשיו", "Memory now"), self.t("עם החלון הזה פתוח", "With this window open"), 300.0);
         value(self, g, y + ROW, &mb(f.now));
-        let y = y + 2.0 * ROW + 16.0;
+        self.toggle(g, y + 2.0 * ROW, self.t("ציור בכרטיס המסך", "Draw with the graphics card"), self.t("רק אם התנועה לא חלקה. מוסיף הרבה זיכרון", "Only if motion is not smooth. Takes much more memory"), Want::Card, f.set.card);
+        let y = y + 3.0 * ROW + 16.0;
         self.group(g, y, if f.startup.is_some() { 3 } else { 2 });
         self.words(g, y, self.t("דוח בדיקה", "Test report"), self.t("עובדות טכניות בלבד, בלי פרטים אישיים", "Technical facts only, nothing personal"), 300.0);
         self.button(g, y, self.t("פתח", "Open"), Want::Report, false);

@@ -11,6 +11,10 @@ if (!(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').No
 function Note($what, $value) { "${what}: $value" | Tee-Object "$Out/rest.txt" -Append }
 $run = Start-Process $noon '--startup' -PassThru; Start-Sleep 7; Shot '2-desktop'
 Note 'Resting, never opened' (Mem $run.Id)
+# Opening and closing a few times, without pictures in between: they would slow the screen down.
+$cpu = (Get-Process -Id $run.Id).CPU
+foreach ($i in 1..5) { Point $mid 1; Start-Sleep -Milliseconds 1500; Point $mid 600; Start-Sleep -Milliseconds 1300 }
+Note 'Processor for one opening and closing' ('{0:N0} ms' -f (((Get-Process -Id $run.Id).CPU - $cpu) / 5 * 1000))
 Point $mid 1; Start-Sleep -Milliseconds 350; Shot '3-coming'; Start-Sleep 2; Shot '3-open'
 if (!(Dark ($mid - 250) 12)) { $bad += 'the notch did not open under the mouse' }
 Note 'Open' (Mem $run.Id)

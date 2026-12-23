@@ -28,32 +28,34 @@ pub const fn hex(c: u32, a: f32) -> Rgba {
 pub const fn white(a: f32) -> Rgba { [1.0, 1.0, 1.0, a] }
 pub fn fade(c: Rgba, a: f32) -> Rgba { [c[0], c[1], c[2], c[3] * a] }
 
-/// The graphics card. Everyone who draws with it shares one, and it is let go together with the last of them.
-pub struct Gpu { pub d3d: ID3D11Device, pub d2d: ID2D1Device, pub factory: ID2D1Factory1, pub name: String }
+/// Whether to draw with the graphics card. Its driver brings along a few hundred megabytes of its own into our process, so by default Windows draws for us on the processor.
+pub static CARD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// What draws. Everyone who draws shares one, and it is let go together with the last of them.
+pub struct Gpu { card: bool, pub d3d: ID3D11Device, pub d2d: ID2D1Device, pub factory: ID2D1Factory1, pub name: String }
 impl Gpu {
     pub fn get() -> Result<Rc<Self>> {
         thread_local! { static LAST: RefCell<Weak<Gpu>> = const { RefCell::new(Weak::new()) } }
         LAST.with(|l| {
-            if let Some(g) = l.borrow().upgrade().filter(|g| g.alive()) { return Ok(g) }
-            let g = Rc::new(Self::new()?);
+            let card = CARD.load(std::sync::atomic::Ordering::Relaxed);
+            if let Some(g) = l.borrow().upgrade().filter(|g| g.alive() && g.card == card) { return Ok(g) }
+            let g = Rc::new(Self::new(card)?);
             *l.borrow_mut() = Rc::downgrade(&g);
             Ok(g)
         })
     }
-    fn new() -> Result<Self> {
+    fn new(card: bool) -> Result<Self> {
         unsafe {
             let (mut d3d, mut name) = (None, String::from("software"));
             // No threads of the driver's own: they cost memory and this draws very little.
             let flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS;
             let make = |a: Option<&IDXGIAdapter>, kind, out: &mut Option<ID3D11Device>| D3D11CreateDevice(a, kind, Default::default(), flags, None, D3D11_SDK_VERSION, Some(out), None, None);
-            // The integrated GPU first, so a gaming card can stay asleep.
-            let low: Result<IDXGIAdapter1> = CreateDXGIFactory2::<IDXGIFactory6>(DXGI_CREATE_FACTORY_FLAGS(0)).and_then(|f| f.EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_MINIMUM_POWER));
-            if let Ok(a) = &low {
-                let _ = make(Some(&a.cast()?), D3D_DRIVER_TYPE_UNKNOWN, &mut d3d);
+            if card {
+                // The integrated one first, so a gaming card can stay asleep.
+                let low: Result<IDXGIAdapter1> = CreateDXGIFactory2::<IDXGIFactory6>(DXGI_CREATE_FACTORY_FLAGS(0)).and_then(|f| f.EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_MINIMUM_POWER));
+                if let Ok(a) = &low { let _ = make(Some(&a.cast()?), D3D_DRIVER_TYPE_UNKNOWN, &mut d3d); }
+                if d3d.is_none() { let _ = make(None, D3D_DRIVER_TYPE_HARDWARE, &mut d3d); }
             }
-            if d3d.is_none() && make(None, D3D_DRIVER_TYPE_HARDWARE, &mut d3d).is_err() {
-                make(None, D3D_DRIVER_TYPE_WARP, &mut d3d)?;
-            }
+            if d3d.is_none() && make(None, D3D_DRIVER_TYPE_WARP, &mut d3d).is_err() { make(None, D3D_DRIVER_TYPE_HARDWARE, &mut d3d)? }
             let d3d = d3d.ok_or_else(windows::core::Error::empty)?;
             let dxgi: IDXGIDevice = d3d.cast()?;
             if let Ok(d) = dxgi.GetAdapter().and_then(|a| a.GetDesc()) {
@@ -61,7 +63,7 @@ impl Gpu {
             }
             let factory: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
             let d2d = factory.CreateDevice(&dxgi)?;
-            Ok(Self { d3d, d2d, factory, name })
+            Ok(Self { card, d3d, d2d, factory, name })
         }
     }
     pub fn alive(&self) -> bool { unsafe { self.d3d.GetDeviceRemovedReason().is_ok() } }
