@@ -180,7 +180,7 @@ impl Tools {
         n.d.kit.many[i] = many;
         if i == 0 { n.d.kit.fresh = 0 }
         n.size_up();
-        if let View::Page(p) = n.m.view && p.tool() == Some(i) { let most = n.d.kit.limit(p); if n.d.kit.scroll.t > most { n.d.kit.scroll.to(most) } }
+        if let View::Page(p) = n.m.view && p.tool() == Some(i) { let most = n.d.kit.limit(p); if n.d.kit.scroll.t > most { n.d.kit.scroll.to(most) } n.again() }
     }
     /// Files are pulled off the shelf: one, or all that are still there.
     fn carry(&mut self, n: &mut Notch, a: Act) {

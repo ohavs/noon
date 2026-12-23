@@ -513,7 +513,7 @@ impl Notch {
     /// What the island needs to know about the screenshots at hand: how wide it gets, and their small pictures.
     pub fn lay(&mut self) { self.hits.clear(); self.m.shots = view::shots(&self.d); self.m.aim(); self.upload(); self.again() }
     /// The pages that can be left out are as high now as what is on them.
-    pub fn size_up(&mut self) { let t = self.d.kit.tall(); if t != self.m.tall { self.m.tall = t; if self.m.is_open() { self.m.aim() } self.again() } }
+    pub fn size_up(&mut self) { let t = self.d.kit.tall(); if t != self.m.tall { self.m.tall = t; if self.m.is_open() { self.m.aim(); self.again() } } }
     /// A picture as it is drawn. None while nothing is.
     pub fn art(&self, p: &Pixels) -> Option<ID2D1Bitmap1> { self.stage.as_ref()?.g.bitmap(p).ok() }
     /// Whether a point of the screen is on the body.
