@@ -1,8 +1,7 @@
 # How the mouse of the whole computer does while a version of Noon runs: mouse.ps1 LABEL EXE
 param([string]$Label, [string]$Exe)
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing, System.Linq, System.Collections, System.Diagnostics.Process, System.ComponentModel.Primitives, System.Runtime.InteropServices @'
+Add-Type @'
 using System; using System.Linq; using System.Collections.Generic; using System.Diagnostics; using System.Runtime.InteropServices; using System.Text;
 public class M {
   [StructLayout(LayoutKind.Sequential)] public struct MI { public uint type; public int dx, dy; public uint data, flags, time; public IntPtr extra; }
@@ -35,7 +34,6 @@ public class M {
       long b = Stopwatch.GetTimestamp(); SendInput(1, one, 40); long c = Stopwatch.GetTimestamp(); send.Add(Us(c - b));
       P p; while (true) { GetCursorPos(out p); long d = Stopwatch.GetTimestamp(); if (Math.Abs(p.x - x) < 3 && Math.Abs(p.y - y) < 3) { seen.Add(Us(d - b)); break; } if (Us(d - b) > 30000) { lost++; break; } }
       n++; while (t.Elapsed.TotalMilliseconds < n) { }
-      if (t.Elapsed.TotalMilliseconds > n + 1) n = n; 
     }
     return string.Format("{0} moves; sending: {1}; until it moved: {2}; never: {3}", send.Count, Say(send), Say(seen), lost);
   }
@@ -53,7 +51,7 @@ public class M {
 }
 '@
 function Cpu { $o = @{}; foreach ($n in 'noon', 'explorer', 'dwm', 'csrss') { $o[$n] = (Get-Process $n -ErrorAction SilentlyContinue | ForEach-Object { $_.TotalProcessorTime.TotalMilliseconds } | Measure-Object -Sum).Sum }; $o }
-function Try($what, $x, $y, $w, $h) {
+function Drive($what, $x, $y, $w, $h) {
   $a = Cpu; $r = [M]::Move($x, $y, $w, $h, 3); $b = Cpu
   "$Label | $what | $r"
   "$Label | $what | busy in 3 s: noon {0:N0} ms, explorer {1:N0} ms, dwm {2:N0} ms, csrss {3:N0} ms" -f ($b.noon - $a.noon), ($b.explorer - $a.explorer), ($b.dwm - $a.dwm), ($b.csrss - $a.csrss)
@@ -65,11 +63,11 @@ $sw = [M]::GetSystemMetrics(0); $sh = [M]::GetSystemMetrics(1)
 (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 1
 [M]::SetForegroundWindow([M]::FindWindow('Progman', $null)) | Out-Null; Start-Sleep -Milliseconds 700
 if ($run) { [M]::Tied($run.Id) }
-Try 'over the desktop' 100 150 ($sw - 200) ($sh - 300)
-Try 'over the taskbar' 100 ($sh - 30) ($sw - 200) 20
+Drive 'over the desktop' 100 150 ($sw - 200) ($sh - 300)
+Drive 'over the taskbar' 100 ($sh - 30) ($sw - 200) 20
 $f = Start-Process notepad -PassThru; Start-Sleep 2
 $i = [Diagnostics.Process]::GetProcessById($f.Id)
-Try 'with a program in front' 100 150 ($sw - 200) ($sh - 300)
-Try 'across the top' 100 0 ($sw - 200) 60
+Drive 'with a program in front' 100 150 ($sw - 200) ($sh - 300)
+Drive 'across the top' 100 0 ($sw - 200) 60
 Stop-Process -Id $f.Id -ErrorAction SilentlyContinue
 if ($run) { Get-Content "$env:LOCALAPPDATA\Noon\log.txt" -Tail 12 | ForEach-Object { "$Label | log: $_" }; Stop-Process -Id $run.Id; Start-Sleep 1; Remove-Item "$env:LOCALAPPDATA\Noon" -Recurse -Force -ErrorAction SilentlyContinue }
