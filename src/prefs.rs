@@ -610,7 +610,7 @@ impl Pen {
         self.group(g, y, 1);
         self.toggle(g, y, self.t("צליל לכל תוכנה", "Sound of each program"), self.t("ווליום נפרד, ומעבר בין רמקולים לאוזניות", "A volume of its own, and speakers or headphones"), Want::Mixer, s.mixer);
         y += ROW;
-        if s.clips { let (x, at) = self.start(); g.text(self.t("מה שמנהל סיסמאות מסמן כסודי לא נשמר.", "What a password manager marks as secret is not kept."), x + if self.he { -4.0 } else { 4.0 }, y + 20.0, 12.5, 400, MUTE, at, 450.0); y += 28.0 }
+        if s.clips { let (x, at) = self.start(); g.text(self.t("מה שמנהל סיסמאות מסמן כסודי לא נשמר. כיבוי ההיסטוריה מוחק את כולה.", "What password managers mark as secret is not kept. Off deletes it all."), x + if self.he { -4.0 } else { 4.0 }, y + 20.0, 12.5, 400, MUTE, at, 450.0); y += 28.0 }
         y
     }
     fn desk(&mut self, g: &mut Gfx, f: &Facts, pics: &[Option<ID2D1Bitmap1>; 3]) -> f32 {

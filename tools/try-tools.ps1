@@ -48,10 +48,10 @@ if ($item) {
 } else { $bad += 'no file found in the folder'; Shot 'a-folder' }
 Point $mid 700; Start-Sleep 5
 # Away again without letting go: nothing stays.
-Point 300 580; Down; To 300 580 $mid 40; Start-Sleep -Milliseconds 700; To $mid 40 300 700; Start-Sleep -Milliseconds 900; if (Dark $mid 30) { $bad += 'the place to let go stayed'; Shot 'a-place-stayed' }; Up; Start-Sleep -Milliseconds 300
+Point 300 580; Down; To 300 580 $mid 1; Start-Sleep -Milliseconds 700; if (!(Dark $mid 8)) { $bad += 'no place to let go the second time' }; To $mid 1 300 700; Start-Sleep -Milliseconds 900; if (Dark $mid 30) { $bad += 'the place to let go stayed'; Shot 'a-place-stayed' }; Up; Start-Sleep -Milliseconds 300
 # Words become a file.
 $had = @(Get-ChildItem "$env:USERPROFILE\Downloads").Count
-Point 520 580; Down; To 520 580 $mid 60; Start-Sleep -Milliseconds 700; Up; Await 'Words on the shelf after' 4 { (Shelf) -eq 4 }; Same 'New files in Downloads' (@(Get-ChildItem "$env:USERPROFILE\Downloads").Count - $had) 1; Start-Sleep 1; Shot 'a-words'
+Point 520 580; Down; To 520 580 $mid 1; Start-Sleep -Milliseconds 300; To $mid 1 $mid 60; Start-Sleep -Milliseconds 700; Up; Await 'Words on the shelf after' 4 { (Shelf) -eq 4 }; Same 'New files in Downloads' (@(Get-ChildItem "$env:USERPROFILE\Downloads").Count - $had) 1; Start-Sleep 1; Shot 'a-words'
 Point $mid 700; Start-Sleep 5
 # Out of the island: one, then all of them.
 Point $mid 1; Start-Sleep 1; At ($mid + 168) 25; Start-Sleep 1; Shot 'a-shelf'; Note 'With the shelf open' (Mem $run.Id)
