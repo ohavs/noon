@@ -159,6 +159,8 @@ impl App {
         let mb = |b: usize| b as f64 / 1048576.0;
         if let Some((r, a)) = self.rest { s += &format!("Memory at rest: {:.1} MB, with what Windows put aside {:.1} MB\n", mb(r), mb(a)) }
         s += &format!("Memory now: {:.1} MB, with what Windows put aside {:.1} MB\n", mb(now), mb(all));
+        let drivers = services::drivers();
+        s += &format!("Drawing with the graphics card: {}, drivers loaded: {}\n", self.set.card, if drivers.is_empty() { "none".into() } else { drivers.join(", ") });
         for (what, all) in [("Motion", &self.frames), ("Drawing", &n.drew)] {
             let mut f = all.clone();
             f.sort_by(f32::total_cmp);

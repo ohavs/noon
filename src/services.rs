@@ -205,6 +205,20 @@ pub fn memory() -> (usize, usize) {
         (m.WorkingSetSize, m.PrivateUsage)
     }
 }
+/// Names of the graphics drivers Windows loaded into this program. They are what makes memory jump.
+pub fn drivers() -> Vec<String> {
+    use windows::Win32::{Foundation::HMODULE, System::{ProcessStatus::*, Threading::GetCurrentProcess}};
+    unsafe {
+        let (mut all, mut n) = ([HMODULE::default(); 512], 0u32);
+        if !K32EnumProcessModules(GetCurrentProcess(), all.as_mut_ptr(), size_of_val(&all) as u32, &mut n).as_bool() { return vec![] }
+        all.iter().take(n as usize / size_of::<HMODULE>()).filter_map(|m| {
+            let mut b = [0u16; 400];
+            let len = K32GetModuleFileNameExW(Some(GetCurrentProcess()), Some(*m), &mut b) as usize;
+            let path = String::from_utf16_lossy(&b[..len]).to_lowercase();
+            path.contains("driverstore").then(|| path.rsplit('\\').next().unwrap_or("").to_string())
+        }).collect()
+    }
+}
 /// Going to rest: whatever was needed only for the start or for the last movement goes back to Windows.
 pub fn trim() {
     use windows::Win32::System::{Memory::*, ProcessStatus::K32EmptyWorkingSet, Threading::GetCurrentProcess};
