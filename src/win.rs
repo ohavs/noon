@@ -794,6 +794,7 @@ fn place() -> (f32, i32, i32) {
 }
 /// The user asked Windows for less motion.
 fn calm() -> bool {
+    if cfg!(debug_assertions) && std::env::var_os("NOON_CALM").is_some() { return true }
     let mut on = windows::core::BOOL(1);
     unsafe { let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&mut on as *mut windows::core::BOOL).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)); }
     !on.as_bool()
@@ -848,7 +849,10 @@ pub fn run(n: &mut Notch, mut other: impl FnMut(&mut Notch, &[Ev]) -> Option<f64
         let ev = noted();
         for e in &ev { if matches!(e, Ev::Quit) { return Ok(()) } n.on(*e) }
         n.hear();
+        // What the rest of the program made of it has to be seen too, right away and also when nothing on the way there moves.
+        let was = (n.m.view, n.m.hidden);
         let again = other(n, &ev);
+        if was != (n.m.view, n.m.hidden) { n.again() }
         let now = n.now();
         let pace = n.pace();
         // Without the card there is nothing to wait for.

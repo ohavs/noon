@@ -65,7 +65,7 @@ impl Shots {
         let Some(s) = n.d.shots.get(i) else { return };
         // Its file is not there yet: as soon as it is.
         if !s.ready { self.asked = Some(s.id); return }
-        match Retouch::open(s, set.rtl, plain, set.pill, n.body(), n.stand()) { Ok(e) => { self.edit = Some(e); n.lend(true) } Err(e) => log(&format!("drawing on a screenshot: {e:?}")) }
+        match Retouch::open(s, set.rtl, plain, set.pill, n.m.calm, n.body(), n.stand()) { Ok(e) => { self.edit = Some(e); n.lend(true) } Err(e) => log(&format!("drawing on a screenshot: {e:?}")) }
     }
     /// Lets the windows work and takes in what came back from the side. Returns when to ask again.
     pub fn run(&mut self, n: &mut Notch, set: &Settings, plain: bool) -> Option<f64> {

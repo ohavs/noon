@@ -135,11 +135,12 @@ pub fn uninstall(settings: bool) -> std::result::Result<(), String> {
     let _ = std::env::set_current_dir(std::env::temp_dir());
     for f in release::FILES { let _ = std::fs::remove_file(h.at(f)); }
     let _ = std::fs::remove_dir(&h.0);
+    // Screenshots at hand are not settings: they never stay behind.
+    if let Some(p) = local() { let _ = std::fs::remove_dir_all(p.join("Noon").join("shots")); }
     if settings && let Some(p) = local() {
         let p = p.join("Noon");
         for f in ["settings.txt", "settings.new", "desk.txt", "desk.new", "games.txt", "games.new", "report.txt", "report.new", "log.txt"] { let _ = std::fs::remove_file(p.join(f)); }
         crate::picture::remove(&p);
-        let _ = std::fs::remove_dir_all(p.join("shots"));
         let _ = std::fs::remove_dir(&p);
     }
     if h.exe().exists() { return Err(format!("{} could not be removed.", h.exe().display())) }

@@ -67,7 +67,7 @@ pub enum Step { Open(f64), Leaves(Out), Gone }
 enum Do { Close, Undo, Redo, Wipe, Save, Copy, Whole, Chop, Take(Tool), Ink(u8), Width(usize) }
 
 pub struct Retouch {
-    c: Canvas, g: Gfx, dim: HWND, s: f32, he: bool, pill: bool, t0: Instant, last: f64, w: f32, h: f32, y: f32, small: (f32, f32), bw: Spring, bh: Spring, br: Spring,
+    c: Canvas, g: Gfx, dim: HWND, s: f32, he: bool, pill: bool, calm: bool, t0: Instant, last: f64, w: f32, h: f32, y: f32, small: (f32, f32), bw: Spring, bh: Spring, br: Spring,
     pub id: u32, file: PathBuf, size: (u32, u32), pub k: f32, pub sheet: Sheet, start: Sheet, low: Low,
     pic: Option<ID2D1Bitmap1>, part: Rect, at: Rect, view: f32,
     hits: Vec<(Do, [f32; 4])>, hover: Option<Do>, down: Option<Do>, mouse: (f32, f32), typing: Option<(Option<usize>, Mark)>, half: u16, press: Option<(Instant, P)>, held: bool,
@@ -77,7 +77,7 @@ impl Drop for Retouch { fn drop(&mut self) { unsafe { let _ = DestroyWindow(self
 
 impl Retouch {
     /// `small`: the island as it is now, from which this one grows. `mid`, `top`: where it hangs. `s`: how large a unit is.
-    pub fn open(shot: &Shot, he: bool, plain: bool, pill: bool, small: (f32, f32), (s, mid, top): (f32, i32, i32)) -> Result<Self> {
+    pub fn open(shot: &Shot, he: bool, plain: bool, pill: bool, calm: bool, small: (f32, f32), (s, mid, top): (f32, i32, i32)) -> Result<Self> {
         unsafe {
             let g = Gfx::new(Device::new(Need::Ui)?, he)?;
             let (sw, sh) = (GetSystemMetrics(SM_CXSCREEN) as f32 / s, GetSystemMetrics(SM_CYSCREEN) as f32 / s);
@@ -112,7 +112,7 @@ impl Retouch {
             br.tune(0.38, 1.0);
             for (a, b) in [(&mut bw, w), (&mut bh, h), (&mut br, 36.0)] { a.to(b) }
             let mut r = Self {
-                c, g, dim, s, he, pill, t0: Instant::now(), last: 0.0, w, h, y, small, bw, bh, br, id: shot.id, file: shot.file.clone(), size: shot.size, k, start: sheet.clone(), sheet, low, pic: None, part, at: Rect::default(), view: 1.0,
+                c, g, dim, s, he, pill, calm, t0: Instant::now(), last: 0.0, w, h, y, small, bw, bh, br, id: shot.id, file: shot.file.clone(), size: shot.size, k, start: sheet.clone(), sheet, low, pic: None, part, at: Rect::default(), view: 1.0,
                 hits: vec![], hover: None, down: None, mouse: (-1.0, -1.0), typing: None, half: 0, press: None, held: false, leaves: None, told: false, front: true, dirty: true, busy: true, blink: 0.0,
             };
             r.look()?;
@@ -289,11 +289,13 @@ impl Retouch {
         let dt = (now - self.last).min(0.05) as f32;
         self.last = now;
         self.busy = false;
-        for s in [&mut self.bw, &mut self.bh, &mut self.br] { s.step(dt); if s.rest(0.05) { s.snap() } else { self.busy = true } }
+        for s in [&mut self.bw, &mut self.bh, &mut self.br] { s.step(dt); if self.calm || s.rest(0.05) { s.snap() } else { self.busy = true } }
         // What is inside comes when there is room for it, and goes first.
         let seen = match self.leaves { Some((_, t)) => 1.0 - progress(now, t, 0.0, 0.12), None => SOFT.at(progress(now, 0.0, 0.10, 0.34)).min(1.0) };
+        let seen = if self.calm { self.leaves.map_or(1.0, |_| 0.0) } else { seen };
         self.busy |= seen < 1.0 && self.leaves.is_none();
         let dark = match self.leaves { Some((_, t)) => 1.0 - progress(now, t, 0.05, 0.25), None => progress(now, 0.0, 0.0, 0.25) };
+        let dark = if self.calm { self.leaves.map_or(1.0, |_| 0.0) } else { dark };
         unsafe { let _ = SetLayeredWindowAttributes(self.dim, COLORREF(0), (dark * 107.0) as u8, LWA_ALPHA); }
         let c: *const Canvas = &self.c;
         let g: *mut Gfx = &mut self.g;

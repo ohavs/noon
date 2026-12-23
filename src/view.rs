@@ -428,16 +428,20 @@ impl Ctx<'_> {
         let x = self.x(14.0, w);
         self.small(0, x, w);
         let a = 14.0 + w + 14.0;
+        let name = if rtl { "ערוך" } else { "Edit" };
+        let edit = self.g.width(name, 15.0, 600) + 58.0;
+        // The words do what they say too.
+        let (room, words) = (self.w - 64.0 - edit - 8.0 - a, self.x(a, self.w - 64.0 - edit - 8.0 - a));
         self.piece(How::Rise, self.x(a + 70.0, 0.0), 52.0, |c| {
+            c.hit(words, 14.0, room, 76.0, Act::Shot(0));
             let t = |h: &'static str, e: &'static str| if rtl { h } else { e };
             c.start(match c.d.done { (true, true) => t("הועתק ונשמר", "Copied and saved"), (true, false) => t("הצילום הועתק", "Copied"), (false, true) => t("הצילום נשמר", "Saved"), _ => t("הצילום כאן", "Your screenshot") }, a, 32.0, 16.0, 600, INK, 150.0);
             let two = if c.d.done.1 { [t("בתיקיית צילומי", "In the Screenshots"), t("המסך", "folder")] } else { [t("לוחצים כדי לערוך,", "Click to edit,"), t("או גוררים החוצה", "or drag it out")] };
             for (i, s) in two.into_iter().enumerate() { c.start(s, a, 53.0 + 18.5 * i as f32, 13.5, 400, MUTE, 150.0); }
         });
-        let name = if rtl { "ערוך" } else { "Edit" };
         let x = self.x(self.w - 58.0, 44.0);
         self.piece(How::Rise, x + 22.0, 52.0, |c| { c.g.bar(x, 30.0, 44.0, 44.0, 14.0, white(if c.d.hover == Some(Act::Keep) { 0.15 } else { 0.08 })); let d = if c.d.down == Some(Act::Keep) { 1.0 } else { 0.0 }; c.g.icon(if c.d.done.1 { "check" } else { "download" }, x + 12.0 + d, 42.0 + d, 20.0 - 2.0 * d, INK, false); c.hit(x, 26.0, 47.0, 52.0, Act::Keep) });
-        let w = self.g.width(name, 15.0, 600) + 58.0;
+        let w = edit;
         let x = self.x(self.w - 64.0 - w, w);
         self.piece(How::Pop, x + w / 2.0, 52.0, |c| {
             let d = if c.d.down == Some(Act::Edit) { 1.2 } else { 0.0 };
