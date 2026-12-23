@@ -21,7 +21,7 @@ function Files($in) { @(Get-ChildItem $in -Filter *.png -ErrorAction SilentlyCon
 (Start-Process $Exe '--install', '--quiet' -PassThru -Wait).ExitCode | Out-Null
 [System.Windows.Forms.Clipboard]::Clear()
 $run = Start-Process $noon '--startup' -PassThru; Start-Sleep 12; Note 'Resting before' (Mem $run.Id)
-Keys 0x11, 0x12, 0x53; Await 'The screen to choose from after' 4 { Up 'NoonPick' }; Point 900 600; Start-Sleep -Milliseconds 700; Shot '8-choose'; if (!(Dark 960 30)) { $bad += 'no bar to choose with' }
+Keys 0x11, 0x12, 0x53; Await 'The screen to choose from after' 4 { Up 'NoonPick' }; Point 900 600; Start-Sleep -Milliseconds 700; Shot '8-choose'; if (!(Dark 960 55)) { $bad += 'no bar to choose with' }
 Note 'While choosing' (Mem $run.Id)
 Drag 400 250 1400 850; Await 'The island with the screenshot after' 4 { !(Up 'NoonPick') -and (Dark 960 12) }; Start-Sleep -Milliseconds 900; Shot '8-island'
 Note 'On the clipboard' (Copied); if ((Copied) -ne '1000x600') { $bad += "the clipboard holds $(Copied)" }

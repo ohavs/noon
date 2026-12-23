@@ -12,7 +12,11 @@ At rest it is a line at the top edge, or nothing at all. The graphics card is on
 
 <p align="center"><img src="docs/backgrounds.jpg" alt="The background editor: a live picture, its controls, the clocks and a gallery of backgrounds" width="720"></p>
 
-It is young: the notch, the clock and the backgrounds work; an equalizer by frequency, notifications, widgets and depth for any picture come next.
+Ctrl+Alt+S takes a screenshot of a part of the screen, a window or all of it. It is on the clipboard at once and appears in the notch: drag it out to anywhere, or click it and the notch opens into an editor with arrows, a pen, frames, words, numbers, a mosaic over what others should not see, and cropping. What Windows' own shortcuts take appears there too.
+
+<p align="center"><img src="docs/shot.jpg" alt="The notch open as an editor over the desktop: a screenshot with an arrow, a frame, numbers and a mosaic" width="720"></p>
+
+It is young: the notch, the clock, the backgrounds and the screenshots work; an equalizer by frequency, notifications, widgets and depth for any picture come next.
 
 ## Build
 
@@ -38,6 +42,8 @@ tools/pack.sh                                 # Noon.exe, latest.txt and the zip
 | `src/prefs.rs` | the settings window |
 | `src/grid.rs` | where everything stands in the window of backgrounds, for any screen and any size |
 | `src/games.rs`, `game.rs` | telling a game from a film; game mode, when only the tray icon stays |
+| `src/pick.rs`, `snap.rs`, `shots.rs` | choosing a part of the screen; the picture, the clipboard and dragging it out; how these work together |
+| `src/marks.rs`, `retouch.rs` | what is drawn on a screenshot; the notch open as its editor |
 | `src/setup.rs`, `card.rs`, `update.rs` | install, remove, look for a newer version |
 | `tools/logo.py` | the logo, drawn from a few numbers |
 | `tools/terrain.py` | the mountain pictures, drawn from nothing |
