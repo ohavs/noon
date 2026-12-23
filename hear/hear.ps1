@@ -8,9 +8,7 @@ function Toast($t, $b) { powershell.exe -NoProfile -ExecutionPolicy Bypass -File
 "consent now"; & $Exe quiet
 # The button is in the notification centre.
 Keys 0x5B, 0x4E; Start-Sleep 3; Shot 'centre'
-$all = [System.Windows.Automation.AutomationElement]::RootElement.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ControlTypeProperty), ([System.Windows.Automation.ControlType]::Button)))
-foreach ($b in $all) { $n = $b.Current.Name; if ($n -match 'disturb|quiet|focus') { "button: $n / $($b.Current.AutomationId) / $($b.Current.ClassName)"; $p = $null
-  if ($b.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$p)) { "was $($p.Current.ToggleState)"; if ($p.Current.ToggleState -eq 'On') { $p.Toggle(); 'turned off' } } elseif ($b.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$p)) { $p.Invoke(); 'pressed' } } }
+Keys 0x20
 Start-Sleep 1; Shot 'centre-after'; Keys 0x5B, 0x4E; Start-Sleep 1; & $Exe quiet
 $app = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
 Toast 'Loud' 'as it is'; Start-Sleep -Milliseconds 1200; Shot 'loud'; Start-Sleep 6
