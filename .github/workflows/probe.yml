@@ -3,17 +3,25 @@ on:
   push:
     branches: [probe]
 permissions:
-  contents: read
+  contents: write
+  actions: read
 jobs:
   new:
-    strategy: { fail-fast: false, matrix: { os: [windows-2025] } }
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     timeout-minutes: 8
     env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
     steps:
       - uses: actions/checkout@v4
       - shell: pwsh
         run: |
-          foreach ($v in '0.6.0', '0.6.1') { gh release download "v$v" --pattern Noon.exe --dir "got$v"; mkdir "run$v" | Out-Null; Copy-Item "got$v/Noon.exe" "run$v/noon.exe" }
-          $a = Resolve-Path run0.6.0/noon.exe; $b = Resolve-Path run0.6.1/noon.exe
-          tools/feel.ps1 none; tools/feel.ps1 v0.6.1 $b; tools/feel.ps1 none-after; tools/feel.ps1 v0.6.0 $a; tools/feel.ps1 none-at-the-end
+          gh run download 51414114475 --name Noon --dir got
+          mkdir run | Out-Null; Copy-Item got/Noon.exe run/noon.exe
+          tools/layers.ps1 (Resolve-Path run/noon.exe) shots
+      - shell: bash
+        if: always()
+        working-directory: shots
+        run: |
+          git init -q -b probe-pictures
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com add -A
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Probe ${{ github.run_number }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" probe-pictures
