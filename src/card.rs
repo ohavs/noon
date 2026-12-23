@@ -46,7 +46,11 @@ fn paint(g: &mut Gfx, a: &Ask, art: &[windows::Win32::Graphics::Direct2D::ID2D1B
     let k = SOFT.at(progress(t, 0.0, 0.0, 0.5));
     g.set(scale_at(0.94 + 0.06 * k, W / 2.0, H / 2.0) * shift(M, M) * scale_at(s, 0.0, 0.0));
     g.alpha = k.min(1.0);
-    for (grow, drop, c) in [(26.0, 14.0, 0.05), (18.0, 12.0, 0.06), (11.0, 9.0, 0.08), (5.0, 6.0, 0.09)] { g.tile(-grow, drop - grow, W + 2.0 * grow, H + 2.0 * grow, 36.0 + grow, [0.0, 0.0, 0.0, c]) }
+    // Many faint tiles, each a little smaller and darker than the last, so that no edge shows on a bright wallpaper.
+    for i in 0..26 {
+        let (grow, near) = (27.0 - i as f32, i as f32 / 25.0);
+        g.tile(-grow, 6.0 + 6.0 * (1.0 - near) - grow, W + 2.0 * grow, H + 2.0 * grow, 36.0 + grow, [0.0, 0.0, 0.0, 0.004 + 0.019 * near]);
+    }
     g.tile(0.0, 0.0, W, H, 36.0, BODY);
     g.clip(20.0, 1.0, W - 40.0, 150.0, |g| g.glow(W / 2.0, -20.0, 190.0, 150.0, hex(0xff9a62, 0.30)));
     g.frame(0.5, 0.5, W - 1.0, H - 1.0, 35.0, 1.0, white(0.10));
