@@ -29,6 +29,9 @@ use windows::core::{Interface, PCWSTR, Result, w};
 pub const TRAY: u32 = WM_APP + 2;
 /// Sent by a second start of the program: the one that runs opens its settings.
 pub const SHOW: u32 = WM_APP + 3;
+const LOST: u32 = WM_APP + 4;
+/// Windows lost what we painted on the desktop. Said by another thread.
+pub fn lost() { unsafe { let _ = PostMessageW(Some(HWND(services::UI.load(std::sync::atomic::Ordering::Relaxed) as _)), LOST, WPARAM(0), LPARAM(0)); } }
 
 /// What the window procedure saw. It only notes things down; the loop acts on them, so nothing ever runs twice at once.
 #[derive(Clone, Copy, Debug)]
@@ -66,6 +69,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             WM_CLOSE | WM_ENDSESSION => note(Ev::Quit),
             services::WAKE => {}
             SHOW => note(Ev::Settings),
+            LOST => note(Ev::Lost),
             TRAY => match lp.0 as u32 & 0xffff { WM_LBUTTONUP | 0x401 => note(Ev::Settings), WM_RBUTTONUP | WM_CONTEXTMENU => note(Ev::Tray), _ => {} },
             _ => {
                 if m == taskbar_created() { note(Ev::Colors) }
@@ -765,10 +769,14 @@ pub fn covers(h: HWND) -> bool {
 pub fn run(n: &mut Notch, mut other: impl FnMut(&mut Notch, &[Ev]) -> Option<f64>) -> Result<()> {
     let mut ready = false;
     let mut last = -1.0f64;
+    // Whether Windows said that there is something for us.
+    let mut called = false;
     loop {
+        let mut got = false;
         unsafe {
             let mut msg = MSG::default();
             while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                got = true;
                 if msg.message == WM_QUIT { return Ok(()) }
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
@@ -794,11 +802,14 @@ pub fn run(n: &mut Notch, mut other: impl FnMut(&mut Notch, &[Ev]) -> Option<f64
         let mut wait = match n.pace() { Pace::Full => 0.1, Pace::Easy => (last + 0.030 - now).max(0.0), Pace::Until(t) => (t - now).max(0.0), Pace::Sleep => 1e6 };
         if let Some(a) = again { wait = wait.min(a) }
         let ms = if wait > 1e5 { u32::MAX } else { (wait * 1000.0).ceil() as u32 };
+        // It says so for the mouse of other windows too. Then only what comes from now on counts, or we would ask again and again without a pause.
+        let how = if called && !got { MSG_WAIT_FOR_MULTIPLE_OBJECTS_EX_FLAGS(0) } else { MWMO_INPUTAVAILABLE };
+        called = false;
         unsafe {
             match (n.stage.as_ref().map(|s| &s.c.screen), ready) {
-                (Some(Screen::Composed { ready: h, .. }), false) => { if MsgWaitForMultipleObjectsEx(Some(&[*h]), ms.min(1000), QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_OBJECT_0 { ready = true } }
+                (Some(Screen::Composed { ready: h, .. }), false) => { match MsgWaitForMultipleObjectsEx(Some(&[*h]), ms.min(1000), QS_ALLINPUT, how) { WAIT_OBJECT_0 => ready = true, r => called = r.0 == 1 } }
                 (Some(Screen::Layered { .. }), false) => { if DwmFlush().is_err() { std::thread::sleep(std::time::Duration::from_millis(8)) } ready = true }
-                _ => { if ms > 0 { MsgWaitForMultipleObjectsEx(None, ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE); } }
+                _ => if ms > 0 { called = MsgWaitForMultipleObjectsEx(None, ms, QS_ALLINPUT, how).0 == 0 }
             }
         }
     }
