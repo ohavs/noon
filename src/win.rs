@@ -316,7 +316,7 @@ impl Notch {
         self.woke.push(took as f32 * 1000.0);
         Ok(())
     }
-    /// Lets the card go. The line stays, drawn by hand.
+    /// Lets the card go. The line stays: the one drawn by hand is there before the other one leaves.
     pub fn sleep(&mut self) {
         if let Err(e) = self.draw_line() { crate::app::log(&format!("line: {e:?}")) }
         self.stage = None;
@@ -326,7 +326,7 @@ impl Notch {
     }
     /// The resting line, in a small window of its own.
     fn draw_line(&mut self) -> Result<()> {
-        let on = self.m.low() && self.m.tuck == Tuck::Line && !self.m.hidden && self.stage.is_none();
+        let on = self.m.low() && self.m.tuck == Tuck::Line && !self.m.hidden;
         if on {
             let (s, (w, h)) = (self.scale, LINE);
             let y = self.m.y.t;
