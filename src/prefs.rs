@@ -1,4 +1,4 @@
-//! The settings window: four pages in the look of the notch. It exists only while it is open.
+//! The settings window: pages in the look of the notch. It exists only while it is open.
 use crate::app::Settings;
 use crate::desk::{Pic, wallpaper};
 use crate::gfx::*;
@@ -42,10 +42,10 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
 
 /// What the user asked for by a press.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Want { Page(usize), Lang(bool), Startup, Auto, Check, Update, Install, Tuck(Tuck), Pill(bool), Click(bool), Volume, Keys, Caps, Num, Power, Song, Stay(u8), Desk, Pic(Pic), Motion, Card, Edit, Report, Remove, Quit, Close }
+pub enum Want { Page(usize), Lang(bool), Startup, Auto, Check, Update, Install, Tuck(Tuck), Pill(bool), Click(bool), Volume, Keys, Caps, Num, Power, Song, Stay(u8), Game, Games, Said(bool), Desk, Pic(Pic), Motion, Card, Edit, Report, Remove, Quit, Close }
 /// What the pages show. Asked for anew before every drawing.
 #[derive(Clone, PartialEq)]
-pub struct Facts { pub set: Settings, pub startup: Option<bool>, pub updates: bool, pub ready: Option<String>, pub rest: Option<usize>, pub now: usize }
+pub struct Facts { pub set: Settings, pub startup: Option<bool>, pub updates: bool, pub ready: Option<String>, pub rest: Option<usize>, pub games: noon::games::Notes, pub now: usize }
 
 const W: f32 = 730.0;
 const H: f32 = 506.0;
@@ -104,7 +104,7 @@ impl Prefs {
                 In::Up => { if let Some(d) = self.down.take() && self.hover == Some(d) { out.push(d) } self.dirty = true }
                 In::Key(k) => match VIRTUAL_KEY(k) {
                     VK_ESCAPE => out.push(Want::Close),
-                    VK_UP | VK_DOWN => out.push(Want::Page((self.page + if VIRTUAL_KEY(k) == VK_DOWN { 1 } else { 4 }) % 5)),
+                    VK_UP | VK_DOWN => out.push(Want::Page((self.page + if VIRTUAL_KEY(k) == VK_DOWN { 1 } else { PAGES - 1 }) % PAGES)),
                     _ => {}
                 },
                 In::Close => out.push(Want::Close),
@@ -147,7 +147,7 @@ impl Prefs {
             let keep = g.xf;
             g.set(shift(0.0, 8.0 * (1.0 - turn)) * keep);
             g.alpha = a.min(1.0) * turn;
-            match page { 0 => p.general(g, f), 1 => p.island(g, f, pics), 2 => p.alerts(g, f), 3 => p.desk(g, f, pics), _ => p.about(g, f) }
+            match page { 0 => p.general(g, f), 1 => p.island(g, f, pics), 2 => p.alerts(g, f), 3 => p.desk(g, f, pics), 4 => p.game(g, f), _ => p.about(g, f) }
             g.set(keep);
             g.alpha = 1.0;
         })?;
@@ -257,14 +257,14 @@ impl Pen {
         let (l, r) = if self.he { (l + 10.0, r) } else { (l, r - 10.0) };
         let row = |i: f32| 84.0 + i * 46.0;
         g.tile(l, row(tab), r - l, 40.0, 14.0, white(0.11));
-        for (i, (he, en)) in [("כללי", "General"), ("האי", "Island"), ("התראות", "Alerts"), ("שולחן העבודה", "Desktop"), ("אודות", "About")].iter().enumerate() {
+        for (i, (he, en)) in [("כללי", "General"), ("האי", "Island"), ("התראות", "Alerts"), ("שולחן העבודה", "Desktop"), ("מצב משחק", "Game mode"), ("אודות", "About")].iter().enumerate() {
             let (y, on, want) = (row(i as f32), i == page, Want::Page(i));
             if self.hover == Some(want) && !on { g.tile(l, y, r - l, 40.0, 14.0, white(0.05)) }
             let c = if on { INK } else { MUTE };
             let x = if self.he { r - 13.0 - 18.0 } else { l + 13.0 };
             match i {
                 1 => { g.frame(x + 1.0, y + 12.5, 16.0, 14.5, 4.0, 1.5, c); g.fill(&shape::notch(x + 9.0, 8.0, 4.0, 2.0, 1.0, y + 12.5), c) }
-                _ => g.icon(["sliders-horizontal", "", "bell", "image", "info"][i], x, y + 11.0, 18.0, c, false),
+                _ => g.icon(["sliders-horizontal", "", "bell", "image", "gamepad-2", "info"][i], x, y + 11.0, 18.0, c, false),
             }
             g.text(self.t(he, en), if self.he { x - 10.0 } else { x + 28.0 }, y + 20.0, 14.5, 600, c, if self.he { At::Right } else { At::Left }, 120.0);
             self.hits.push((want, [l, y, r - l, 40.0]));
@@ -355,6 +355,29 @@ impl Pen {
         self.toggle(g, y + ROW, self.t("התמונה זזה עם העכבר", "The picture follows the mouse"), self.t("תחושת עומק חזקה יותר, צורך יותר זיכרון", "A stronger sense of depth, uses more memory"), Want::Motion, f.set.motion);
         if f.set.pic == Pic::Own { let (x, at) = self.start(); g.text(self.t("ברקע שלך השעון עוד לא מסתתר מאחורי התמונה.", "On your own wallpaper the clock does not hide behind things yet."), x + if self.he { -4.0 } else { 4.0 }, y + 2.0 * ROW + 20.0, 12.5, 400, MUTE, at, 440.0); }
     }
+    fn game(&mut self, g: &mut Gfx, f: &Facts) {
+        self.title(g, self.t("מצב משחק", "Game mode"));
+        let small = |s: &Self, g: &Gfx, y: f32, w: &str| { let (x, at) = s.start(); g.text(w, x + if s.he { -4.0 } else { 4.0 }, y, 12.5, 400, MUTE, at, 450.0); };
+        let y = 76.0;
+        self.group(g, y, 2);
+        self.words(g, y, self.t("סוגר הכול ומפנה זיכרון", "Closes everything and frees memory"), self.t("נשאר רק סמל אפור ליד השעון של Windows. גם Ctrl+Alt+G", "Only a grey icon near the clock stays. Also Ctrl+Alt+G"), 330.0);
+        self.button(g, y, self.t("הפעל", "Turn on"), Want::Game, true);
+        self.toggle(g, y + ROW, self.t("לבד, כשמשחק נפתח", "By itself, when a game opens"), self.t("וחוזר לבד כשהמשחק נסגר", "And back by itself when the game closes"), Want::Games, f.set.game);
+        let y = y + 2.0 * ROW + 16.0;
+        if let Some((name, game)) = &f.games.last {
+            self.group(g, y, 1);
+            self.toggle(g, y, name, self.t("התוכנה האחרונה שמילאה את המסך. דולק: זה משחק", "The last program that filled the screen. On: it is a game"), Want::Said(!game), *game);
+            small(self, g, y + ROW + 20.0, self.t("הזיהוי טעה? שנה כאן, והוא יזכור.", "Guessed wrong? Change it here and it is remembered."));
+        } else {
+            small(self, g, y + 8.0, self.t("אחרי שתפתח משחק במסך מלא הוא יופיע כאן, ותוכל לתקן אם הזיהוי טעה.", "Open a game in full screen and it shows here, so you can correct a wrong guess."));
+        }
+        if let Some(b) = f.games.took {
+            let y = y + ROW + 48.0;
+            self.group(g, y, 1);
+            self.words(g, y, self.t("זיכרון במצב משחק", "Memory in game mode"), self.t("נמדד בפעם האחרונה", "Measured the last time"), 300.0);
+            g.text(&mb(b), self.end(18.0, 0.0), y + ROW / 2.0, 16.0, 700, INK, if self.he { At::Left } else { At::Right }, 140.0);
+        }
+    }
     fn about(&mut self, g: &mut Gfx, f: &Facts) {
         self.title(g, self.t("אודות", "About"));
         let y = 76.0;
@@ -378,6 +401,7 @@ impl Pen {
     }
 }
 const ROW: f32 = 56.0;
+const PAGES: usize = 6;
 const PICTURE: f32 = 86.0;
 fn mb(b: usize) -> String { let v = b as f32 / 1048576.0; if v < 10.0 { format!("{v:.1} MB") } else { format!("{v:.0} MB") } }
 
@@ -390,9 +414,9 @@ pub fn shots(dir: &str, s: f32) -> Result<()> {
     let pics = [include_bytes!("../assets/dawn-full.jpg").as_slice(), include_bytes!("../assets/night-full.jpg")].map(|b| g.dev.pics.decode(b, 420).and_then(|p| g.bitmap(&p)).ok());
     let pics = [pics[0].clone(), pics[1].clone(), None];
     for he in [true, false] {
-        for page in 0..5 {
+        for page in 0..PAGES {
             let set = Settings { rtl: he, ..Default::default() };
-            let f = Facts { set, startup: Some(true), updates: true, ready: None, rest: Some(9_437_184), now: 52 << 20 };
+            let f = Facts { set, startup: Some(true), updates: true, ready: None, rest: Some(9_437_184), games: noon::games::Notes { last: Some(("hades2".into(), true)), took: Some(1_300_000), ..Default::default() }, now: 52 << 20 };
             g.rtl = he;
             let mut p = Pen { he, l: 0.0, r: 0.0, hover: None, down: None, hits: vec![], knobs: vec![], k: 1.0, busy: false, first: true };
             unsafe {
@@ -403,7 +427,7 @@ pub fn shots(dir: &str, s: f32) -> Result<()> {
                 sheet(&mut g, W, H, 34.0, (if he { W - 150.0 } else { 150.0 }, 130.0));
                 p.side(&mut g, page, page as f32, &word, &f);
                 (p.l, p.r) = if he { (26.0, W - SIDE - 18.0) } else { (SIDE + 18.0, W - 26.0) };
-                match page { 0 => p.general(&mut g, &f), 1 => p.island(&mut g, &f, &pics), 2 => p.alerts(&mut g, &f), 3 => p.desk(&mut g, &f, &pics), _ => p.about(&mut g, &f) }
+                match page { 0 => p.general(&mut g, &f), 1 => p.island(&mut g, &f, &pics), 2 => p.alerts(&mut g, &f), 3 => p.desk(&mut g, &f, &pics), 4 => p.game(&mut g, &f), _ => p.about(&mut g, &f) }
                 g.dc.EndDraw(None, None)?;
             }
             crate::shot::save(&g, &out, w, h, &format!("{dir}/set-{}-{page}.bmp", if he { "he" } else { "en" }))?;

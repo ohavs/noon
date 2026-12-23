@@ -30,6 +30,7 @@ tools/pack.sh                                 # Noon.exe, latest.txt and the zip
 | `src/desk.rs`, `studio.rs` | the layer behind the desktop icons, the edit screen |
 | `src/raster.rs` | shapes to pixels without a graphics card, for the line and the clock at rest |
 | `src/prefs.rs` | the settings window |
+| `src/games.rs`, `game.rs` | telling a game from a film; game mode, when only the tray icon stays |
 | `src/setup.rs`, `card.rs`, `update.rs` | install, remove, look for a newer version |
 | `tools/logo.py` | the logo, drawn from a few numbers |
 | `tools/terrain.py` | the mountain pictures, drawn from nothing |

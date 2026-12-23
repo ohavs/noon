@@ -39,7 +39,7 @@ if (!(Dark $mid 6)) { $bad += 'turning an alert on did not show it' }
 Start-Sleep 3
 Pref 640 242; Pref 275 200; Start-Sleep 2; Shot '4-night'
 Pref 75 200; Start-Sleep 2; Shot '4-own'; Pref 275 200; Start-Sleep 1
-Pref 640 288; Shot '4-about'
+Pref 640 288; Shot '4-game'; Pref 640 334; Shot '4-about'
 Note 'Settings open' (Mem $run.Id)
 Pref 640 242; Pref 440 200
 $w = [U]::FindWindow('NoonSettings', 'Noon'); Point ($mid - 331) ([int]([U]::GetSystemMetrics(1) / 2 - 219)); Start-Sleep -Milliseconds 300

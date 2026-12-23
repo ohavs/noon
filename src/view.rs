@@ -21,7 +21,7 @@ pub struct Media { pub title: String, pub artist: String, pub pos: f32, pub dur:
 pub struct Data {
     pub clock: String, pub date: String, pub weekday: String, pub day: String, pub month: String, pub hebrew: String,
     pub battery: Option<(u8, bool)>, pub volume: f32, pub shown_volume: Spring, pub muted: bool,
-    pub lang: (String, String), pub caps: bool, pub num: bool,
+    pub lang: (String, String), pub caps: bool, pub num: bool, pub game: bool,
     pub media: Option<Media>, pub timer: Timer, pub odo: [Spring; 4],
     pub eq: [f32; 5],
     /// The newer version that waits, and the words of a passing note.
@@ -342,8 +342,8 @@ impl Ctx<'_> {
                     c.hit(x - 4.0, 2.0, w + 8.0, 44.0, Act::Update);
                 });
             }
-            Hud::Caps | Hud::Num => {
-                let (icon, name, on) = if h == Hud::Caps { ("arrow-big-up", "Caps Lock", self.d.caps) } else { ("hash", "Num Lock", self.d.num) };
+            Hud::Caps | Hud::Num | Hud::Game => {
+                let (icon, name, on) = match h { Hud::Caps => ("arrow-big-up", "Caps Lock", self.d.caps), Hud::Num => ("hash", "Num Lock", self.d.num), _ => ("gamepad-2", if self.m.rtl { "מצב משחק" } else { "Game mode" }, self.d.game) };
                 let x = self.x(14.0, 18.0);
                 self.piece(How::Pop, x + 9.0, 20.0, |c| c.g.icon(icon, x, 11.0, 18.0, if on { GREEN } else { MUTE }, false));
                 self.piece(How::Rise, self.x(80.0, 0.0), 20.0, |c| { c.start(name, 41.0, 20.0, 14.5, 600, INK, 100.0); });

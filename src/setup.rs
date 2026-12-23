@@ -43,13 +43,14 @@ pub fn only(wait: u32) -> Result<bool> {
 }
 fn running() -> Option<HWND> { unsafe { FindWindowW(w!("Noon"), w!("Noon input")).ok().filter(|h| !h.is_invalid()) } }
 /// The first test build had another name. Its settings move along, and it makes room.
-pub fn follow_first_test() {
-    let Some(l) = local() else { return };
+pub fn follow_first_test() -> bool {
+    let Some(l) = local() else { return false };
     let (old, new) = (l.join("Tzohar"), l.join("Noon"));
-    if new.exists() || !old.is_dir() { return }
+    if new.join("settings.txt").exists() || new.join("desk.txt").exists() || !old.is_dir() { return false }
     unsafe { if let Ok(h) = FindWindowW(w!("Tzohar"), w!("Tzohar input")) && !h.is_invalid() { let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)); } }
     let _ = std::fs::create_dir_all(&new);
     for f in ["settings.txt", "desk.txt"] { let _ = std::fs::copy(old.join(f), new.join(f)); }
+    true
 }
 /// Asks the one that runs to open its settings. The user started us, so we may pass on the right to come to the front.
 pub fn call() { if let Some(h) = running() { unsafe { let _ = AllowSetForegroundWindow(ASFW_ANY); let _ = PostMessageW(Some(h), crate::win::SHOW, WPARAM(0), LPARAM(0)); } } }
@@ -65,6 +66,9 @@ fn quit_running() -> bool {
     }
 }
 pub fn launch(args: &[&str]) -> bool { home().is_some_and(|h| Command::new(h.exe()).args(args).current_dir(&h.0).spawn().is_ok()) }
+
+/// Starts this very program again: the installed one, or the file it runs from.
+pub fn again(args: &[String]) -> bool { std::env::current_exe().is_ok_and(|e| Command::new(if here().is_some() { home().unwrap().exe() } else { e }).args(args).spawn().is_ok()) }
 
 pub fn starts_with_windows() -> bool { text(RUN, w!("Noon")).is_some() }
 pub fn start_with_windows(on: bool) {
@@ -133,7 +137,7 @@ pub fn uninstall(settings: bool) -> std::result::Result<(), String> {
     let _ = std::fs::remove_dir(&h.0);
     if settings && let Some(p) = local() {
         let p = p.join("Noon");
-        for f in ["settings.txt", "settings.new", "desk.txt", "desk.new", "report.txt", "report.new", "log.txt"] { let _ = std::fs::remove_file(p.join(f)); }
+        for f in ["settings.txt", "settings.new", "desk.txt", "desk.new", "games.txt", "games.new", "report.txt", "report.new", "log.txt"] { let _ = std::fs::remove_file(p.join(f)); }
         let _ = std::fs::remove_dir(&p);
     }
     if h.exe().exists() { return Err(format!("{} could not be removed.", h.exe().display())) }

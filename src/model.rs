@@ -9,7 +9,7 @@ pub const PAGES: [Page; 3] = [Page::Home, Page::Music, Page::Focus];
 pub enum Rest { Idle, Music, Timer }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Hud { Volume, Charge, Unplugged, LowBattery, Lang, Caps, Num, TimerDone, Update, Note }
+pub enum Hud { Volume, Charge, Unplugged, LowBattery, Lang, Caps, Num, Game, TimerDone, Update, Note }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum View { Rest(Rest), Page(Page), Hud(Hud) }
@@ -23,6 +23,9 @@ pub enum Shared { Cover = 0, Ring = 1 }
 pub struct Sq { pub x: f32, pub y: f32, pub s: f32 }
 
 pub struct Timer { pub total: f32, pub left: f32, pub run: bool, pub mode: u8 }
+
+/// How long the word about game mode stays, in seconds.
+pub const GAME_SAYS: f64 = 2.2;
 
 impl Timer {
     /// Returns true at the moment it reaches zero.
@@ -91,6 +94,7 @@ impl Model {
             View::Hud(Hud::Volume) => (320.0, 46.0),
             View::Hud(Hud::Lang) => (200.0, 40.0),
             View::Hud(Hud::Caps | Hud::Num) => (216.0, 40.0),
+            View::Hud(Hud::Game) => (236.0, 42.0),
             View::Hud(Hud::Update) => (312.0, 48.0),
             View::Hud(Hud::Note) => (280.0, 40.0),
             View::Hud(_) => (268.0, 40.0),
@@ -190,7 +194,7 @@ impl Model {
     /// A moment that comes and goes by itself. Never interrupts an open page.
     pub fn hud(&mut self, h: Hud, now: f64) {
         if self.is_open() || self.hidden && matches!(h, Hud::Lang | Hud::Caps | Hud::Num) { return }
-        self.hud_until = Some(now + match h { Hud::TimerDone => 6.0, Hud::Update => 9.0, Hud::Note => 3.2, Hud::Lang | Hud::Caps | Hud::Num => 1.4 * self.stay as f64, Hud::Volume => 1.7 * self.stay as f64, _ => 2.6 * self.stay as f64 });
+        self.hud_until = Some(now + match h { Hud::TimerDone => 6.0, Hud::Update => 9.0, Hud::Note => 3.2, Hud::Game => GAME_SAYS, Hud::Lang | Hud::Caps | Hud::Num => 1.4 * self.stay as f64, Hud::Volume => 1.7 * self.stay as f64, _ => 2.6 * self.stay as f64 });
         self.show(View::Hud(h), now);
     }
     /// Picks what the closed notch shows from what is really going on.

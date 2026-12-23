@@ -8,6 +8,8 @@ mod desk;
 #[cfg(all(windows, debug_assertions))]
 mod fake;
 #[cfg(windows)]
+mod game;
+#[cfg(windows)]
 mod gfx;
 #[cfg(windows)]
 mod prefs;

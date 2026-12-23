@@ -47,9 +47,27 @@ jobs:
         with:
           name: real-windows
           path: shots
+  game:
+    # Making way for a game and coming back, at the same time as the rest.
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Noon
+          path: got
+      - shell: pwsh
+        run: tools/try-game.ps1 got/Noon.exe shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-game
+          path: shots
   release:
     # A new version number in Cargo.toml, once it ran well on Windows, becomes a release. Installed copies then offer it.
-    needs: [build, windows]
+    needs: [build, windows, game]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -91,7 +109,7 @@ jobs:
           if-no-files-found: ignore
   pictures:
     # What the real Windows showed, on a branch of its own that always holds only the last run.
-    needs: [windows, update]
+    needs: [windows, game, update]
     if: always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5

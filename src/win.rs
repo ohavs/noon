@@ -42,6 +42,7 @@ const BEAT: usize = 1;
 const KEY_OPEN: i32 = 1;
 const KEY_ESC: i32 = 2;
 pub const KEY_EDIT: i32 = 3;
+pub const KEY_GAME: i32 = 4;
 
 unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
@@ -243,7 +244,7 @@ pub struct Notch {
     scale: f32, mid: i32, top: i32, t0: Instant, last: f64, minute: (u16, u16), art: Option<Vec<u8>>, tint: Rgba, tag: f32, looks: u32, shown: bool,
     audio: Option<Audio>, orders: Sender<Order>, pub post: Post, news: Receiver<News>, lang: u16, plugged: Option<(u8, bool)>, dirty: bool, front: isize, seen: bool, beat: f64, level: f32, quiet: Option<f64>, gap: Option<f32>,
     /// When it came to rest, when to give memory back, and what is known about the card.
-    rest_at: Option<f64>, trim_at: Option<f64>, pub card: String, lamps: f64, pub woke: Vec<f32>, pub drew: Vec<f32>,
+    rest_at: Option<f64>, trim_at: Option<f64>, pub card: String, lamps: f64, above: f64, pub woke: Vec<f32>, pub drew: Vec<f32>,
 }
 
 enum Pace { Full, Easy, Until(f64), Sleep }
@@ -265,6 +266,7 @@ impl Notch {
             SetCoalescableTimer(Some(feel), BEAT, 300, None, 100);
             if let Err(e) = RegisterHotKey(Some(feel), KEY_OPEN, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_SPACE.0 as u32) { crate::app::log(&format!("shortcut: {e:?}")) }
             let _ = RegisterHotKey(Some(feel), KEY_EDIT, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_E.0 as u32);
+            let _ = RegisterHotKey(Some(feel), KEY_GAME, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_G.0 as u32);
         }
         let audio = Audio::new(post.clone()).ok();
         let (volume, muted) = audio.as_ref().and_then(|a| a.level()).unwrap_or((0.5, false));
@@ -273,13 +275,13 @@ impl Notch {
         m.calm = calm();
         let d = Data {
             clock: String::new(), date: String::new(), weekday: String::new(), day: String::new(), month: String::new(), hebrew: String::new(), battery, volume, shown_volume: Spring::new(volume), muted,
-            lang: Default::default(), caps: locks.0, num: locks.1, media: None, timer: Timer { total: 600.0, left: 600.0, run: false, mode: 0 }, odo: [Spring::new(1.0), Spring::new(0.0), Spring::new(0.0), Spring::new(0.0)],
+            lang: Default::default(), caps: locks.0, num: locks.1, game: false, media: None, timer: Timer { total: 600.0, left: 600.0, run: false, mode: 0 }, odo: [Spring::new(1.0), Spring::new(0.0), Spring::new(0.0), Spring::new(0.0)],
             eq: [0.0; 5], update: None, note: ("check", String::new()), hover: None, down: None,
         };
         let mut n = Self {
             stage: None, line, line_on: false, feel, felt: RECT::default(), plain, sharp: false, how, m, d, hits: vec![], at: (0.0, -99.0), last_move: None, scale, mid, top, t0: Instant::now(), last: 0.0, minute: (99, 99), art: None, tint: hex(0x8fb4ff, 1.0), tag: 0.0, looks: 0, shown: true,
             audio, orders: services::music(post.clone()), post, news, lang: services::keyboard().unwrap_or(0), plugged: battery, dirty: true, front: 0, seen: false, beat: 0.0, level: 0.0, quiet: None, gap: None,
-            rest_at: None, trim_at: Some(3.0), card: String::new(), lamps: 0.0, woke: vec![], drew: vec![],
+            rest_at: None, trim_at: Some(3.0), card: String::new(), lamps: 0.0, above: 0.0, woke: vec![], drew: vec![],
         };
         n.behave(how);
         // It starts out of the way, without a flight there.
@@ -468,6 +470,18 @@ impl Notch {
         self.dirty = true;
         self.touch();
     }
+    /// Says that game mode began or ended. The one word that may show above a full screen.
+    pub fn game(&mut self, on: bool) {
+        let now = self.now();
+        self.m.close(now);
+        (self.d.game, self.above, self.m.hidden) = (on, now + GAME_SAYS + 0.6, false);
+        self.m.hud(Hud::Game, now);
+        self.felt = RECT::default();
+        self.dirty = true;
+        self.touch();
+    }
+    /// A timer that went on while Noon was away.
+    pub fn go_on(&mut self, t: Timer) { self.d.timer = t; self.alive(); self.dirty = true }
     pub fn say(&mut self, icon: &'static str, words: String) { let now = self.now(); self.d.note = (icon, words); self.m.hud(Hud::Note, now); self.dirty = true }
     fn shut(&mut self) { let now = self.now(); self.m.close(now); unsafe { let _ = UnregisterHotKey(Some(self.feel), KEY_ESC); } }
     fn find(&self) -> Option<Act> {
@@ -507,7 +521,7 @@ impl Notch {
                 // Another window may have climbed above us.
                 for w in self.stage.iter().map(|s| s.c.hwnd).chain([self.line, self.feel]) { let _ = SetWindowPos(w, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER); }
             }
-            let full = fullscreen(h);
+            let full = now > self.above && fullscreen(h);
             if full != self.m.hidden {
                 self.m.hidden = full;
                 let mut r = RECT::default();
@@ -687,13 +701,15 @@ fn calm() -> bool {
 }
 pub fn class_of(h: HWND) -> String { let mut b = [0u16; 128]; let n = unsafe { GetClassNameW(h, &mut b) }; String::from_utf16_lossy(&b[..n.max(0) as usize]) }
 /// A film, a game or a presentation covers the main screen. The desktop itself does not count.
-fn fullscreen(h: HWND) -> bool {
+fn fullscreen(h: HWND) -> bool { unsafe { covers(h) && MonitorFromWindow(h, MONITOR_DEFAULTTONULL) == MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) } }
+/// The same on any screen.
+pub fn covers(h: HWND) -> bool {
     unsafe {
         if h.is_invalid() || !IsWindowVisible(h).as_bool() { return false }
         let mut r = RECT::default();
         let m = MonitorFromWindow(h, MONITOR_DEFAULTTONULL);
         let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-        if m != MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) || GetWindowRect(h, &mut r).is_err() || !GetMonitorInfoW(m, &mut i).as_bool() { return false }
+        if m.is_invalid() || GetWindowRect(h, &mut r).is_err() || !GetMonitorInfoW(m, &mut i).as_bool() { return false }
         let s = i.rcMonitor;
         if r.left > s.left || r.top > s.top || r.right < s.right || r.bottom < s.bottom { return false }
         // A maximised window with a title bar is not a film, even when the taskbar hides itself.
@@ -746,14 +762,15 @@ pub fn run(n: &mut Notch, mut other: impl FnMut(&mut Notch, &[Ev]) -> Option<f64
 }
 
 // ---------- tray ----------
-pub fn tray(h: HWND, add: bool) {
+/// Puts the icon near the clock, or takes it away. `icon` is 1, or 2 for the grey one of game mode.
+pub fn tray(h: HWND, add: bool, icon: u16, tip: &str) {
     unsafe {
         let mut d = NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: h, uID: 1, uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP, uCallbackMessage: TRAY, ..Default::default() };
         if !add { let _ = Shell_NotifyIconW(NIM_DELETE, &d); return }
         // Windows picks the drawing made for this very size.
         let (inst, size) = (GetModuleHandleW(None).map(|m| HINSTANCE(m.0)).ok(), GetSystemMetrics(SM_CXSMICON));
-        d.hIcon = LoadImageW(inst, PCWSTR(1 as _), IMAGE_ICON, size, size, LR_SHARED).map(|h| HICON(h.0)).unwrap_or_default();
-        for (i, c) in "Noon".encode_utf16().enumerate() { d.szTip[i] = c }
+        d.hIcon = LoadImageW(inst, PCWSTR(icon as _), IMAGE_ICON, size, size, LR_SHARED).map(|h| HICON(h.0)).unwrap_or_default();
+        for (i, c) in tip.encode_utf16().take(127).enumerate() { d.szTip[i] = c }
         let _ = Shell_NotifyIconW(NIM_ADD, &d);
     }
 }

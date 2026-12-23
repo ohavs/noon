@@ -5,6 +5,7 @@ use crate::prefs::{self, Facts, Prefs, Want};
 use crate::studio::Studio;
 use crate::win::{self, Ev, Item, Manner, Notch};
 use crate::card::{self, Answer, Ask};
+use crate::game::{self, Watch};
 use crate::{services, setup, shot, update};
 use std::path::PathBuf;
 use noon::dates::Date;
@@ -36,11 +37,11 @@ pub fn sorry(e: &windows::core::Error) { tell(&format!("Noon could not start.\n\
 fn tell(s: &str) { unsafe { MessageBoxW(None, &HSTRING::from(s), w!("Noon"), MB_OK | MB_ICONERROR); } }
 
 /// Writes to a side file first, so a crash or a full disk never leaves half a file.
-fn keep(name: &str, text: &str) { let p = folder().join(name); let t = p.with_extension("new"); if std::fs::write(&t, text).is_ok() { let _ = std::fs::rename(&t, &p); } }
+pub fn keep(name: &str, text: &str) { let p = folder().join(name); let t = p.with_extension("new"); if std::fs::write(&t, text).is_ok() { let _ = std::fs::rename(&t, &p); } }
 
 #[derive(Clone, Copy, PartialEq)]
-pub struct Settings { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub click: bool, pub volume: bool, pub lang: bool, pub caps: bool, pub num: bool, pub power: bool, pub song: bool, pub stay: u8, pub desk: bool, pub pic: Pic, pub motion: bool, pub auto: bool, pub card: bool }
-impl Default for Settings { fn default() -> Self { Self { rtl: true, pill: false, tuck: Tuck::Line, click: false, volume: true, lang: true, caps: true, num: true, power: true, song: true, stay: 1, desk: true, pic: Pic::Dawn, motion: false, auto: true, card: false } } }
+pub struct Settings { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub click: bool, pub volume: bool, pub lang: bool, pub caps: bool, pub num: bool, pub power: bool, pub song: bool, pub stay: u8, pub game: bool, pub desk: bool, pub pic: Pic, pub motion: bool, pub auto: bool, pub card: bool }
+impl Default for Settings { fn default() -> Self { Self { rtl: true, pill: false, tuck: Tuck::Line, click: false, volume: true, lang: true, caps: true, num: true, power: true, song: true, stay: 1, game: true, desk: true, pic: Pic::Dawn, motion: false, auto: true, card: false } } }
 impl Settings {
     fn read(text: &str) -> Self {
         let mut s = Self::default();
@@ -58,6 +59,7 @@ impl Settings {
                 "num" => s.num = on,
                 "stay" => s.stay = match v { "short" => 0, "long" => 2, _ => 1 },
                 "power" => s.power = on,
+                "game" => s.game = on,
                 "song" => s.song = on,
                 "desk" => s.desk = on,
                 "motion" => s.motion = v == "on",
@@ -73,7 +75,7 @@ impl Settings {
         let on = |v| if v { "on" } else { "off" };
         [
             ("language", if self.rtl { "he" } else { "en" }), ("shape", if self.pill { "pill" } else { "attached" }), ("rest", match self.tuck { Tuck::Line => "line", Tuck::Gone => "hidden", Tuck::Full => "full" }), ("opens", if self.click { "click" } else { "hover" }),
-            ("volume", on(self.volume)), ("keyboard", on(self.lang)), ("caps", on(self.caps)), ("num", on(self.num)), ("stay", ["short", "usual", "long"][self.stay as usize]), ("power", on(self.power)), ("song", on(self.song)),
+            ("volume", on(self.volume)), ("keyboard", on(self.lang)), ("caps", on(self.caps)), ("num", on(self.num)), ("stay", ["short", "usual", "long"][self.stay as usize]), ("power", on(self.power)), ("song", on(self.song)), ("game", on(self.game)),
             ("desk", on(self.desk)), ("picture", match self.pic { Pic::Dawn => "dawn", Pic::Night => "night", Pic::Own => "own" }), ("motion", on(self.motion)), ("updates", on(self.auto)), ("card", on(self.card)),
         ].iter().map(|(k, v)| format!("{k} {v}\n")).collect()
     }
@@ -99,6 +101,8 @@ fn reg(name: PCWSTR) -> String {
 struct App {
     set: Settings, doc: Desk, layer: Option<Layer>, tried: Vec<(Way, String)>, minute: (u16, u16), plain: bool, frames: Vec<f32>, studio: Option<Studio>, prefs: Option<Prefs>,
     key: (i32, i32, u32, String), here: Option<Home>, ask: Option<std::sync::mpsc::Sender<()>>, leaving: bool,
+    /// Watching for games, what is remembered of them, and when to make way for one.
+    watch: Watch, games: noon::games::Notes, bye: Option<(f64, u32)>,
     /// Memory while everything rests, and when it was last looked at.
     rest: Option<(usize, usize)>, looked: f64, lost: f64,
 }
@@ -175,6 +179,7 @@ impl App {
             }
             None => { s += if self.set.desk { "Desktop layer: none\n" } else { "Desktop layer: turned off\n" }; for t in &self.tried { s += &format!("Tried: {:?}: {}\n", t.0, t.1) } }
         }
+        if let Some(b) = self.games.took { s += &format!("\nMemory in game mode: {:.1} MB\n", mb(b)) }
         keep("report.txt", &s);
     }
     /// Makes room for the version that waits. True when this one should end now.
@@ -193,18 +198,32 @@ impl App {
             }
         }
     }
+    /// Game mode: says so, and a moment later all of this ends but the tray icon. `pid` is the game that asked for it, or 0.
+    fn play(&mut self, n: &mut Notch, pid: u32) {
+        if self.bye.is_some() { return }
+        (self.prefs, self.studio) = (None, None);
+        n.game(true);
+        self.bye = Some((n.now() + noon::model::GAME_SAYS + 0.5, pid));
+    }
+    fn away(&mut self, n: &Notch, pid: u32) -> bool {
+        let mut a = vec!["--wait".to_string(), "--game".into(), pid.to_string()];
+        if n.d.timer.active() { a.extend(["--timer".into(), game::timer_text(&n.d.timer)]) }
+        self.leaving = setup::again(&a);
+        if self.leaving && let Some(h) = &self.here { h.settled() }
+        self.leaving
+    }
     /// The right click on the tray icon: only the way in and the way out.
     fn menu(&mut self, n: &mut Notch) {
         let t = |a: &'static str, b: &'static str| if self.set.rtl { a } else { b };
         let ready = n.d.update.as_ref().map(|v| if self.set.rtl { format!("עדכן עכשיו לגרסה {v}") } else { format!("Update now to {v}") });
-        let mut items = vec![Item::Do(1, t("הגדרות", "Settings")), Item::Line, Item::Do(2, t("יציאה", "Quit"))];
+        let mut items = vec![Item::Do(1, t("הגדרות", "Settings")), Item::Do(4, t("מצב משחק", "Game mode")), Item::Line, Item::Do(2, t("יציאה", "Quit"))];
         if let Some(r) = &ready { items.insert(0, Item::Do(3, r)) }
-        match win::menu(n.feel(), &items, self.set.rtl) { 1 => win::note(Ev::Settings), 2 => win::note(Ev::Quit), 3 => win::note(Ev::Update), _ => {} }
+        match win::menu(n.feel(), &items, self.set.rtl) { 1 => win::note(Ev::Settings), 2 => win::note(Ev::Quit), 3 => win::note(Ev::Update), 4 => self.play(n, 0), _ => {} }
     }
     fn facts(&self, n: &Notch) -> Facts {
         // All that is ours, also what Windows put aside: the strict number. Whole tenths, so the window is drawn again only when a number on it really changes.
         let round = |b: usize| b / 104_857 * 104_857;
-        Facts { set: self.set, startup: self.here.as_ref().map(|_| setup::starts_with_windows()), updates: self.ask.is_some(), ready: n.d.update.clone(), rest: self.rest.map(|r| round(r.1)), now: round(services::memory().1) }
+        Facts { set: self.set, startup: self.here.as_ref().map(|_| setup::starts_with_windows()), updates: self.ask.is_some(), ready: n.d.update.clone(), rest: self.rest.map(|r| round(r.1)), games: self.games.clone(), now: round(services::memory().1) }
     }
     /// Lets the settings window work and does what was pressed there. Returns when it wants to be asked again.
     fn prefs(&mut self, n: &mut Notch) -> Option<f64> {
@@ -231,6 +250,9 @@ impl App {
             Want::Stay(v) => s.stay = v,
             Want::Power => s.power ^= true,
             Want::Song => s.song ^= true,
+            Want::Game => self.play(n, 0),
+            Want::Games => s.game ^= true,
+            Want::Said(v) => { self.games.say(v); game::write(&self.games); self.watch.again() }
             Want::Desk => s.desk ^= true,
             Want::Pic(p) => (s.pic, s.desk) = (p, true),
             Want::Motion => s.motion ^= true,
@@ -294,15 +316,18 @@ fn remove(he: bool, quiet: bool) -> Result<()> {
 }
 
 pub fn start() -> Result<()> {
-    unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? }
     let a: Vec<String> = std::env::args().collect();
     let has = |k: &str| a.iter().position(|x| x == k);
     let get = |i: usize| a.get(i).map_or("", |s| s.as_str());
+    let set = Settings::read(&std::fs::read_to_string(folder().join("settings.txt")).unwrap_or_default());
+    let timer = has("--timer").and_then(|i| game::timer_read(get(i + 1)));
+    // Game mode needs nothing of what follows.
+    if let Some(i) = has("--game") { return if setup::only(10_000)? { game::rest(get(i + 1).parse().unwrap_or(0), set.rtl, timer) } else { Ok(()) } }
+    unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? }
     if let Some(i) = has("--shot") { return shot::run(get(i + 1), get(i + 2).parse().unwrap_or(1.0), get(i + 3).parse().ok()) }
     if let Some(i) = has("--desk") { return shot::desk(get(i + 1)) }
     if let Some(i) = has("--settings-shot") { return prefs::shots(get(i + 1), get(i + 2).parse().unwrap_or(1.0)) }
-    setup::follow_first_test();
-    let set = Settings::read(&std::fs::read_to_string(folder().join("settings.txt")).unwrap_or_default());
+    let set = if setup::follow_first_test() { Settings::read(&std::fs::read_to_string(folder().join("settings.txt")).unwrap_or_default()) } else { set };
     CARD.store(set.card, std::sync::atomic::Ordering::Relaxed);
     let quiet = has("--quiet").is_some();
     if has("--uninstall").is_some() { return remove(set.rtl, quiet) }
@@ -323,8 +348,10 @@ pub fn start() -> Result<()> {
     let plain = has("--plain").is_some();
     let mut n = Notch::new(set.manner(), plain)?;
     let doc = Desk::read(&std::fs::read_to_string(folder().join("desk.txt")).unwrap_or_default());
-    let mut app = App { set, doc, layer: None, tried: vec![], minute: (99, 99), plain, frames: vec![], studio: None, prefs: None, key: Default::default(), here, ask: None, leaving: false, lost: -99.0, rest: None, looked: 0.0 };
-    win::tray(n.feel(), true);
+    let mut app = App { set, doc, layer: None, tried: vec![], minute: (99, 99), plain, frames: vec![], studio: None, prefs: None, key: Default::default(), here, ask: None, leaving: false, watch: if has("--back-by-hand").is_some() { Watch::but_not_this() } else { Watch::default() }, games: game::notes(), bye: None, lost: -99.0, rest: None, looked: 0.0 };
+    win::tray(n.feel(), true, 1, "Noon");
+    if let Some(t) = timer { n.go_on(t) }
+    let mut back = has("--back-by-hand").or(has("--game-over")).is_some();
     update::AUTO.store(app.set.auto, std::sync::atomic::Ordering::Relaxed);
     let feed = update::feed();
     if let (Some(h), false) = (setup::here(), feed.is_empty()) { app.ask = Some(update::start(feed, h, n.post.clone())) }
@@ -349,6 +376,8 @@ pub fn start() -> Result<()> {
             if script_menu && now > 1.0 { script_menu = false; win::note(Ev::Tray) }
             if script_edit && now > 1.0 { script_edit = false; app.edit(n) }
             if show_settings && now > 0.5 { show_settings = false; win::note(Ev::Settings) }
+            if back && now > 0.8 { back = false; n.game(false) }
+            if let Some((t, pid)) = app.bye { if now >= t { app.bye = None; if app.away(n, pid) { win::note(Ev::Quit); return Some(0.0) } } }
             if now > 0.8 && let Some(s) = hello.take() { n.say("check", s) }
             // Ten good seconds: this version stays.
             if now > 10.0 && !settled { settled = true; if let Some(h) = &app.here { h.settled(); let _ = setup::list(h); } }
@@ -359,12 +388,15 @@ pub fn start() -> Result<()> {
                     Ev::Tray => { app.menu(n); again = Some(0.0) }
                     Ev::Settings => match &app.prefs { Some(p) => p.front(), None => match Prefs::open(app.set.rtl, app.plain) { Ok(p) => app.prefs = Some(p), Err(e) => log(&format!("settings: {e:?}")) } },
                     Ev::Hotkey(win::KEY_EDIT) => app.edit(n),
+                    Ev::Hotkey(win::KEY_GAME) => app.play(n, 0),
                     Ev::Update => if app.update(n) { win::note(Ev::Quit); again = Some(0.0) },
                     Ev::Screen => if app.key() != app.key { log("the screen changed"); if app.studio.is_some() { app.studio = None } app.layer(now) },
                     // Not at any price: should Windows keep asking, once in ten seconds is enough.
                     Ev::Lost => if app.layer.is_some() && now > app.lost + 10.0 { app.lost = now; log("Windows lost the desktop picture; drawing it again"); app.layer(now) },
-                    Ev::Colors => { win::tray(n.feel(), true); app.tried.clear(); app.layer(now) }
+                    Ev::Colors => { win::tray(n.feel(), true, 1, "Noon"); app.tried.clear(); app.layer(now) }
                     Ev::Beat => {
+                        // A timer that runs is not taken away by itself.
+                        if app.set.game && !n.d.timer.run && let Some(pid) = app.watch.look(now, &mut app.games) { app.play(n, pid) }
                         let t = services::now();
                         let gone = app.layer.as_ref().is_some_and(|l| l.gone());
                         if gone { log("the desktop layer was closed by Windows; back again"); app.layer(now) }
@@ -388,6 +420,7 @@ pub fn start() -> Result<()> {
             }
             // What it takes while nobody looks, once things have calmed down.
             if n.asleep() && app.prefs.is_none() && app.studio.is_none() { if app.looked == 0.0 { app.looked = now + 8.0 } else if now >= app.looked { app.rest = Some(services::memory()); app.looked = now + 60.0 } } else { app.looked = 0.0 }
+            if let Some((t, _)) = app.bye { again = Some(again.unwrap_or(1.0).min((t - now).max(0.0))) }
             if let Some(a) = app.prefs(n) { again = Some(again.unwrap_or(1.0).min(a)) }
             if app.studio.is_some() { app.studio(now); if app.studio.is_none() { n.tidy() } again = Some(again.unwrap_or(1.0).min(0.5)) }
             // While the desktop is in front, near and far things follow the mouse.
@@ -419,7 +452,7 @@ pub fn start() -> Result<()> {
         }
     };
     app.report(&n);
-    win::tray(n.feel(), false);
+    win::tray(n.feel(), false, 1, "");
     (app.studio, app.prefs, app.layer) = (None, None, None);
     if r.is_ok() && !app.leaving && let Some(h) = &app.here { h.settled() }
     log("stop");
