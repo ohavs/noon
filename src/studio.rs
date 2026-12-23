@@ -192,7 +192,7 @@ impl Studio {
             _ => {
                 self.ed.mark(&self.p.doc);
                 match a {
-                    Do::Reset => { self.p.doc = Desk::default(); self.ed.sel = 0; self.scroll = 0.0 }
+                    Do::Reset => { self.p.plan.doc = self.p.plan.home.clone(); self.ed.sel = 0; self.scroll = 0.0 }
                     Do::Add => {
                         let words = if self.p.he { "בוקר טוב" } else { "Good morning" };
                         let id = self.p.doc.add_text(words);

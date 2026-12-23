@@ -12,6 +12,10 @@ mod game;
 #[cfg(windows)]
 mod gfx;
 #[cfg(windows)]
+mod easel;
+#[cfg(windows)]
+mod picture;
+#[cfg(windows)]
 mod prefs;
 #[cfg(windows)]
 mod services;

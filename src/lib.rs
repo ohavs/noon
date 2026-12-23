@@ -9,3 +9,4 @@ pub mod motion;
 pub mod raster;
 pub mod shape;
 pub mod release;
+pub mod scene;

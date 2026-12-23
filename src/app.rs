@@ -1,17 +1,20 @@
 //! Puts the parts together: settings, the notch, the desktop layer and the report.
-use crate::desk::{Layer, Painter, Pic, Scene, Way};
+use crate::desk::{Apart, Layer, Painter, Pic, Way, clock_x};
+use crate::easel::{self, Easel, Shown, State};
 use crate::gfx::{CARD, Device, Need};
 use crate::prefs::{self, Facts, Prefs, Want};
 use crate::studio::Studio;
 use crate::win::{self, Ev, Item, Manner, Notch};
 use crate::card::{self, Answer, Ask};
 use crate::game::{self, Watch};
+use crate::picture::{self, Cut, Ready};
 use crate::{services, setup, shot, update};
 use std::path::PathBuf;
 use noon::dates::Date;
 use noon::layout::Desk;
 use noon::model::{Hud, Tuck};
 use noon::release::{Home, Start, VERSION, newer};
+use noon::scene::{Look, scene};
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Registry::*;
@@ -40,8 +43,8 @@ fn tell(s: &str) { unsafe { MessageBoxW(None, &HSTRING::from(s), w!("Noon"), MB_
 pub fn keep(name: &str, text: &str) { let p = folder().join(name); let t = p.with_extension("new"); if std::fs::write(&t, text).is_ok() { let _ = std::fs::rename(&t, &p); } }
 
 #[derive(Clone, Copy, PartialEq)]
-pub struct Settings { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub click: bool, pub volume: bool, pub lang: bool, pub caps: bool, pub num: bool, pub power: bool, pub song: bool, pub stay: u8, pub game: bool, pub desk: bool, pub pic: Pic, pub motion: bool, pub auto: bool, pub card: bool }
-impl Default for Settings { fn default() -> Self { Self { rtl: true, pill: false, tuck: Tuck::Line, click: false, volume: true, lang: true, caps: true, num: true, power: true, song: true, stay: 1, game: true, desk: true, pic: Pic::Dawn, motion: false, auto: true, card: false } } }
+pub struct Settings { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub click: bool, pub volume: bool, pub lang: bool, pub caps: bool, pub num: bool, pub power: bool, pub song: bool, pub stay: u8, pub game: bool, pub desk: bool, pub pic: Pic, pub last: &'static str, pub motion: bool, pub auto: bool, pub card: bool }
+impl Default for Settings { fn default() -> Self { Self { rtl: true, pill: false, tuck: Tuck::Line, click: false, volume: true, lang: true, caps: true, num: true, power: true, song: true, stay: 1, game: true, desk: true, pic: Pic::Scene("dawn"), last: "dawn", motion: false, auto: true, card: false } } }
 impl Settings {
     fn read(text: &str) -> Self {
         let mut s = Self::default();
@@ -65,10 +68,12 @@ impl Settings {
                 "motion" => s.motion = v == "on",
                 "updates" => s.auto = on,
                 "card" => s.card = v == "on",
-                "picture" => s.pic = match v { "night" => Pic::Night, "own" => Pic::Own, _ => Pic::Dawn },
+                "picture" => s.pic = match scene(v) { Some(k) => Pic::Scene(k.id), None if v == "own" => Pic::Own, None => Pic::Scene("dawn") },
+                "background" => if let Some(k) = scene(v) { s.last = k.id },
                 _ => {}
             }
         }
+        if let Pic::Scene(id) = s.pic { s.last = id }
         s
     }
     fn text(&self) -> String {
@@ -76,7 +81,7 @@ impl Settings {
         [
             ("language", if self.rtl { "he" } else { "en" }), ("shape", if self.pill { "pill" } else { "attached" }), ("rest", match self.tuck { Tuck::Line => "line", Tuck::Gone => "hidden", Tuck::Full => "full" }), ("opens", if self.click { "click" } else { "hover" }),
             ("volume", on(self.volume)), ("keyboard", on(self.lang)), ("caps", on(self.caps)), ("num", on(self.num)), ("stay", ["short", "usual", "long"][self.stay as usize]), ("power", on(self.power)), ("song", on(self.song)), ("game", on(self.game)),
-            ("desk", on(self.desk)), ("picture", match self.pic { Pic::Dawn => "dawn", Pic::Night => "night", Pic::Own => "own" }), ("motion", on(self.motion)), ("updates", on(self.auto)), ("card", on(self.card)),
+            ("desk", on(self.desk)), ("picture", match self.pic { Pic::Scene(id) => id, Pic::Own => "own" }), ("background", self.last), ("motion", on(self.motion)), ("updates", on(self.auto)), ("card", on(self.card)),
         ].iter().map(|(k, v)| format!("{k} {v}\n")).collect()
     }
     fn write(&self) { keep("settings.txt", &self.text()) }
@@ -99,8 +104,12 @@ fn reg(name: PCWSTR) -> String {
 }
 
 struct App {
-    set: Settings, doc: Desk, layer: Option<Layer>, tried: Vec<(Way, String)>, minute: (u16, u16), plain: bool, frames: Vec<f32>, studio: Option<Studio>, prefs: Option<Prefs>,
+    set: Settings, doc: Desk, look: Look, layer: Option<Layer>, tried: Vec<(Way, String)>, minute: (u16, u16), plain: bool, frames: Vec<f32>, studio: Option<Studio>, prefs: Option<Prefs>,
     key: (i32, i32, u32, String), here: Option<Home>, ask: Option<std::sync::mpsc::Sender<()>>, leaving: bool,
+    /// The background editor, and when what it shows goes to the desktop.
+    easel: Option<Easel>, soon: Option<f64>,
+    /// A background being fetched and drawn aside, when to try again after it failed, and what the layer was made from.
+    job: Option<std::sync::mpsc::Receiver<std::result::Result<(), String>>>, retry: Option<f64>, shows: Option<(Pic, Look, bool)>, redone: bool,
     /// Watching for games, what is remembered of them, and when to make way for one.
     watch: Watch, games: noon::games::Notes, bye: Option<(f64, u32)>,
     /// Memory while everything rests, and when it was last looked at.
@@ -114,7 +123,7 @@ impl App {
     fn painter(&self) -> Result<Painter> {
         let ((w, h), unit) = Self::screen();
         let dev = Device::new(Need::All)?;
-        let scene = Scene::load(&dev.pics, self.set.pic, ((w.max(h) * 1.05) as u32).max(1600))?;
+        let scene = Apart::load(&dev.pics, self.set.pic, &self.look, &self.doc, ((w.max(h) * 1.05) as u32).max(1600))?;
         let mut p = Painter::new(dev, scene, (w, h), unit, self.doc.clone(), self.set.rtl)?;
         (p.time, p.date) = Self::today();
         Ok(p)
@@ -129,36 +138,119 @@ impl App {
     fn studio(&mut self, now: f64) {
         let Some(s) = &mut self.studio else { return };
         let open = s.run().unwrap_or_else(|e| { log(&format!("editor: {e:?}")); false });
-        if *s.doc() != self.doc { self.doc = s.doc().clone(); keep("desk.txt", &self.doc.write()) }
+        if *s.doc() != self.doc { self.doc = s.doc().clone(); self.keep() }
         if open { return }
         self.studio = None;
         if !self.set.desk { self.set.desk = true; self.set.write() }
+        self.show(now);
+    }
+    /// A picture's own look and arrangement, the way they were left. `now`: what is on the desktop at this moment.
+    fn kept(pic: Pic, now: &Desk) -> (Look, Desk) {
+        match pic.scene() { Some(s) => picture::read(s, now), None => (noon::scene::SCENES[0].look(), Desk::read(&std::fs::read_to_string(folder().join("desk.txt")).unwrap_or_default())) }
+    }
+    fn keep(&self) { match self.set.pic.scene() { Some(s) => picture::write(s, &self.look, &self.doc), None => keep("desk.txt", &self.doc.write()) } }
+    fn turn(&mut self, pic: Pic) {
+        if pic == self.set.pic { return }
+        (self.look, self.doc) = Self::kept(pic, &self.doc);
+        self.set.pic = pic;
+        match pic { Pic::Scene(id) => self.set.last = id, Pic::Own => picture::forget() }
+    }
+    fn stands(&self) -> (Pic, Look, bool) { (self.set.pic, self.look, self.set.pic.scene().is_some_and(|s| s.moon_first(&self.look, clock_x(&self.doc)))) }
+    /// Brings the desktop up to date: only the letters when the picture is still the same.
+    fn show(&mut self, now: f64) {
+        if self.shows != Some(self.stands()) { return self.layer(now) }
         match &mut self.layer { Some(l) => { l.plan().doc = self.doc.clone(); if let Err(e) = l.refresh() { log(&format!("desktop: {e:?}")) } } None => self.layer(now) }
     }
+    /// Fetches and draws a background aside. The desktop stays as it is until that is done.
+    fn prepare(&mut self, still: Option<Cut>) {
+        if let (Some(s), None) = (self.set.pic.scene(), &self.job) { self.job = Some(picture::prepare(s, self.look, clock_x(&self.doc), still)) }
+    }
+    /// Looks whether that is done. Returns when to look again.
+    fn job(&mut self, n: &mut Notch, now: f64) -> Option<f64> {
+        use std::sync::mpsc::TryRecvError;
+        match self.job.as_ref()?.try_recv() {
+            Err(TryRecvError::Empty) => return Some(0.03),
+            Ok(Ok(())) => { self.job = None; self.layer(now); n.tidy() }
+            e => { log(&format!("background: {}", match e { Ok(Err(e)) => e, _ => "stopped".into() })); (self.job, self.retry) = (None, Some(now + 60.0)) }
+        }
+        None
+    }
+    /// Puts what the background editor shows on the desktop.
+    fn commit(&mut self, now: f64) {
+        let Some(e) = &self.easel else { return };
+        let State { scene: s, look, doc } = e.state().clone();
+        self.soon = None;
+        let was = self.set;
+        (self.set.pic, self.set.last, self.set.desk, self.look, self.doc) = (Pic::Scene(s.id), s.id, true, look, doc);
+        self.keep();
+        if self.set != was { self.set.write() }
+        self.show(now);
+    }
+    fn scenes(&mut self, n: &mut Notch) {
+        if let Some(e) = &self.easel { return e.front() }
+        let now = n.now();
+        n.m.close(now);
+        let ((screen, unit), (time, date)) = (Self::screen(), Self::today());
+        let pic = self.set.pic.scene().or(scene(self.set.last)).unwrap_or(&noon::scene::SCENES[0]);
+        let (look, doc) = if self.set.pic == Pic::Scene(pic.id) { (self.look, self.doc.clone()) } else { picture::read(pic, &self.doc) };
+        match Easel::open(self.set.rtl, self.plain, State { scene: pic, look, doc }, screen, unit, time, date) { Ok(e) => self.easel = Some(e), Err(e) => log(&format!("backgrounds: {e:?}")) }
+    }
+    /// Lets the background editor work. What it shows goes to the desktop a moment after the last change.
+    fn easel(&mut self, n: &mut Notch, now: f64) -> Option<f64> {
+        let e = self.easel.as_mut()?;
+        let (ask, again) = match e.run() { Ok(r) => r, Err(e) => { log(&format!("backgrounds: {e:?}")); self.easel = None; return None } };
+        if e.news() { self.soon = Some(now + 0.9) }
+        if ask == Some(easel::Ask::Studio) || self.soon.is_some_and(|t| ask.is_some() || now >= t && !e.held()) { self.commit(now) }
+        if let Some(a) = ask {
+            self.easel = None;
+            n.tidy();
+            if a == easel::Ask::Studio { self.edit(n) }
+            return Some(0.0);
+        }
+        let e = self.easel.as_mut()?;
+        e.tell(if self.soon.is_some() || self.job.is_some() { Shown::Soon } else if self.set.desk && self.set.pic == Pic::Scene(e.state().scene.id) { Shown::Yes } else { Shown::No });
+        Some(self.soon.map_or(again, |t| again.min((t - now).max(0.02))))
+    }
     fn layer(&mut self, now: f64) {
-        self.layer = None;
         self.key = self.key();
-        if !self.set.desk { return }
+        self.retry = None;
+        if !self.set.desk { self.layer = None; return }
         // At the start of Windows its desktop may not be there yet. It tells us when it is.
-        if crate::desk::find_place().is_none() { log("no desktop yet"); return }
+        if crate::desk::find_place().is_none() { log("no desktop yet"); self.layer = None; return }
+        let ((size, unit), (time, date)) = (Self::screen(), Self::today());
         // Ways that already failed here are not tried again.
         for way in if self.set.motion { [Way::Moving, Way::Still] } else { [Way::Still, Way::Moving] } {
             if self.tried.iter().any(|t| t.0 == way) { continue }
+            // One of our backgrounds has to be finished first. Until then what is there stays.
+            let mut ready = None;
+            if let Some(s) = self.set.pic.scene() {
+                let cut = Cut::of(&Cut::frame(s, size));
+                if way == Way::Moving { if !picture::have(s) { return self.prepare(None) } }
+                else if let Some(r) = Ready::find(&picture::key(s, &self.look, &cut, clock_x(&self.doc)), &cut) { ready = Some((s, self.look, r)) } else { return self.prepare(Some(cut)) }
+            }
             let made = match way {
                 Way::Moving => self.painter().and_then(|p| Layer::moving(p, now)),
-                Way::Still => { let ((size, unit), (time, date)) = (Self::screen(), Self::today()); Layer::still(self.set.pic, size, unit, self.doc.clone(), self.set.rtl, time, date, now) }
+                Way::Still => Layer::still(ready, size, unit, self.doc.clone(), self.set.rtl, time, date, now),
             };
             match made {
-                Ok(l) => { log(&format!("desktop layer: {way:?}")); (self.layer, self.minute) = (Some(l), Self::today().0); return }
+                Ok(l) => {
+                    log(&format!("desktop layer: {way:?}"));
+                    if let Some(old) = self.layer.take() { old.leave(&l) }
+                    (self.layer, self.minute, self.shows, self.redone) = (Some(l), time, Some(self.stands()), false);
+                    return;
+                }
+                // A finished picture that cannot be read says nothing about the way: draw it once more.
+                Err(e) if way == Way::Still && self.set.pic != Pic::Own && !self.redone => { log(&format!("desktop layer: {e:?}; drawing the picture again")); self.redone = true; picture::forget(); return self.layer(now) }
                 Err(e) => { log(&format!("desktop layer {way:?} failed: {e:?}")); self.tried.push((way, format!("error {e:?}"))) }
             }
         }
+        self.layer = None;
     }
     fn report(&self, n: &Notch) {
         let mut s = format!("Noon {VERSION}, installed: {}\nThis file holds only technical facts about Windows. No names, files or pictures.\n\n", if self.here.is_some() { "yes" } else { "no" });
         s += &format!("Windows: {} {} build {}.{}\n", reg(w!("ProductName")), reg(w!("DisplayVersion")), reg(w!("CurrentBuildNumber")), reg(w!("UBR")));
         s += &format!("Graphics: {}\nScreen: {}x{}, scale {}\n", if n.card.is_empty() { "not used yet" } else { &n.card }, unsafe { GetSystemMetrics(SM_CXSCREEN) }, unsafe { GetSystemMetrics(SM_CYSCREEN) }, n.scale());
-        s += &format!("Notch: {}\n", n.how());
+        s += &format!("Notch: {}\nBackground: {}\n", n.how(), self.set.pic.scene().map_or("the user's own", |s| s.id));
         let (now, all) = services::memory();
         let mb = |b: usize| b as f64 / 1048576.0;
         if let Some((r, a)) = self.rest { s += &format!("Memory at rest: {:.1} MB, with what Windows put aside {:.1} MB\n", mb(r), mb(a)) }
@@ -201,7 +293,8 @@ impl App {
     /// Game mode: says so, and a moment later all of this ends but the tray icon. `pid` is the game that asked for it, or 0.
     fn play(&mut self, n: &mut Notch, pid: u32) {
         if self.bye.is_some() { return }
-        (self.prefs, self.studio) = (None, None);
+        if self.soon.is_some() { self.commit(n.now()) }
+        (self.prefs, self.studio, self.easel) = (None, None, None);
         n.game(true);
         self.bye = Some((n.now() + noon::model::GAME_SAYS + 0.5, pid));
     }
@@ -254,7 +347,8 @@ impl App {
             Want::Games => s.game ^= true,
             Want::Said(v) => { self.games.say(v); game::write(&self.games); self.watch.again() }
             Want::Desk => s.desk ^= true,
-            Want::Pic(p) => (s.pic, s.desk) = (p, true),
+            Want::Pic(p) => { s.desk = true; self.turn(p) }
+            Want::Scenes => { self.prefs = None; self.scenes(n) }
             Want::Motion => s.motion ^= true,
             Want::Card => s.card ^= true,
             Want::Auto => { s.auto ^= true; update::AUTO.store(s.auto, std::sync::atomic::Ordering::Relaxed) }
@@ -347,8 +441,8 @@ pub fn start() -> Result<()> {
     if let Some(i) = has("--fake") { crate::fake::start(get(i + 1) == "raised") }
     let plain = has("--plain").is_some();
     let mut n = Notch::new(set.manner(), plain)?;
-    let doc = Desk::read(&std::fs::read_to_string(folder().join("desk.txt")).unwrap_or_default());
-    let mut app = App { set, doc, layer: None, tried: vec![], minute: (99, 99), plain, frames: vec![], studio: None, prefs: None, key: Default::default(), here, ask: None, leaving: false, watch: if has("--back-by-hand").is_some() { Watch::but_not_this() } else { Watch::default() }, games: game::notes(), bye: None, lost: -99.0, rest: None, looked: 0.0 };
+    let (look, doc) = App::kept(set.pic, &Desk::default());
+    let mut app = App { set, doc, look, easel: None, soon: None, job: None, retry: None, shows: None, redone: false, layer: None, tried: vec![], minute: (99, 99), plain, frames: vec![], studio: None, prefs: None, key: Default::default(), here, ask: None, leaving: false, watch: if has("--back-by-hand").is_some() { Watch::but_not_this() } else { Watch::default() }, games: game::notes(), bye: None, lost: -99.0, rest: None, looked: 0.0 };
     win::tray(n.feel(), true, 1, "Noon");
     if let Some(t) = timer { n.go_on(t) }
     let mut back = has("--back-by-hand").or(has("--game-over")).is_some();
@@ -363,6 +457,7 @@ pub fn start() -> Result<()> {
     let script = has("--open").is_some();
     let mut opened = false;
     let mut script_edit = has("--edit").is_some();
+    let mut script_scenes = has("--backgrounds").is_some();
     #[cfg(debug_assertions)]
     let mut script_menu = has("--menu").is_some();
     app.layer(n.now());
@@ -375,6 +470,7 @@ pub fn start() -> Result<()> {
             #[cfg(debug_assertions)]
             if script_menu && now > 1.0 { script_menu = false; win::note(Ev::Tray) }
             if script_edit && now > 1.0 { script_edit = false; app.edit(n) }
+            if script_scenes && now > 1.0 { script_scenes = false; app.scenes(n) }
             if show_settings && now > 0.5 { show_settings = false; win::note(Ev::Settings) }
             if back && now > 0.8 { back = false; n.game(false) }
             if let Some((t, pid)) = app.bye { if now >= t { app.bye = None; if app.away(n, pid) { win::note(Ev::Quit); return Some(0.0) } } }
@@ -398,6 +494,8 @@ pub fn start() -> Result<()> {
                         // A timer that runs is not taken away by itself.
                         if app.set.game && !n.d.timer.run && let Some(pid) = app.watch.look(now, &mut app.games) { app.play(n, pid) }
                         let t = services::now();
+                        if let Some(e) = &mut app.easel { let (t, d) = App::today(); e.time(t, d) }
+                        if app.retry.is_some_and(|t| now >= t) { app.layer(now) }
                         let gone = app.layer.as_ref().is_some_and(|l| l.gone());
                         if gone { log("the desktop layer was closed by Windows; back again"); app.layer(now) }
                         if let Some(l) = &mut app.layer {
@@ -419,8 +517,10 @@ pub fn start() -> Result<()> {
                 }
             }
             // What it takes while nobody looks, once things have calmed down.
-            if n.asleep() && app.prefs.is_none() && app.studio.is_none() { if app.looked == 0.0 { app.looked = now + 8.0 } else if now >= app.looked { app.rest = Some(services::memory()); app.looked = now + 60.0 } } else { app.looked = 0.0 }
+            if n.asleep() && app.prefs.is_none() && app.studio.is_none() && app.easel.is_none() && app.job.is_none() { if app.looked == 0.0 { app.looked = now + 8.0 } else if now >= app.looked { app.rest = Some(services::memory()); app.looked = now + 60.0 } } else { app.looked = 0.0 }
             if let Some((t, _)) = app.bye { again = Some(again.unwrap_or(1.0).min((t - now).max(0.0))) }
+            if let Some(a) = app.job(n, now) { again = Some(again.unwrap_or(1.0).min(a)) }
+            if let Some(a) = app.easel(n, now) { again = Some(again.unwrap_or(1.0).min(a)) }
             if let Some(a) = app.prefs(n) { again = Some(again.unwrap_or(1.0).min(a)) }
             if app.studio.is_some() { app.studio(now); if app.studio.is_none() { n.tidy() } again = Some(again.unwrap_or(1.0).min(0.5)) }
             // While the desktop is in front, near and far things follow the mouse.
@@ -443,7 +543,7 @@ pub fn start() -> Result<()> {
             Err(e) if errors < 4 => {
                 errors += 1;
                 log(&format!("drawing: {e:?}; again, try {errors}"));
-                (app.prefs, app.studio) = (None, None);
+                (app.prefs, app.studio, app.easel) = (None, None, None);
                 if errors > 1 { n.simpler() }
                 n.rebuild();
                 if app.layer.as_ref().is_some_and(|l| l.way == Way::Moving) { app.layer(n.now()) }
@@ -453,7 +553,8 @@ pub fn start() -> Result<()> {
     };
     app.report(&n);
     win::tray(n.feel(), false, 1, "");
-    (app.studio, app.prefs, app.layer) = (None, None, None);
+    if app.soon.is_some() { app.commit(n.now()) }
+    (app.studio, app.prefs, app.easel, app.layer) = (None, None, None, None);
     if r.is_ok() && !app.leaving && let Some(h) = &app.here { h.settled() }
     log("stop");
     r

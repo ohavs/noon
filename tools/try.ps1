@@ -37,15 +37,28 @@ Pref 640 150; Shot '4-island'
 Pref 640 196; Pref 75 256; Pref 75 256; Shot '4-alerts'
 if (!(Dark $mid 6)) { $bad += 'turning an alert on did not show it' }
 Start-Sleep 3
-Pref 640 242; Pref 275 200; Start-Sleep 2; Shot '4-night'
-Pref 75 200; Start-Sleep 2; Shot '4-own'; Pref 275 200; Start-Sleep 1
+Pref 640 242; Pref 75 200; Start-Sleep 2; Shot '4-own'; Pref 440 200; Start-Sleep 2; Shot '4-ours'
 Pref 640 288; Shot '4-game'; Pref 640 334; Shot '4-about'
 Note 'Settings open' (Mem $run.Id)
-Pref 640 242; Pref 440 200
 $w = [U]::FindWindow('NoonSettings', 'Noon'); Point ($mid - 331) ([int]([U]::GetSystemMetrics(1) / 2 - 219)); Start-Sleep -Milliseconds 300
 $t = [Diagnostics.Stopwatch]::StartNew(); Click; while ([U]::IsWindowVisible($w) -and $t.ElapsedMilliseconds -lt 4000) { Start-Sleep -Milliseconds 5 }
 Note 'Settings close in' "$($t.ElapsedMilliseconds) ms"
 Start-Sleep 1; Shot '4-closed'
+# The background editor: a photo that has to be fetched, moving the clock by hand, a surprise, and what stays on the desktop.
+Start-Process $noon; Start-Sleep 2; Pref 640 242; Pref 272 231; Start-Sleep 2; Shot '7-backgrounds'
+if ([U]::FindWindow('NoonBackgrounds', 'Noon') -eq [IntPtr]::Zero) { $bad += 'the background editor did not open' }
+Note 'Backgrounds open' (Mem $run.Id)
+Easel 688 585; Click; $t = [Diagnostics.Stopwatch]::StartNew()
+if (!(Chosen 'dolomites')) { $bad += 'a background did not arrive' }
+Note 'A background from the internet in' ('{0:N1} s' -f ($t.ElapsedMilliseconds / 1000 - 2)); Shot '7-fetched'
+$cpu = (Get-Process -Id $run.Id).CPU
+Easel 766 260; [U]::mouse_event(2, 0, 0, 0, 0); foreach ($i in 0..60) { Easel2 (766 + $i) (260 + $i / 2) }; Shot '7-moving'; [U]::mouse_event(4, 0, 0, 0, 0)
+Note 'Processor for a second of moving the clock' ('{0:N0} ms' -f (((Get-Process -Id $run.Id).CPU - $cpu) * 1000))
+Start-Sleep 3; Shot '7-moved'
+Easel 280 601; Click; Start-Sleep 4; Shot '7-surprise'; Note 'Backgrounds, after some use' (Mem $run.Id)
+Easel 34 34; Click; Start-Sleep 2; Shot '7-desktop'
+if ([U]::FindWindow('NoonBackgrounds', 'Noon') -ne [IntPtr]::Zero) { $bad += 'the background editor did not close' }
+Note 'Most at any time' ('{0:N1} MB' -f ((Get-Process -Id $run.Id).PeakPagedMemorySize64 / 1MB))
 Keys 0x11, 0x12, 0x45; Start-Sleep 3; Shot '5-edit'; Keys 0x1B; Start-Sleep 2; Shot '5-after'
 if ($run.HasExited) { $bad += "it ended by itself, code $($run.ExitCode)" }
 # Long enough for it to let everything go.

@@ -30,5 +30,5 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
-[profile.dev.package."*"]
+[profile.dev]
 opt-level = 1

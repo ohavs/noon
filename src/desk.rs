@@ -1,6 +1,7 @@
 //! The depth clock: a layer between the wallpaper and the desktop icons.
 //! Windows has no official door there, so there are several ways in, and after each one we look at the screen to know whether it really shows.
 use crate::gfx::*;
+use crate::picture::{self, Cut, Ready};
 use crate::win;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -8,6 +9,7 @@ use noon::dates::Date;
 use noon::editor::{Spot, pin};
 use noon::layout::{self, Desk, Element, Frame, Kind, Rect};
 use noon::raster::{Raster, lay};
+use noon::scene::{self, Look};
 use noon::shape::Seg;
 use std::ffi::c_void;
 use windows::Win32::Foundation::*;
@@ -23,46 +25,33 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, IUnknown, Interface, Ref, Result, implement, w};
 use windows_numerics::Vector2;
 
+/// The user's own wallpaper, or one of our backgrounds.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Pic { Dawn, Night, Own }
+pub enum Pic { Own, Scene(&'static str) }
+impl Pic { pub fn scene(self) -> Option<&'static scene::Scene> { match self { Self::Own => None, Self::Scene(id) => scene::scene(id) } } }
 /// Still: a few plain windows, no graphics card, almost no memory. Moving: near and far things follow the mouse, at the price of keeping the card awake.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Way { Still, Moving }
 
-const MASK: &[u8] = include_bytes!("../assets/mask.png");
-/// The picture whole, and what is behind the front object.
-fn files(p: Pic) -> Option<(&'static [u8], &'static [u8])> {
-    match p {
-        Pic::Dawn => Some((include_bytes!("../assets/dawn-full.jpg"), include_bytes!("../assets/dawn-back.jpg"))),
-        Pic::Night => Some((include_bytes!("../assets/night-full.jpg"), include_bytes!("../assets/night-back.jpg"))),
-        Pic::Own => None,
+/// The picture taken apart: what is behind the clock and what stands in front of it. And how light and warmth change the colour of letters.
+pub struct Apart { pub back: Pixels, pub front: Option<Pixels>, pub mask: Option<(Vec<u8>, usize, usize)>, pub summit: f32, pub focus: (f32, f32), pub tone: ([f32; 3], f32), pub home: Desk }
+
+impl Apart {
+    pub fn load(dev: &Pics, pic: Pic, look: &Look, doc: &Desk, max: u32) -> Result<Self> {
+        let Some(s) = pic.scene() else { return Ok(Self { back: dev.decode_file(&wallpaper(), max)?, front: None, mask: None, summit: 0.4, focus: (0.5, 0.5), tone: ([1.0; 3], 1.0), home: Desk::default() }) };
+        let (all, over, c) = picture::apart(dev, s, look, clock_x(doc), max).map_err(|e| windows::core::Error::new(E_FAIL, e))?;
+        let (w, h) = c.full();
+        let back = scene::behind(&all, &over, w, h);
+        drop(all);
+        let front = scene::Sheet { w, h, n: 4, data: over };
+        // A small copy answers "how much is hidden" quickly.
+        let small = front.small(320, 180).data.chunks_exact(4).map(|p| p[3]).collect();
+        let px = |data| Pixels { w: w as u32, h: h as u32, data };
+        Ok(Self { back: px(back), summit: scene::summit(&front.data, w), front: Some(px(front.data)), mask: Some((small, 320, 180)), focus: s.focus(), tone: (scene::grade(look), s.alpha()), home: picture::home(s, doc) })
     }
 }
-/// A small copy of the mask answers "how much is hidden" quickly, and knows the summit: the highest place where the front object stands in the middle.
-fn small_mask(p: &Pics) -> Result<(Vec<u8>, usize, usize, f32)> {
-    let (w, h) = p.size(MASK)?;
-    const W: usize = 320;
-    let h = (W * h as usize / w as usize).max(1);
-    let mut small = vec![0; W * h];
-    p.part(MASK, (W as u32, h as u32), (0, 0, W as u32, h as u32), true, &mut small)?;
-    let summit = (0..h).find(|y| (W / 4..W * 3 / 4).any(|x| small[y * W + x] > 128)).unwrap_or(0) as f32 / h as f32;
-    Ok((small, W, h, summit))
-}
-const FOCUS: (f32, f32) = (0.5, 0.46);
-
-/// The picture taken apart: what is behind the clock and what stands in front of it.
-pub struct Scene { pub back: Pixels, pub front: Option<Pixels>, pub mask: Option<(Vec<u8>, usize, usize)>, pub summit: f32, pub focus: (f32, f32) }
-
-impl Scene {
-    pub fn load(dev: &Pics, pic: Pic, max: u32) -> Result<Self> {
-        let Some((full, back)) = files(pic) else { return Ok(Self { back: dev.decode_file(&wallpaper(), max)?, front: None, mask: None, summit: 0.4, focus: (0.5, 0.5) }) };
-        let mut front = dev.decode(full, max)?;
-        let m = dev.decode(MASK, max)?;
-        for (p, a) in front.data.chunks_exact_mut(4).zip(m.data.chunks_exact(4)) { for c in p { *c = ((*c as u32 * a[0] as u32 + 127) / 255) as u8 } }
-        let (small, w, h, summit) = small_mask(dev)?;
-        Ok(Self { back: dev.decode(back, max)?, front: Some(front), mask: Some((small, w, h)), summit, focus: FOCUS })
-    }
-}
+/// Where the clock stands across the picture.
+pub fn clock_x(d: &Desk) -> f32 { d.els.iter().find(|e| e.kind == Kind::Clock).and_then(|e| e.at).map_or(0.5, |a| a.0) }
 /// Path of the picture the user has now.
 pub fn wallpaper() -> String {
     let mut b = [0u16; 520];
@@ -71,7 +60,7 @@ pub fn wallpaper() -> String {
 }
 
 /// What stands where, and in which words. Knows letters but no drawing.
-pub struct Plan { pub ty: Rc<Type>, pub doc: Desk, pub frame: Frame, pub summit: f32, pub he: bool, pub unit: f32, pub time: (u16, u16), pub date: Date }
+pub struct Plan { pub ty: Rc<Type>, pub doc: Desk, pub frame: Frame, pub summit: f32, pub he: bool, pub unit: f32, pub time: (u16, u16), pub date: Date, pub tone: ([f32; 3], f32), pub home: Desk }
 impl Plan {
     /// Fonts this arrangement needs.
     pub fn fonts(doc: &Desk) -> Vec<&'static str> { doc.els.iter().map(|e| e.font).collect() }
@@ -87,6 +76,27 @@ impl Plan {
         let f = layout::face(e.font);
         self.ty.face(if f.digits_only && e.kind != Kind::Clock { "gs" } else { f.id }, f.track, &self.words(e), px)
     }
+    /// The colour letters really get: the light of the picture falls on them too, unless they lie above everything.
+    pub fn color(&self, e: &Element) -> Rgba { let c = hex(e.color, 1.0); if e.front { return c } let (t, a) = self.tone; [(c[0] * t[0]).min(1.0), (c[1] * t[1]).min(1.0), (c[2] * t[2]).min(1.0), a] }
+    /// Writes everything on a finished picture in memory, as wide and high as the screen this plan is for. `over`: what stands in front of letters.
+    pub fn write(&self, out: &mut [u8], over: &[u8]) -> Result<()> {
+        let (w, h) = (self.frame.sw as usize, self.frame.sh as usize);
+        for front in [false, true] { for e in self.doc.els.iter().filter(|e| e.on && e.front == front) {
+            let (x, y, px) = self.spot(e);
+            let Some((l, i)) = self.ink(e, px) else { continue };
+            let b = Rect::around(x, y, i[2], i[3]);
+            let (x0, y0, x1, y1) = ((b.l - 2.0).max(0.0) as usize, (b.t - 2.0).max(0.0) as usize, ((b.r + 2.0).max(0.0) as usize).min(w), ((b.b + 2.0).max(0.0) as usize).min(h));
+            if x1 <= x0 || y1 <= y0 { continue }
+            let mut paint = Raster::new(x1 - x0, y1 - y0);
+            paint.path(&outline(&l, b.l - i[0] - x0 as f32, b.t - i[1] - y0 as f32)?, 1.0, 0.0, 0.0);
+            let c = self.color(e);
+            for (k, cover) in paint.cover().chunks_exact(x1 - x0).enumerate() {
+                let at = ((y0 + k) * w + x0) * 4..((y0 + k) * w + x1) * 4;
+                if front { lay(&mut out[at], cover, c, None) } else { scene::letters(&mut out[at.clone()], &over[at], cover, [c[0], c[1], c[2]], c[3]) }
+            }
+        } }
+        Ok(())
+    }
     /// Centre and letter size on screen.
     pub fn spot(&self, e: &Element) -> (f32, f32, f32) {
         layout::place(&self.doc, e, &self.frame, self.summit, 50.0 * self.unit, &|e, px| self.ink(e, px).map_or((px, px), |i| (i.1[2], i.1[3])))
@@ -101,18 +111,18 @@ pub struct Painter { pub g: Gfx, pub back: ID2D1Bitmap1, pub front: Option<ID2D1
 impl std::ops::Deref for Painter { type Target = Plan; fn deref(&self) -> &Plan { &self.plan } }
 impl std::ops::DerefMut for Painter { fn deref_mut(&mut self) -> &mut Plan { &mut self.plan } }
 impl Painter {
-    pub fn new(dev: Rc<Device>, scene: Scene, size: (f32, f32), unit: f32, doc: Desk, he: bool) -> Result<Self> {
+    pub fn new(dev: Rc<Device>, scene: Apart, size: (f32, f32), unit: f32, doc: Desk, he: bool) -> Result<Self> {
         let ty = dev.ty.clone();
         let g = Gfx::new(dev, he)?;
         let back = g.bitmap(&scene.back)?;
         let front = match &scene.front { Some(f) => Some(g.bitmap(f)?), None => None };
         let frame = Frame::cover((scene.back.w as f32, scene.back.h as f32), size, scene.focus);
-        Ok(Self { g, back, front, mask: scene.mask, plan: Plan { ty, doc, frame, summit: scene.summit, he, unit, time: (10, 42), date: Date { y: 2026, m: 12, d: 23 } } })
+        Ok(Self { g, back, front, mask: scene.mask, plan: Plan { ty, doc, frame, summit: scene.summit, he, unit, time: (10, 42), date: Date { y: 2026, m: 12, d: 23 }, tone: scene.tone, home: scene.home } })
     }
     pub fn text(&self, front: bool) {
         for e in self.doc.els.iter().filter(|e| e.on && e.front == front) {
             let (x, y, px) = self.spot(e);
-            if let Some((l, i)) = self.ink(e, px) { self.g.face_at(&l, x - i[2] / 2.0 - i[0], y - i[3] / 2.0 - i[1], hex(e.color, 1.0)) }
+            if let Some((l, i)) = self.ink(e, px) { self.g.face_at(&l, x - i[2] / 2.0 - i[0], y - i[3] / 2.0 - i[1], self.color(e)) }
         }
     }
     pub fn picture(&self, b: &ID2D1Bitmap1) { let f = &self.frame; self.g.image(b, f.x, f.y, f.w, f.h) }
@@ -266,12 +276,13 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
 }
 
 /// The desktop behind the icons, one way or the other, and proof that it really shows.
-pub struct Layer { pub way: Way, pub place: Place, body: Body, pub verdict: Option<f32>, check_at: f64, tries: u32, expect: Vec<(POINT, u32)>, origin: POINT }
+pub struct Layer { pub way: Way, pub place: Place, body: Body, pub verdict: Option<f32>, check_at: f64, tries: u32, expect: Vec<(POINT, u32)>, origin: POINT, replaced: bool }
 enum Body { Still(Still), Moving(Box<Moving>) }
 impl Drop for Layer {
     fn drop(&mut self) {
         unsafe {
             for h in self.windows() { let _ = DestroyWindow(h); }
+            if self.replaced { return }
             let _ = RedrawWindow(Some(self.place.parent), None, None, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
         }
     }
@@ -326,39 +337,32 @@ impl Room {
 
 // ---------- still ----------
 /// One element of the desktop in a window of its own, no larger than itself.
-struct Part { id: u32, hwnd: HWND, r: (i32, i32, i32, i32), hold: Option<Vec<u8>>, said: String }
-struct Still { plan: Plan, pics: Pics, pic: Pic, room: Room, base: Option<HWND>, parts: Vec<Part>, drawn: Desk, he: bool }
+struct Part { id: u32, hwnd: HWND, r: (i32, i32, i32, i32), said: String }
+struct Still { plan: Plan, ready: Option<Ready>, room: Room, base: Option<HWND>, parts: Vec<Part>, drawn: Desk, he: bool }
 impl Still {
-    fn new(room: Room, pic: Pic, size: (f32, f32), unit: f32, doc: Desk, he: bool, time: (u16, u16), date: Date, expect: &mut Vec<(POINT, u32)>) -> Result<Self> {
-        let pics = Pics::new()?;
-        let (shape, summit, focus) = match files(pic) {
-            Some((full, _)) => (pics.size(full)?, small_mask(&pics)?.3, FOCUS),
+    fn new(room: Room, ready: Option<(&'static scene::Scene, Look, Ready)>, size: (f32, f32), unit: f32, doc: Desk, he: bool, time: (u16, u16), date: Date, expect: &mut Vec<(POINT, u32)>) -> Result<Self> {
+        let (frame, summit, tone) = match &ready {
+            Some((s, l, r)) => (Cut::frame(s, size), r.summit, (scene::grade(l), s.alpha())),
             // Over the user's own wallpaper: only its proportions matter. A plain colour has none.
-            None => (pics.size_file(&wallpaper()).unwrap_or((size.0 as u32, size.1 as u32)), 0.4, (0.5, 0.5)),
+            None => { let p = Pics::new()?.size_file(&wallpaper()).unwrap_or((size.0 as u32, size.1 as u32)); (Frame::cover((p.0 as f32, p.1 as f32), size, (0.5, 0.5)), 0.4, ([1.0; 3], 1.0)) }
         };
         let ty = Rc::new(Type::new(Need::Only(&Plan::fonts(&doc)))?);
-        let plan = Plan { ty, frame: Frame::cover((shape.0 as f32, shape.1 as f32), size, focus), doc, summit, he, unit, time, date };
-        let mut s = Self { plan, pics, pic, room, base: None, parts: vec![], drawn: Desk { els: vec![], next: 0 }, he };
-        if let Some((full, _)) = files(pic) {
+        let plan = Plan { ty, frame, doc, summit, he, unit, time, date, tone, home: Desk { els: vec![], next: 0 } };
+        let mut s = Self { plan, ready: ready.map(|r| r.2), room, base: None, parts: vec![], drawn: Desk { els: vec![], next: 0 }, he };
+        if let Some(r) = &s.ready {
             let (w, h) = (size.0 as i32, size.1 as i32);
             let hwnd = s.room.leaf((0, 0, w, h))?;
             s.base = Some(hwnd);
-            let (f, o) = (s.whole(), s.room.origin);
+            let o = s.room.origin;
             // Windows keeps the finished picture; nothing of it stays with us.
             s.room.put(hwnd, true, (w, h), |out| {
-                s.pics.part(full, (f.2, f.3), (f.0, f.1, w as u32, h as u32), false, out)?;
+                r.all(out).map_err(|e| windows::core::Error::new(E_FAIL, e))?;
                 for i in 0..19 * 11 { let (x, y) = ((i % 19 * 2 + 1) * w / 38, (i / 19 * 2 + 1) * h / 22); let p = ((y * w + x) * 4) as usize; expect.push((POINT { x: o.x + x, y: o.y + y }, u32::from_le_bytes([out[p + 2], out[p + 1], out[p], 0]))) }
                 Ok(())
             })?;
         }
         s.refresh(Some(expect))?;
         Ok(s)
-    }
-    /// Where the screen lies on the whole picture, and how large that is, in whole pixels.
-    fn whole(&self) -> (u32, u32, u32, u32) {
-        let f = &self.plan.frame;
-        let (w, h) = (f.w.round().max(f.sw) as u32, f.h.round().max(f.sh) as u32);
-        ((-f.x).round().clamp(0.0, w as f32 - f.sw) as u32, (-f.y).round().clamp(0.0, h as f32 - f.sh) as u32, w, h)
     }
     /// Draws what changed, and only that.
     fn refresh(&mut self, mut expect: Option<&mut Vec<(POINT, u32)>>) -> Result<()> {
@@ -367,7 +371,7 @@ impl Still {
             self.plan.ty = Rc::new(Type::new(Need::Only(&Plan::fonts(&self.plan.doc)))?);
             (old, self.drawn, self.he) = (std::mem::take(&mut self.parts), self.plan.doc.clone(), self.plan.he);
             // Those in front come later, so they lie higher.
-            for front in [false, true] { for e in self.drawn.els.iter().filter(|e| e.on && e.front == front) { self.parts.push(Part { id: e.id, hwnd: HWND::default(), r: (0, 0, 0, 0), hold: None, said: String::new() }) } }
+            for front in [false, true] { for e in self.drawn.els.iter().filter(|e| e.on && e.front == front) { self.parts.push(Part { id: e.id, hwnd: HWND::default(), r: (0, 0, 0, 0), said: String::new() }) } }
         }
         let mut parts = std::mem::take(&mut self.parts);
         let done: Result<Vec<()>> = parts.iter_mut().map(|p| self.draw(p, expect.as_deref_mut())).collect();
@@ -394,29 +398,23 @@ impl Still {
         if !fits {
             p.r = (want.l as i32, want.t as i32, want.w() as i32, want.h() as i32);
             if p.hwnd.is_invalid() { p.hwnd = self.room.leaf(p.r)?; } else { self.room.shift(p.hwnd, p.r) }
-            p.hold = None;
-            // What the front object covers here.
-            if !e.front && self.pic != Pic::Own {
-                let w = self.whole();
-                let mut m = vec![0; (p.r.2 * p.r.3) as usize];
-                self.pics.part(MASK, (w.2, w.3), (w.0 + p.r.0 as u32, w.1 + p.r.1 as u32, p.r.2 as u32, p.r.3 as u32), true, &mut m)?;
-                for v in &mut m { *v = 255 - *v }
-                p.hold = Some(m);
-            }
         }
         let r = p.r;
         let mut paint = Raster::new(r.2 as usize, r.3 as usize);
         paint.path(&outline(&l, x - ink[2] / 2.0 - ink[0] - r.0 as f32, y - ink[3] / 2.0 - ink[1] - r.1 as f32)?, 1.0, 0.0, 0.0);
         let cover = paint.cover();
         drop(paint);
-        self.room.put(p.hwnd, p.said.is_empty(), (r.2, r.3), |out| { lay(out, &cover, hex(e.color, 1.0), p.hold.as_deref()); Ok(()) })?;
+        let c = self.plan.color(e);
+        // What stands in front of the letters here. When the picture on the disk is another one by now, a new layer is on its way.
+        let over = match &self.ready { Some(k) if !e.front => match k.over(r) { Ok(o) => Some(o), Err(e) => { crate::app::log(&format!("picture: {e}")); return Ok(()) } }, _ => None };
+        self.room.put(p.hwnd, p.said.is_empty(), (r.2, r.3), |out| { match &over { Some(o) => scene::letters(out, o, &cover, [c[0], c[1], c[2]], c[3]), None => lay(out, &cover, c, None) } Ok(()) })?;
         p.said = said;
         if let Some(x) = expect {
             // The letters' own colour is expected inside them; what they lie on is not asked about.
             let o = self.room.origin;
             x.retain(|(q, _)| { let (a, b) = (q.x - o.x - r.0, q.y - o.y - r.1); a < 0 || b < 0 || a >= r.2 || b >= r.3 });
-            let full: Vec<usize> = (0..cover.len()).filter(|i| cover[*i] == 255 && p.hold.as_ref().is_none_or(|h| h[*i] == 255)).collect();
-            let c = u32::from_be_bytes([0, e.color as u8, (e.color >> 8) as u8, (e.color >> 16) as u8]);
+            let full: Vec<usize> = (0..cover.len()).filter(|i| cover[*i] == 255 && c[3] == 1.0 && over.as_ref().is_none_or(|h| h[*i * 4 + 3] == 0)).collect();
+            let c = u32::from_be_bytes([0, (c[2] * 255.0) as u8, (c[1] * 255.0) as u8, (c[0] * 255.0) as u8]);
             for i in full.iter().step_by((full.len() / 24).max(1)) { x.push((POINT { x: o.x + r.0 + *i as i32 % r.2, y: o.y + r.1 + *i as i32 / r.2 }, c)) }
         }
         Ok(())
@@ -595,17 +593,19 @@ impl Moving {
 }
 
 impl Layer {
-    pub fn still(pic: Pic, size: (f32, f32), unit: f32, doc: Desk, he: bool, time: (u16, u16), date: Date, now: f64) -> Result<Self> {
+    pub fn still(ready: Option<(&'static scene::Scene, Look, Ready)>, size: (f32, f32), unit: f32, doc: Desk, he: bool, time: (u16, u16), date: Date, now: f64) -> Result<Self> {
         let mut expect = vec![];
-        let s = Still::new(Room::find()?, pic, size, unit, doc, he, time, date, &mut expect)?;
+        let s = Still::new(Room::find()?, ready, size, unit, doc, he, time, date, &mut expect)?;
         let place = s.room.place.clone();
-        Ok(Self { way: Way::Still, origin: s.room.origin, place, body: Body::Still(s), verdict: None, check_at: now + 1.2, tries: 0, expect })
+        Ok(Self { way: Way::Still, origin: s.room.origin, place, body: Body::Still(s), verdict: None, check_at: now + 1.2, tries: 0, expect, replaced: false })
     }
     pub fn moving(p: Painter, now: f64) -> Result<Self> {
         let room = Room::find()?;
         let m = Moving::new(p, &room)?;
-        Ok(Self { way: Way::Moving, origin: room.origin, place: room.place, body: Body::Moving(Box::new(m)), verdict: None, check_at: now + 1.2, tries: 0, expect: vec![] })
+        Ok(Self { way: Way::Moving, origin: room.origin, place: room.place, body: Body::Moving(Box::new(m)), verdict: None, check_at: now + 1.2, tries: 0, expect: vec![], replaced: false })
     }
+    /// Goes away under the one that took its place, without a glimpse of the wallpaper in between.
+    pub fn leave(mut self, new: &Layer) { self.replaced = true; drop(self); for h in new.windows() { unsafe { let _ = ValidateRect(Some(h), None); } } }
     pub fn plan(&mut self) -> &mut Plan { match &mut self.body { Body::Still(s) => &mut s.plan, Body::Moving(m) => &mut m.p.plan } }
     /// After the time, the date, the language or the arrangement changed.
     pub fn refresh(&mut self) -> Result<()> {

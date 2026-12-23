@@ -1,12 +1,23 @@
 Noon includes the following open works. The faces are cut down to the letters the app draws and carry private names.
 
+Backgrounds. The photos are in the public domain and are fetched when chosen; small pictures of all of them are inside the app:
+  Dunes, wave, Saturn, city on the water, lake, Colosseum, bird on a branch, tea hills, small bird on a rock: Budgie backgrounds, CC0 1.0 (https://github.com/BuddiesOfBudgie/budgie-backgrounds)
+  Earth at night, moonrise, nebula: NASA, through https://github.com/pop-os/wallpapers
+  Full moon (Tim McCartney), mesa (Jasper van der Meij), Dolomites (Benjamin Voros), jellyfish (NG), dunes under stars (Jared Evans), frames (Tony Webster), tarn (Sean Afnan): Unsplash photos published as CC0, through https://github.com/pop-os/wallpapers
+  Arch (Ashim D'Silva): Unsplash photo published as CC0, through https://github.com/elementary/wallpapers
+  The mountain at sunrise, by day and by night, hills, sea and waves of colour were drawn for Noon.
+
 Faces, under the SIL Open Font License 1.1:
   Amatic SC: Copyright 2015 The Amatic SC Project Authors (https://github.com/googlefonts/AmaticSC)
   Bellefair: Copyright 2015 The Bellefair Project Authors (https://github.com/shinntype/bellefair)
   Rubik Mono One: Copyright (c) 2013, 2014, Hubert and Fischer, Philipp Hubert (philipp@hubertfischer.com), Sebastian Fischer (sebastian@hubertfischer.com)
   Playfair Display: Copyright 2017 The Playfair Display Project Authors (https://github.com/clauseggers/Playfair-Display), with Reserved Font Name "Playfair Display".
   Bodoni Moda 28pt: Copyright 2020 The Bodoni Moda Project Authors (https://github.com/indestructible-type/Bodoni)
-  Limelight: Copyright (c) 2010 by Sorkin Type Co with Reserved Font Name Limelight.This Font Software is licensed under the SIL Open Font License, Version 1.1.This license is copied below, and is also available with a FAQ at:http://scripts.sil.org/OFL
+  Limelight: Copyright (c) 2010 by Sorkin Type Co with Reserved Font Name Limelight.
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
   Doto: Copyright 2024-2024 The Doto Project Authors (https://github.com/oliverlalan/Doto)
   Instrument Serif: Copyright 2022 The Instrument Serif Project Authors (https://github.com/Instrument/instrument-serif)
   Frank Ruhl Libre: Copyright 2015 The Frank Ruhl Libre Project Authors (https://github.com/fontef/frankruhllibre)

@@ -1,0 +1,189 @@
+//! Backgrounds as files: the photo, fetched once when it is chosen, and the finished picture the desktop is drawn from.
+//! The finished one lies on the disk and is read a few rows at a time, so a background takes no memory while it is shown.
+use crate::app::{folder, keep, log};
+use crate::gfx::Pics;
+use crate::update;
+use noon::layout::{Desk, Frame, Kind};
+use noon::scene::{Bake, Look, Paint, Photo, Scene, Sheet};
+use std::borrow::Cow;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, channel};
+use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
+
+/// Name, size and checksum of every photo there is to fetch.
+const INDEX: &str = include_str!("../assets/scenes/index.txt");
+const FROM: &str = "https://raw.githubusercontent.com/ohavs/noon/backgrounds/1/";
+/// Always there, also without the internet.
+const HERE: [(&str, &[u8]); 2] = [("dawn", include_bytes!("../assets/scenes/dawn.pack")), ("night", include_bytes!("../assets/scenes/night.pack"))];
+macro_rules! small { ($($n:literal)*) => { &[$(($n, include_bytes!(concat!("../assets/scenes/small/", $n, ".jpg")))),*] } }
+const SMALL: &[(&str, &[u8])] = small!("dawn" "day" "night" "dolomites" "lake" "tarn" "dune" "nightdune" "mesa" "arch" "skyline" "frames" "colosseum" "wave" "jelly" "saturn" "earth" "moonrise" "fullmoon" "nebula" "wren" "shrike" "tea" "hills" "sea" "silk");
+/// A small picture of a background, clock and all.
+pub fn small(id: &str) -> &'static [u8] { SMALL.iter().find(|s| s.0 == id).map_or(SMALL[0].1, |s| s.1) }
+
+type Told<T> = std::result::Result<T, String>;
+fn said(e: impl std::fmt::Debug) -> String { format!("{e:?}") }
+
+// ---------- the photo ----------
+fn listed(id: &str) -> Option<(usize, &'static str)> { INDEX.lines().map(|l| l.split(' ').collect::<Vec<_>>()).find(|v| v.len() == 3 && v[0] == id).and_then(|v| Some((v[1].parse().ok()?, v[2]))) }
+fn path(id: &str) -> PathBuf { folder().join("pictures").join(format!("{id}.pack")) }
+fn built_in(id: &str) -> Option<&'static [u8]> { HERE.iter().find(|h| h.0 == id).map(|h| h.1) }
+/// Whether everything a background needs is on this computer.
+pub fn have(s: &Scene) -> bool { s.paint != Paint::Photo || built_in(s.id).is_some() || std::fs::metadata(path(s.id)).is_ok_and(|m| listed(s.id).is_some_and(|l| l.0 as u64 == m.len())) }
+fn fetch(id: &str) -> Told<()> {
+    let (size, sum) = listed(id).ok_or("no such photo")?;
+    #[cfg(debug_assertions)]
+    let from = std::env::var("NOON_PACKS").unwrap_or(FROM.into());
+    #[cfg(not(debug_assertions))]
+    let from = FROM;
+    let b = update::get(&format!("{from}{id}.pack"), size)?;
+    if b.len() != size || update::sha256(&b) != sum { return Err("the photo arrived damaged".into()) }
+    let p = path(id);
+    let t = p.with_extension("new");
+    p.parent().map(std::fs::create_dir_all).transpose().map_err(said)?;
+    std::fs::write(&t, &b).and_then(|_| std::fs::rename(&t, &p)).map_err(said)
+}
+/// The photo, its front with clean edges, and the map of where the front is.
+fn pack(id: &str) -> Told<(Cow<'static, [u8]>, [usize; 4])> {
+    let b: Cow<[u8]> = match built_in(id) { Some(b) => b.into(), None => std::fs::read(path(id)).map_err(said)?.into() };
+    if b.len() < 18 || !b.starts_with(b"NOON1\n") { return Err("not a photo of ours".into()) }
+    let n = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]) as usize;
+    let at = [18, 18 + n(6), 18 + n(6) + n(10), 18 + n(6) + n(10) + n(14)];
+    if at[3] > b.len() { return Err("the photo is cut short".into()) }
+    Ok((b, at))
+}
+
+/// Which part of a background a screen shows: its place on the whole picture (left, top, width, height), and the screen itself.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Cut { pub whole: (u32, u32, u32, u32), pub size: (u32, u32) }
+impl Cut {
+    pub fn frame(s: &Scene, screen: (f32, f32)) -> Frame { Frame::cover((1600.0, 900.0), screen, s.focus()) }
+    pub fn of(f: &Frame) -> Self {
+        let (w, h) = (f.w.round().max(f.sw) as u32, f.h.round().max(f.sh) as u32);
+        Self { whole: ((-f.x).round().clamp(0.0, w as f32 - f.sw) as u32, (-f.y).round().clamp(0.0, h as f32 - f.sh) as u32, w, h), size: (f.sw as u32, f.sh as u32) }
+    }
+    /// The whole background, `w` wide.
+    pub fn all(w: u32) -> Self { Self { whole: (0, 0, w, w * 9 / 16), size: (w, w * 9 / 16) } }
+    pub fn window(&self) -> (usize, usize, usize, usize) { (self.whole.0 as usize, self.whole.1 as usize, self.size.0 as usize, self.size.1 as usize) }
+    pub fn full(&self) -> (usize, usize) { (self.whole.2 as usize, self.whole.3 as usize) }
+}
+/// What a background is drawn from, at the size it is wanted: the photo itself, and what belongs to it.
+pub struct Raw { pub pic: Vec<u8>, pub photo: Option<Photo>, pub moon: Sheet }
+pub fn moon(p: &Pics) -> Told<Sheet> { let mut m = Sheet { w: 512, h: 512, n: 1, data: vec![0; 512 * 512] }; p.part(include_bytes!("../assets/scenes/moon.jpg"), (512, 512), (0, 0, 512, 512), true, &mut m.data).map_err(said)?; Ok(m) }
+fn raw(p: &Pics, s: &Scene, c: &Cut) -> Told<Raw> {
+    let moon = moon(p)?;
+    let mut pic = vec![0; (c.size.0 * c.size.1 * 4) as usize];
+    if s.paint != Paint::Photo { return Ok(Raw { pic, photo: None, moon }) }
+    let (b, at) = pack(s.id)?;
+    let part = |i: usize| &b[at[i]..at[i + 1]];
+    p.part(part(0), (c.whole.2, c.whole.3), (c.whole.0, c.whole.1, c.size.0, c.size.1), false, &mut pic).map_err(said)?;
+    let plate = p.decode(part(1), c.whole.2).map_err(said)?;
+    let (w, h) = p.size(part(2)).map_err(said)?;
+    let (w, h) = if w > c.whole.2 { (c.whole.2, c.whole.3) } else { (w, h) };
+    let mut mask = Sheet { w: w as usize, h: h as usize, n: 1, data: vec![0; (w * h) as usize] };
+    p.part(part(2), (w, h), (0, 0, w, h), true, &mut mask.data).map_err(said)?;
+    Ok(Raw { pic, photo: Some(Photo::new(Sheet { w: plate.w as usize, h: plate.h as usize, n: 4, data: plate.data }, mask)), moon })
+}
+/// The background in memory: the picture without letters, and what lies above letters. Without the shade that letters get where they touch the front.
+pub fn apart(p: &Pics, s: &'static Scene, look: &Look, clock_x: f32, w: u32) -> Told<(Vec<u8>, Vec<u8>, Cut)> {
+    let c = Cut::all(w);
+    let mut r = raw(p, s, &c)?;
+    let mut over = vec![0; r.pic.len()];
+    Bake::new(s, look, r.photo.as_ref(), Some(&r.moon), c.full(), c.window(), clock_x, false).draw(0, &mut r.pic, &mut over, false);
+    Ok((r.pic, over, c))
+}
+
+// ---------- the finished picture ----------
+const HEAD: usize = 1024;
+fn file() -> PathBuf { folder().join("picture.bin") }
+/// Says exactly which picture is meant. The same words, the same picture.
+pub fn key(s: &Scene, look: &Look, c: &Cut, clock_x: f32) -> String { format!("{} {} {:?} {:?} {} {}", s.id, look.write().trim(), c.whole, c.size, s.moon_first(look, clock_x), listed(s.id).map_or("", |l| &l.1[..16])) }
+fn make(s: &'static Scene, look: &Look, c: &Cut, clock_x: f32) -> Told<()> {
+    let t0 = std::time::Instant::now();
+    let mut r = raw(&Pics::new().map_err(said)?, s, c)?;
+    let b = Bake::new(s, look, r.photo.as_ref(), Some(&r.moon), c.full(), c.window(), clock_x, true);
+    let row = c.size.0 as usize * 4;
+    let mut over = vec![0; row * 64];
+    let new = file().with_extension("new");
+    let mut f = File::create(&new).map_err(said)?;
+    let (mut summit, w) = (None, c.size.0 as usize);
+    for (i, all) in r.pic.chunks_mut(row * 64).enumerate() {
+        let over = &mut over[..all.len()];
+        b.draw(i * 64, all, over, true);
+        if summit.is_none() { summit = over.chunks_exact(row).position(|r| (w / 4..w * 3 / 4).any(|x| r[x * 4 + 3] > 128)).map(|y| (c.whole.1 as usize + i * 64 + y) as f32 / c.whole.3 as f32) }
+        for (k, b) in [(0, &all[..]), (1, &over[..])] { f.seek(SeekFrom::Start((HEAD + k * row * c.size.1 as usize + i * 64 * row) as u64)).and_then(|_| f.write_all(b)).map_err(said)? }
+    }
+    // The first words last: only a whole file has them.
+    let mut head = format!("noon picture 1\n{}\n{}\n", key(s, look, c, clock_x), summit.unwrap_or(0.5)).into_bytes();
+    head.resize(HEAD, b'\n');
+    f.seek(SeekFrom::Start(0)).and_then(|_| f.write_all(&head)).map_err(said)?;
+    drop(f);
+    std::fs::rename(&new, file()).map_err(said)?;
+    log(&format!("background {} drawn in {} ms", s.id, t0.elapsed().as_millis()));
+    Ok(())
+}
+/// A finished picture on the disk. Opened only for the moment it is read.
+pub struct Ready { pub key: String, size: (u32, u32), pub summit: f32 }
+impl Ready {
+    pub fn find(key: &str, c: &Cut) -> Option<Self> { let (_, summit) = Self::open(key).ok()?; Some(Self { key: key.into(), size: c.size, summit }) }
+    fn open(key: &str) -> Told<(File, f32)> {
+        let mut f = File::open(file()).map_err(said)?;
+        let mut b = vec![0; HEAD];
+        f.read_exact(&mut b).map_err(said)?;
+        let t = String::from_utf8_lossy(&b);
+        let mut l = t.lines();
+        if l.next() != Some("noon picture 1") || l.next() != Some(key) { return Err("another picture".into()) }
+        let summit = l.next().and_then(|s| s.parse().ok()).ok_or("no summit")?;
+        Ok((f, summit))
+    }
+    /// The whole picture without letters.
+    pub fn all(&self, out: &mut [u8]) -> Told<()> { Self::open(&self.key)?.0.read_exact(out).map_err(said) }
+    /// What lies above letters, in one rectangle (left, top, width, height).
+    pub fn over(&self, r: (i32, i32, i32, i32)) -> Told<Vec<u8>> {
+        let mut f = Self::open(&self.key)?.0;
+        let (row, n) = (self.size.0 as usize * 4, r.2 as usize * 4);
+        let mut out = vec![0; n * r.3 as usize];
+        for (y, o) in out.chunks_exact_mut(n).enumerate() { f.seek(SeekFrom::Start((HEAD + row * (self.size.1 as usize + r.1 as usize + y) + r.0 as usize * 4) as u64)).and_then(|_| f.read_exact(o)).map_err(said)? }
+        Ok(out)
+    }
+}
+/// The user's own wallpaper needs none of this.
+pub fn forget() { let _ = std::fs::remove_file(file()); }
+
+// ---------- work that takes a moment ----------
+fn aside<T: Send + 'static>(f: impl FnOnce() -> Told<T> + Send + 'static) -> Receiver<Told<T>> {
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let r = f();
+        if com.is_ok() { unsafe { CoUninitialize() } }
+        let _ = tx.send(r);
+    });
+    rx
+}
+/// Fetches what is missing, then draws the finished picture. `None`: only fetch.
+pub fn prepare(s: &'static Scene, look: Look, clock_x: f32, still: Option<Cut>) -> Receiver<Told<()>> {
+    aside(move || { if !have(s) { fetch(s.id)? } still.map_or(Ok(()), |c| make(s, &look, &c, clock_x)) })
+}
+/// The same for the editor: what to draw from, in memory.
+pub fn load(s: &'static Scene, c: Cut) -> Receiver<Told<Raw>> { aside(move || { if !have(s) { fetch(s.id)? } raw(&Pics::new().map_err(said)?, s, &c) }) }
+
+// ---------- what the user made of it ----------
+fn notes(id: &str) -> PathBuf { folder().join("desks").join(format!("{id}.txt")) }
+/// A background the way the user left it, or the way it comes. `now`: the arrangement on the desktop at this moment; the user's own words move along.
+pub fn read(s: &'static Scene, now: &Desk) -> (Look, Desk) {
+    if let Ok(t) = std::fs::read_to_string(notes(s.id)) { return (Look::read(&t, s), Desk::read(&t)) }
+    // From before backgrounds had an arrangement each.
+    if matches!(s.id, "dawn" | "night") && let Ok(t) = std::fs::read_to_string(folder().join("desk.txt")) { return (s.look(), Desk::read(&t)) }
+    (s.look(), home(s, now))
+}
+/// The arrangement a background comes with, and the user's own words.
+pub fn home(s: &Scene, now: &Desk) -> Desk { let mut d = s.desk(); for e in now.els.iter().filter(|e| e.kind == Kind::Text) { let mut e = e.clone(); e.id = d.next; d.next += 1; d.els.push(e) } d }
+pub fn write(s: &Scene, l: &Look, d: &Desk) { let _ = std::fs::create_dir_all(folder().join("desks")); keep(&format!("desks/{}.txt", s.id), &(l.write() + &d.write())) }
+/// Everything this made, for the removal.
+pub fn remove(p: &std::path::Path) {
+    for f in ["picture.bin", "picture.new"] { let _ = std::fs::remove_file(p.join(f)); }
+    for s in noon::scene::SCENES { for (d, e) in [("desks", "txt"), ("desks", "new"), ("pictures", "pack"), ("pictures", "new")] { let _ = std::fs::remove_file(p.join(d).join(format!("{}.{e}", s.id))); } }
+    for d in ["desks", "pictures"] { let _ = std::fs::remove_dir(p.join(d)); }
+}

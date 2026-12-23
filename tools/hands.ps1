@@ -32,6 +32,11 @@ function Mem($id) {
 }
 # Where something in the settings window is on screen.
 function Pref($x, $y) { Point ([int]($mid - 405 + 40 + $x)) ([int]([U]::GetSystemMetrics(1) / 2 - 293 + 40 + $y)); Start-Sleep -Milliseconds 300; Click; Start-Sleep -Milliseconds 900 }
+# The same for the background editor.
+function Easel($x, $y) { Point ([int]($mid - 602 + $x)) ([int]([U]::GetSystemMetrics(1) / 2 - 328 + $y)); Start-Sleep -Milliseconds 200 }
+function Easel2($x, $y) { Point ([int]($mid - 602 + $x)) ([int]([U]::GetSystemMetrics(1) / 2 - 328 + $y)); Start-Sleep -Milliseconds 16 }
+# Waits for a line in the settings file.
+function Chosen($id) { $t = [Diagnostics.Stopwatch]::StartNew(); while (!(Select-String "^picture $id`$" "$data\settings.txt" -Quiet) -and $t.ElapsedMilliseconds -lt 20000) { Start-Sleep -Milliseconds 100 }; Start-Sleep 2; $t.ElapsedMilliseconds -lt 20000 }
 # Whether the screen is almost black there.
 function Dark($x, $y) {
   $i = New-Object System.Drawing.Bitmap 1, 1; $g = [System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($x, $y, 0, 0, $i.Size)

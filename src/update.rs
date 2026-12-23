@@ -24,7 +24,7 @@ impl Drop for Handle { fn drop(&mut self) { unsafe { let _ = WinHttpCloseHandle(
 fn open(h: *mut core::ffi::c_void) -> Result<Handle, String> { if h.is_null() { Err(windows::core::Error::from_thread().to_string()) } else { Ok(Handle(h)) } }
 
 /// A plain GET. Follows redirects, never from a safe address to an unsafe one, and stops at `max` bytes.
-fn get(url: &str, max: usize) -> Result<Vec<u8>, String> {
+pub fn get(url: &str, max: usize) -> Result<Vec<u8>, String> {
     let (safe, rest) = match (url.strip_prefix("https://"), url.strip_prefix("http://")) { (Some(r), _) => (true, r), (_, Some(r)) if cfg!(debug_assertions) => (false, r), _ => return Err("not a safe address".into()) };
     let (host, path) = rest.split_once('/').ok_or("no path")?;
     let (host, port) = match host.split_once(':') { Some((h, p)) => (h, p.parse().map_err(|_| "port")?), None => (host, if safe { 443 } else { 80 }) };
@@ -50,7 +50,7 @@ fn get(url: &str, max: usize) -> Result<Vec<u8>, String> {
         }
     }
 }
-fn sha256(b: &[u8]) -> String {
+pub fn sha256(b: &[u8]) -> String {
     let mut h = [0u8; 32];
     if unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, b, &mut h) }.is_err() { return String::new() }
     h.iter().map(|b| format!("{b:02x}")).collect()

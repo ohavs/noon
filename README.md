@@ -1,6 +1,6 @@
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logo/noon-word.svg"><img src="assets/logo/noon-word-dark.svg" alt="Noon" width="300"></picture></p>
 
-A notch for Windows, and a big desktop clock that hides behind the mountain. Written in Rust, drawn with Direct2D, no browser inside.
+A notch for Windows, and a big desktop clock that hides behind the mountain, the moon or a bird on a branch. Written in Rust, drawn with Direct2D, no browser inside.
 
 **[Download Noon.exe](../../releases/latest)**, open it and press Install. It needs no administrator, starts with Windows, and offers new versions in the notch.
 
@@ -8,7 +8,9 @@ A notch for Windows, and a big desktop clock that hides behind the mountain. Wri
 
 At rest it is a line at the top edge, or nothing at all. The graphics card is only used while something is shown: point at the line, change the volume, start a song. Everything is set in its own window, one click on the tray icon.
 
-It is young: the notch, the clock and its edit screen work; an equalizer by frequency, notifications, widgets and depth for any picture come next.
+26 backgrounds come with it. Their editor changes the sky, the light, the mist, the moon and where the clock stands, live and inside the limits that keep each of them beautiful. Photos are fetched once, when chosen, from the `backgrounds` branch here.
+
+It is young: the notch, the clock and the backgrounds work; an equalizer by frequency, notifications, widgets and depth for any picture come next.
 
 ## Build
 
@@ -27,13 +29,16 @@ tools/pack.sh                                 # Noon.exe, latest.txt and the zip
 | `src/layout.rs`, `editor.rs`, `dates.rs` | the clock, date and texts on the desktop, magnets, Hebrew calendar |
 | `src/release.rs` | versions, swapping the program file, going back when a version fails |
 | `src/win.rs`, `view.rs`, `gfx.rs` | the notch window and its drawing |
-| `src/desk.rs`, `studio.rs` | the layer behind the desktop icons, the edit screen |
+| `src/desk.rs`, `studio.rs` | the layer behind the desktop icons, free editing on the whole screen |
+| `src/scene.rs` | the 26 backgrounds: what can change in each, inside which limits, and their drawing |
+| `src/picture.rs`, `easel.rs` | fetching a background and finishing it for this screen; the window that edits it |
 | `src/raster.rs` | shapes to pixels without a graphics card, for the line and the clock at rest |
 | `src/prefs.rs` | the settings window |
 | `src/games.rs`, `game.rs` | telling a game from a film; game mode, when only the tray icon stays |
 | `src/setup.rs`, `card.rs`, `update.rs` | install, remove, look for a newer version |
 | `tools/logo.py` | the logo, drawn from a few numbers |
 | `tools/terrain.py` | the mountain pictures, drawn from nothing |
+| `tools/backgrounds/pack.py`, `examples/scene.rs` | a photo with its front and a map to one file; any background to a picture, without Windows |
 
 ## A new version
 

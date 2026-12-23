@@ -1,6 +1,7 @@
 //! The settings window: pages in the look of the notch. It exists only while it is open.
 use crate::app::Settings;
 use crate::desk::{Pic, wallpaper};
+use crate::picture;
 use crate::gfx::*;
 use crate::win::Canvas;
 use std::cell::RefCell;
@@ -42,7 +43,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
 
 /// What the user asked for by a press.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Want { Page(usize), Lang(bool), Startup, Auto, Check, Update, Install, Tuck(Tuck), Pill(bool), Click(bool), Volume, Keys, Caps, Num, Power, Song, Stay(u8), Game, Games, Said(bool), Desk, Pic(Pic), Motion, Card, Edit, Report, Remove, Quit, Close }
+pub enum Want { Page(usize), Lang(bool), Startup, Auto, Check, Update, Install, Tuck(Tuck), Pill(bool), Click(bool), Volume, Keys, Caps, Num, Power, Song, Stay(u8), Game, Games, Said(bool), Desk, Pic(Pic), Scenes, Motion, Card, Edit, Report, Remove, Quit, Close }
 /// What the pages show. Asked for anew before every drawing.
 #[derive(Clone, PartialEq)]
 pub struct Facts { pub set: Settings, pub startup: Option<bool>, pub updates: bool, pub ready: Option<String>, pub rest: Option<usize>, pub games: noon::games::Notes, pub now: usize }
@@ -67,7 +68,7 @@ pub fn sheet(g: &mut Gfx, w: f32, h: f32, r: f32, light: (f32, f32)) {
     g.frame(0.5, 0.5, w - 1.0, h - 1.0, r - 1.0, 1.0, white(0.10));
 }
 
-pub struct Prefs { c: Canvas, g: Gfx, s: f32, page: usize, turned: f64, tab: f32, t0: Instant, last: f64, hits: Vec<(Want, [f32; 4])>, hover: Option<Want>, down: Option<Want>, at: (f32, f32), knobs: Vec<(Want, f32)>, word: ID2D1Bitmap1, pics: [Option<ID2D1Bitmap1>; 3], own: String, busy: bool, dirty: bool, shown: Option<Facts> }
+pub struct Prefs { c: Canvas, g: Gfx, s: f32, page: usize, turned: f64, tab: f32, t0: Instant, last: f64, hits: Vec<(Want, [f32; 4])>, hover: Option<Want>, down: Option<Want>, at: (f32, f32), knobs: Vec<(Want, f32)>, word: ID2D1Bitmap1, pics: [Option<ID2D1Bitmap1>; 3], ours: &'static str, own: String, busy: bool, dirty: bool, shown: Option<Facts> }
 
 impl Prefs {
     pub fn open(he: bool, plain: bool) -> Result<Self> {
@@ -82,7 +83,7 @@ impl Prefs {
             let c = Canvas::new(&g, w, h, plain, |ex| CreateWindowExW(ex | WS_EX_APPWINDOW, w!("NoonSettings"), w!("Noon"), WS_POPUP, x, y, w as i32, h as i32, None, None, Some(inst), None))?;
             let word = g.bitmap(&g.dev.pics.decode(include_bytes!("../assets/word.png"), (96.0 * s) as u32 * 2)?)?;
             IN.with(|v| v.borrow_mut().clear());
-            Ok(Self { c, g, s, page: 0, turned: 0.0, tab: 0.0, t0: Instant::now(), last: 0.0, hits: vec![], hover: None, down: None, at: (-1.0, -1.0), knobs: vec![], word, pics: [None, None, None], own: String::new(), busy: true, dirty: true, shown: None })
+            Ok(Self { c, g, s, page: 0, turned: 0.0, tab: 0.0, t0: Instant::now(), last: 0.0, hits: vec![], hover: None, down: None, at: (-1.0, -1.0), knobs: vec![], word, pics: [None, None, None], ours: "", own: String::new(), busy: true, dirty: true, shown: None })
         }
     }
     pub fn front(&self) { unsafe { let _ = ShowWindow(self.c.hwnd, SW_SHOW); let _ = SetForegroundWindow(self.c.hwnd); } }
@@ -121,7 +122,9 @@ impl Prefs {
         let first = self.shown.is_none();
         self.g.rtl = f.set.rtl;
         if self.page == 3 || self.page == 1 {
-            for (i, b) in [&include_bytes!("../assets/dawn-full.jpg")[..], &include_bytes!("../assets/night-full.jpg")[..]].iter().enumerate() { if self.pics[i].is_none() { self.pics[i] = self.g.dev.pics.decode(b, 420).and_then(|p| self.g.bitmap(&p)).ok() } }
+            let small = |id| self.g.dev.pics.decode(picture::small(id), 320).and_then(|p| self.g.bitmap(&p)).ok();
+            if self.pics[0].is_none() { self.pics[0] = small("dawn") }
+            if self.ours != f.set.last { (self.pics[1], self.ours) = (small(f.set.last), f.set.last) }
             let own = wallpaper();
             if self.page == 3 && (self.pics[2].is_none() && self.own.is_empty() || own != self.own) { self.pics[2] = self.g.dev.pics.decode_file(&own, 420).and_then(|p| self.g.bitmap(&p)).ok(); self.own = own + " "; self.own.pop(); }
         }
@@ -344,14 +347,31 @@ impl Pen {
         self.group(g, y, 1);
         self.toggle(g, y, self.t("שעון גדול מאחורי האייקונים", "Big clock behind the icons"), "", Want::Desk, f.set.desk);
         let y = y + ROW + 14.0;
-        for (i, (he, en, pic)) in [("זריחה", "Sunrise", Pic::Dawn), ("לילה", "Night", Pic::Night), ("הרקע שלי", "My wallpaper", Pic::Own)].into_iter().enumerate() {
-            let shown = f.set.desk && f.set.pic == pic;
-            self.choice(g, i, y, self.t(he, en), Want::Pic(pic), shown, |g, x, y, w, h| match &pics[i] { Some(p) => g.photo(p, x, y, w, h, 13.0), None => { g.tile(x, y, w, h, 13.0, hex(0x232732, 1.0)); g.icon("image", x + w / 2.0 - 11.0, y + h / 2.0 - 11.0, 22.0, white(0.4), false) } });
-        }
+        // The background of ours: as it is now, and the way to all the others.
+        let (one, h) = ((self.r - self.l - 20.0) / 3.0, PICTURE + 30.0);
+        let (w, on) = (one * 2.0 + 10.0, f.set.desk && f.set.pic != Pic::Own);
+        let (x, want) = (self.x(0.0, w), if on { Want::Scenes } else { Want::Pic(Pic::Scene(f.set.last)) });
+        g.tile(x, y, w, h, 18.0, white(if self.hover == Some(want) { 0.10 } else { 0.055 }));
+        let (pw, ph) = (160.0, 90.0);
+        let px = if self.he { x + w - 13.0 - pw } else { x + 13.0 };
+        if let Some(p) = &pics[1] { g.photo(p, px, y + 13.0, pw, ph, 12.0) }
+        self.hits.push((want, [x, y, w, h]));
+        let room = w - pw - 13.0 - 14.0 - 13.0;
+        let bx = if self.he { x + 13.0 } else { x + w - 13.0 - room };
+        let (tx, at) = if self.he { (bx + room, At::Right) } else { (bx, At::Left) };
+        if let Some(s) = noon::scene::scene(f.set.last) { g.text(self.t(s.he, s.en), tx, y + 25.0, 14.5, 600, INK, at, room); }
+        g.text(self.t("26 רקעים לבחירה", "26 to choose from"), tx, y + 45.0, 12.5, 400, MUTE, at, room);
+        let over = self.hover == Some(Want::Scenes);
+        g.bar(bx, y + h - 13.0 - 36.0, room, 36.0, 14.0, if over { WHITE } else { hex(0xf0f1f4, 1.0) });
+        g.text(self.t("בחירה ועריכה", "Choose and edit"), bx + room / 2.0, y + h - 31.0, 13.5, 600, DARK, At::Mid, room);
+        self.hits.push((Want::Scenes, [bx, y + h - 51.0, room, 40.0]));
+        let v = self.knob(Want::Pic(Pic::Scene("")), on);
+        if v > 0.01 { g.frame(x + 1.0, y + 1.0, w - 2.0, h - 2.0, 17.0, 2.0, fade(SUN, v)) }
+        self.choice(g, 2, y, self.t("הרקע שלי", "My wallpaper"), Want::Pic(Pic::Own), f.set.desk && f.set.pic == Pic::Own, |g, x, y, w, h| match &pics[2] { Some(p) => g.photo(p, x, y, w, h, 13.0), None => { g.tile(x, y, w, h, 13.0, hex(0x232732, 1.0)); g.icon("image", x + w / 2.0 - 11.0, y + h / 2.0 - 11.0, 22.0, white(0.4), false) } });
         let y = y + PICTURE + 30.0 + 14.0;
         self.group(g, y, 2);
-        self.words(g, y, self.t("עיצוב השעון, התאריך והטקסט", "Clock, date and text"), self.t("גופן, גודל, מיקום וצבע. גם Ctrl+Alt+E", "Font, size, place and colour. Also Ctrl+Alt+E"), 300.0);
-        self.button(g, y, self.t("עריכה", "Edit"), Want::Edit, true);
+        self.words(g, y, self.t("עריכה חופשית על כל המסך", "Edit freely on the whole screen"), self.t("שעון, תאריך וטקסט משלך. גם Ctrl+Alt+E", "Clock, date and your own text. Also Ctrl+Alt+E"), 300.0);
+        self.button(g, y, self.t("עריכה", "Edit"), Want::Edit, false);
         self.toggle(g, y + ROW, self.t("התמונה זזה עם העכבר", "The picture follows the mouse"), self.t("תחושת עומק חזקה יותר, צורך יותר זיכרון", "A stronger sense of depth, uses more memory"), Want::Motion, f.set.motion);
         if f.set.pic == Pic::Own { let (x, at) = self.start(); g.text(self.t("ברקע שלך השעון עוד לא מסתתר מאחורי התמונה.", "On your own wallpaper the clock does not hide behind things yet."), x + if self.he { -4.0 } else { 4.0 }, y + 2.0 * ROW + 20.0, 12.5, 400, MUTE, at, 440.0); }
     }
@@ -411,11 +431,11 @@ pub fn shots(dir: &str, s: f32) -> Result<()> {
     let (w, h) = (((W + 2.0 * M) * s) as u32, ((H + 2.0 * M) * s) as u32);
     let out = g.target(w, h)?;
     let word = g.bitmap(&g.dev.pics.decode(include_bytes!("../assets/word.png"), 400)?)?;
-    let pics = [include_bytes!("../assets/dawn-full.jpg").as_slice(), include_bytes!("../assets/night-full.jpg")].map(|b| g.dev.pics.decode(b, 420).and_then(|p| g.bitmap(&p)).ok());
+    let pics = ["dawn", "dune"].map(|id| g.dev.pics.decode(picture::small(id), 320).and_then(|p| g.bitmap(&p)).ok());
     let pics = [pics[0].clone(), pics[1].clone(), None];
     for he in [true, false] {
         for page in 0..PAGES {
-            let set = Settings { rtl: he, ..Default::default() };
+            let set = Settings { rtl: he, pic: Pic::Scene("dune"), last: "dune", ..Default::default() };
             let f = Facts { set, startup: Some(true), updates: true, ready: None, rest: Some(9_437_184), games: noon::games::Notes { last: Some(("hades2".into(), true)), took: Some(1_300_000), ..Default::default() }, now: 52 << 20 };
             g.rtl = he;
             let mut p = Pen { he, l: 0.0, r: 0.0, hover: None, down: None, hits: vec![], knobs: vec![], k: 1.0, busy: false, first: true };

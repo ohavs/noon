@@ -21,7 +21,7 @@ pub fn save(g: &Gfx, b: &ID2D1Bitmap1, w: u32, h: u32, path: &str) -> Result<()>
 }
 
 pub fn sample(g: &Gfx, view: &str) -> Data {
-    let cover = g.dev.pics.decode(include_bytes!("../assets/dawn-full.jpg"), 480).ok();
+    let cover = g.dev.pics.decode(crate::picture::small("dawn"), 480).ok();
     let tint = cover.as_ref().map_or(WHITE, |c| c.accent());
     let music = !matches!(view, "r_idle" | "r_timer" | "quiet" | "line" | "l_timer" | "l_pill");
     Data {
@@ -79,11 +79,11 @@ pub fn desk(dir: &str) -> Result<()> {
     use crate::desk::*;
     let dev = Device::new(Need::All)?;
     let size = (1600.0, 900.0);
-    for pic in [Pic::Dawn, Pic::Night] {
-        let mut p = Painter::new(dev.clone(), Scene::load(&dev.pics, pic, 1700)?, size, 1.0, Default::default(), true)?;
+    for pic in [Pic::Scene("dawn"), Pic::Scene("night")] {
+        let mut p = Painter::new(dev.clone(), Apart::load(&dev.pics, pic, &pic.scene().unwrap().look(), &Default::default(), 1700)?, size, 1.0, Default::default(), true)?;
         println!("{pic:?}: summit {:.3}", p.summit);
         let one = |p: &mut Painter, name: &str, k: f32| -> Result<()> { let (b, w, h) = p.flat(k)?; save(&p.g, &b, w, h, &format!("{dir}/{name}.bmp")) };
-        if pic == Pic::Night { one(&mut p, "desk-night", 1.0)?; continue }
+        if pic == Pic::Scene("night") { one(&mut p, "desk-night", 1.0)?; continue }
         for f in noon::layout::FACES.iter() { p.doc.get_mut(0).unwrap().font = f.id; one(&mut p, &format!("face-{}", f.id), 0.25)?; }
         p.doc = Default::default();
         one(&mut p, "desk-plain", 1.0)?;
