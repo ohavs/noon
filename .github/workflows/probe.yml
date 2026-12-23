@@ -7,21 +7,20 @@ permissions:
   actions: read
 jobs:
   new:
-    runs-on: windows-latest
-    timeout-minutes: 8
-    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+    strategy: { fail-fast: false, matrix: { os: [windows-2025, windows-2022] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - shell: pwsh
         run: |
-          gh run download 51414114475 --name Noon --dir got
-          mkdir run | Out-Null; Copy-Item got/Noon.exe run/noon.exe
-          tools/layers.ps1 (Resolve-Path run/noon.exe) shots
+          cd hear; cargo build --release 2>&1 | Select-Object -Last 3
+          ./hear.ps1 (Resolve-Path target/release/hear.exe) ../shots
       - shell: bash
-        if: always()
+        if: always() && matrix.os == 'windows-2025'
         working-directory: shots
         run: |
-          git init -q -b probe-pictures
+          git init -q -b probe-pictures-${{ matrix.os }}
           git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com add -A
           git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Probe ${{ github.run_number }}"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" probe-pictures
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" HEAD:probe-pictures
