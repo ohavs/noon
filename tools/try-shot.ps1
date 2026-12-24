@@ -47,6 +47,12 @@ Start-Sleep 5
 Keys 0x11, 0x12, 0x53; Start-Sleep 1; Keys 0x1b; Start-Sleep 1; if (Up 'NoonPick') { $bad += 'Esc did not close the choice' }; Shot '8-escaped'
 # What Windows itself takes is offered too.
 Keys 0x12, 0x2c; Start-Sleep 2; Shot '8-windows'
+# The X sends it away at once; without it, and with the mouse elsewhere, it leaves by itself.
+Start-Sleep 92
+Keys 0x11, 0x12, 0x53; Start-Sleep 1; Drag 400 250 1400 850; Await 'The island for the X after' 4 { !(Up 'NoonPick') -and (Dark 960 12) }; Start-Sleep -Milliseconds 700; Point 735 52; Start-Sleep -Milliseconds 200; Shot '8-x'; Click
+$t = [Diagnostics.Stopwatch]::StartNew(); while ((Dark 960 40) -and $t.ElapsedMilliseconds -lt 5000) { Start-Sleep -Milliseconds 15 }; Note 'The X closed it in' "$($t.ElapsedMilliseconds) ms"; if ($t.ElapsedMilliseconds -gt 1200) { $bad += 'the X did not close the screenshot' }
+Point 900 600; Keys 0x11, 0x12, 0x53; Start-Sleep 1; Drag 400 250 1400 850; Await 'The island once more after' 4 { !(Up 'NoonPick') -and (Dark 960 40) }
+$t = [Diagnostics.Stopwatch]::StartNew(); while ((Dark 960 40) -and $t.ElapsedMilliseconds -lt 9000) { Start-Sleep -Milliseconds 15 }; Note 'It left by itself in' "$($t.ElapsedMilliseconds) ms"; if ($t.ElapsedMilliseconds -gt 5500) { $bad += 'the screenshot stayed too long' }
 # The row stays for some seconds, and the drawing part a while longer.
 Point 900 600; Start-Sleep 26; Note 'Resting afterwards' (Mem $run.Id)
 $cpu = (Get-Process -Id $run.Id).CPU; Start-Sleep 10; Note 'Processor at rest' ('{0:N2}% of one core' -f (((Get-Process -Id $run.Id).CPU - $cpu) / 10 * 100))

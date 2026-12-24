@@ -37,10 +37,7 @@ function Mem($id) {
 function Pref($x, $y) { Point ([int]($mid - 405 + 40 + $x)) ([int]([U]::GetSystemMetrics(1) / 2 - 316 + 40 + $y)); Start-Sleep -Milliseconds 300; Click; Start-Sleep -Milliseconds 900 }
 # A page of the settings, by its line in the list.
 function Page($name) { Pref 640 (94 + 34.5 * [array]::IndexOf(@('general', 'island', 'pages', 'day', 'alerts', 'messages', 'shots', 'tools', 'desktop', 'widgets', 'game', 'about'), $name)) }
-# The same for the background editor.
-function Easel($x, $y) { Point ([int]($mid - 602 + $x)) ([int]([U]::GetSystemMetrics(1) / 2 - 328 + $y)); Start-Sleep -Milliseconds 200 }
-function Easel2($x, $y) { Point ([int]($mid - 602 + $x)) ([int]([U]::GetSystemMetrics(1) / 2 - 328 + $y)); Start-Sleep -Milliseconds 16 }
-# The enlarged windows lie in the upper left corner of the screen. Their first line, from the corner on: close, smaller, the three sizes, save.
+# The background editor is as large as the screen.
 function Large($x, $y) { Point $x $y; Start-Sleep -Milliseconds 300; Click; Start-Sleep -Milliseconds 1500 }
 function Wide($class) { $r = New-Object U+R; [U]::GetWindowRect([U]::FindWindow($class, 'Noon'), [ref]$r) | Out-Null; ($r.r - $r.l) -ge [U]::GetSystemMetrics(0) - 4 }
 # Waits for a line in the settings file.

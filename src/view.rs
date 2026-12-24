@@ -52,7 +52,10 @@ pub struct Data {
     /// Messages of other programs: the ones on show, the picture of the last, its code, whether that was copied, and whether only the program is told.
     pub pile: noon::toast::Pile, pub sign: Option<(crate::gfx::Pixels, Option<ID2D1Bitmap1>)>, pub code: Option<String>, pub copied: bool, pub veil: bool,
     /// The device that came or went, the brightness, whether the microphone is silenced, and who uses it or the camera.
-    pub blue: Option<crate::ears::Blue>, pub around: Vec<crate::ears::Near>, pub light: Spring, pub hushed: bool, pub uses: Vec<noon::gear::Use>, pub sample: bool,
+    pub blue: Option<crate::ears::Blue>, pub around: Vec<crate::ears::Near>, pub light: Spring,
+    /// The wheel turns something while a page is open: whether that is the brightness, since when, and when it moved last.
+    pub turned: Option<(bool, f64, f64)>,
+    pub hushed: bool, pub uses: Vec<noon::gear::Use>, pub sample: bool,
     /// The pages that can be left out.
     pub kit: kit::Kit,
     pub hot: Hot,
@@ -617,7 +620,7 @@ impl Ctx<'_> {
         let name = if rtl { "ערוך" } else { "Edit" };
         let edit = self.g.width(name, 15.0, 600) + 58.0;
         // The words do what they say too.
-        let (room, words) = (self.w - 64.0 - edit - 8.0 - a, self.x(a, self.w - 64.0 - edit - 8.0 - a));
+        let (room, words) = (self.w - 104.0 - edit - 8.0 - a, self.x(a, self.w - 104.0 - edit - 8.0 - a));
         self.piece(How::Rise, self.x(a + 70.0, 0.0), 52.0, |c| {
             c.hit(words, 14.0, room, 76.0, Act::Shot(0));
             let t = |h: &'static str, e: &'static str| if rtl { h } else { e };
@@ -625,10 +628,12 @@ impl Ctx<'_> {
             let two = if c.d.done.1 { [t("בתיקיית צילומי", "In the Screenshots"), t("המסך", "folder")] } else { [t("לוחצים כדי לערוך,", "Click to edit,"), t("או גוררים החוצה", "or drag it out")] };
             for (i, s) in two.into_iter().enumerate() { c.start(s, a, 53.0 + 18.5 * i as f32, 13.5, 400, MUTE, 150.0); }
         });
-        let x = self.x(self.w - 58.0, 44.0);
+        let x = self.x(self.w - 46.0, 34.0);
+        self.piece(How::Rise, x + 17.0, 52.0, |c| c.button("x", x + 17.0, 52.0, 34.0, 16.0, Act::Clear));
+        let x = self.x(self.w - 98.0, 44.0);
         self.piece(How::Rise, x + 22.0, 52.0, |c| { c.g.bar(x, 30.0, 44.0, 44.0, 14.0, white(if c.d.hover == Some(Act::Keep) { 0.15 } else { 0.08 })); let d = if c.d.down == Some(Act::Keep) { 1.0 } else { 0.0 }; c.g.icon(if c.d.done.1 { "check" } else { "download" }, x + 12.0 + d, 42.0 + d, 20.0 - 2.0 * d, INK, false); c.hit(x, 26.0, 47.0, 52.0, Act::Keep) });
         let w = edit;
-        let x = self.x(self.w - 64.0 - w, w);
+        let x = self.x(self.w - 104.0 - w, w);
         self.piece(How::Pop, x + w / 2.0, 52.0, |c| {
             let d = if c.d.down == Some(Act::Edit) { 1.2 } else { 0.0 };
             c.g.bar(x + d, 30.0 + d, w - 2.0 * d, 44.0 - 2.0 * d, 14.0, if c.d.hover == Some(Act::Edit) { WHITE } else { hex(0xe9ebef, 1.0) });
@@ -658,7 +663,7 @@ fn nudge(s: shape::Seg, x: f32, y: f32) -> shape::Seg {
 const EACH: f32 = 108.0;
 /// How wide the island has to be for the screenshots at hand.
 pub fn shots(d: &Data) -> f32 {
-    match &d.shots[..] { [] => 470.0, [s] => 340.0 + s.wide(crate::snap::TALL, crate::snap::WIDE), all => (70.0 + all.iter().map(|s| s.wide(crate::snap::TALL, EACH) + 8.0).sum::<f32>()).max(300.0) }
+    match &d.shots[..] { [] => 510.0, [s] => 380.0 + s.wide(crate::snap::TALL, crate::snap::WIDE), all => (70.0 + all.iter().map(|s| s.wide(crate::snap::TALL, EACH) + 8.0).sum::<f32>()).max(300.0) }
 }
 
 /// Everything inside the body, on an opaque ground; the outline is cut afterwards.
@@ -706,6 +711,25 @@ pub fn content(g: &mut Gfx, m: &Model, d: &Data, now: f64, scale: f32, hits: &mu
         if m.fly[what as usize].is_some() { if is { c.cover(s) } else { c.ring(s) } } else { let mid = (s.x + w / 2.0 + s.s / 2.0, s.y + s.s / 2.0); c.i = 0; c.piece(How::Rise, mid.0, mid.1, |c| if is { c.cover(s) } else { c.ring(s) }) }
     }
     c.g.alpha = 1.0;
+    if let Some((light, from, last)) = d.turned && m.is_open() { turning(g, m, d, light, ((now - from) / 0.12).min((last + TURNED - now) / 0.25).clamp(0.0, 1.0) as f32, base * zoom) }
+}
+/// How long it stays on a page after the wheel stopped.
+pub const TURNED: f64 = 1.3;
+/// What the wheel turns, over the open page.
+fn turning(g: &mut Gfx, m: &Model, d: &Data, light: bool, a: f32, xf: windows_numerics::Matrix3x2) {
+    let (w, h, y) = (252.0, 40.0, m.h.v - 54.0 + 6.0 * (1.0 - a));
+    let (x, v, icon) = (-w / 2.0, if light { d.light.v } else { d.shown_volume.v }.clamp(0.0, 1.0), if light { "sun" } else if d.muted || d.volume < 0.005 { "volume-x" } else { "volume-2" });
+    let from = |a: f32, w2: f32| if m.rtl { x + w - a - w2 } else { x + a };
+    g.set(xf);
+    g.alpha = a;
+    g.bar(x, y, w, h, h / 2.0, hex(0x24262d, 0.97));
+    g.frame(x + 0.5, y + 0.5, w - 1.0, h - 1.0, h / 2.0 - 0.5, 1.0, white(0.10));
+    g.icon(icon, from(15.0, 18.0), y + 11.0, 18.0, INK, false);
+    let b = x + if m.rtl { 58.0 } else { 45.0 };
+    g.bar(b, y + 17.0, 149.0, 6.0, 3.0, white(0.2));
+    g.bar(b, y + 17.0, 149.0 * v, 6.0, 3.0, if d.muted && !light { white(0.4) } else { WHITE });
+    g.text(&format!("{:.0}", if light { d.light.t.clamp(0.0, 1.0) } else { d.volume } * 100.0), from(w - 32.0, 0.0), y + 20.0, 13.0, 700, INK, At::Mid, 40.0);
+    g.alpha = 1.0;
 }
 
 /// Cuts the body out of `content` and adds the shadow and the drop. The target must be cleared already.

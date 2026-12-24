@@ -153,18 +153,6 @@ pub fn lines(size: f32, unit: f32, others: &[(f32, f32)]) -> Vec<Line> {
     out
 }
 
-/// How much of the text the front object hides, 0..1. `ink` and `mask` are coverage pictures at the same scale.
-pub fn hidden(ink: &[u8], iw: usize, x: i32, y: i32, mask: &[u8], mw: usize, mh: usize) -> f32 {
-    let (mut sum, mut hid) = (0u64, 0u64);
-    for (i, &a) in ink.iter().enumerate() {
-        if a == 0 { continue }
-        sum += a as u64 * 255;
-        let (px, py) = (x + (i % iw) as i32, y + (i / iw) as i32);
-        if py >= mh as i32 { hid += a as u64 * 255 } else if px >= 0 && py >= 0 && px < mw as i32 { hid += a as u64 * mask[py as usize * mw + px as usize] as u64 }
-    }
-    if sum == 0 { 0.0 } else { hid as f32 / sum as f32 }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -236,14 +224,5 @@ mod tests {
         let b = place(&d, d.get(1).unwrap(), &f, 0.33, 50.0, &ink);
         let c = place(&d, d.get(0).unwrap(), &f, 0.33, 50.0, &ink);
         assert!(a.1 < b.1 && (b.0 - c.0).abs() < 0.01 && b.1 < c.1);
-    }
-    #[test]
-    fn coverage_counts_only_what_is_hidden() {
-        let ink = vec![255u8; 4];
-        let mut mask = vec![0u8; 100];
-        for i in 50..100 { mask[i] = 255 }
-        assert_eq!(hidden(&ink, 2, 0, 0, &mask, 10, 10), 0.0);
-        assert_eq!(hidden(&ink, 2, 3, 4, &mask, 10, 10), 0.5);
-        assert_eq!(hidden(&ink, 2, 3, 20, &mask, 10, 10), 1.0);
     }
 }

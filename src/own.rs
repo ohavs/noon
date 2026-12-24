@@ -93,7 +93,7 @@ pub fn follow(s: &Scene, of: &str) { let _ = whole(&home().join("my.follow"), fo
 pub enum Step { Choosing, Fetching(u8), Looking, Done(&'static Scene), Nothing, Bad(String) }
 /// What to make a background of.
 #[derive(Clone, Copy, PartialEq)]
-pub enum Take { Ask, Desktop, /// The wallpaper of Windows once more, because it changed. Goes even when there are many already.
+pub enum Take { Ask, /// The wallpaper of Windows once more, because it changed. Goes even when there are many already.
     Follow }
 fn second(a: &[&str]) -> Told<std::process::Child> {
     let c = Command::new(std::env::current_exe().map_err(said)?).arg("--own").args(a).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(said)?;
@@ -107,7 +107,7 @@ pub fn add(t: Take) -> Receiver<Step> {
     std::thread::spawn(move || {
         let mut last = Step::Bad("it stopped".into());
         let r = (|| -> Told<()> {
-            let mut c = second(match t { Take::Ask => &["new", "ask"], Take::Desktop => &["new", "desktop"], Take::Follow => &["new", "desktop", "one-more"] })?;
+            let mut c = second(match t { Take::Ask => &["new", "ask"], Take::Follow => &["new", "desktop", "one-more"] })?;
             for l in BufReader::new(c.stdout.take().ok_or("no output")?).lines().map_while(|l| l.ok()) {
                 let (k, v) = l.split_once(' ').unwrap_or((&l, ""));
                 let step = match k {
