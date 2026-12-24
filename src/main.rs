@@ -50,6 +50,8 @@ mod retouch;
 #[cfg(windows)]
 mod scout;
 #[cfg(windows)]
+mod second;
+#[cfg(windows)]
 mod seek;
 #[cfg(windows)]
 mod services;

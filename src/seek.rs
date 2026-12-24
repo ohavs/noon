@@ -25,7 +25,7 @@ pub struct Seek {
     /// Something was opened, so the keyboard belongs to it. Should it not come, whoever had it before gets it back at this time.
     left: Option<f64>,
     /// The windows there were before that, and when to look for a new one.
-    seen: Vec<isize>, look: f64,
+    seen: Vec<isize>, look: f64, calm: u8,
 }
 impl Seek {
     pub fn on(&mut self, n: &mut Notch, set: &Settings, e: &Ev) {
@@ -129,14 +129,17 @@ impl Seek {
     fn take(&mut self, n: &mut Notch, set: &Settings, i: usize) { if let Some(d) = self.does.get(i).cloned() { self.act(n, set, d) } }
     /// Something is being opened. Only the one in front may bring a window to the front, so we stay it until the new one is there.
     fn lead(&mut self, n: &Notch) {
-        (self.left, self.seen, self.look) = (Some(n.now() + 4.0), crate::win::windows(), 0.0);
+        (self.left, self.seen, self.look, self.calm) = (Some(n.now() + 4.0), crate::win::windows(), 0.0, 0);
         unsafe { let _ = AllowSetForegroundWindow(ASFW_ANY); }
     }
     /// Whether that is over: it came to the front by itself, or we brought it there.
     fn led(&mut self, n: &mut Notch) -> bool {
-        if unsafe { GetForegroundWindow() } != n.feel() { return true }
-        let Some(h) = crate::win::windows().into_iter().find(|h| !self.seen.contains(h)) else { return false };
-        unsafe { SetForegroundWindow(HWND(h as _)).as_bool() }
+        let (front, all) = (unsafe { GetForegroundWindow() }.0 as isize, crate::win::windows());
+        // Windows' own helpers come to the front for a moment too, and then it falls back to us: only a window that stays there is it.
+        if front != n.feel().0 as isize && all.contains(&front) { self.calm += 1; return self.calm > 3 }
+        self.calm = 0;
+        if let Some(h) = all.into_iter().find(|h| !self.seen.contains(h)) { let _ = unsafe { SetForegroundWindow(HWND(h as _)) }; }
+        false
     }
     fn act(&mut self, n: &mut Notch, set: &Settings, d: Do) {
         let he = set.rtl;

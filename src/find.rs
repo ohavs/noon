@@ -2,7 +2,9 @@
 
 /// A sum of numbers with + - * / ( ) and %. Nothing for a number alone, or for anything else.
 pub fn sum(q: &str) -> Option<f64> {
-    let s: Vec<char> = q.chars().filter(|c| !c.is_whitespace()).map(|c| match c { '×' | 'x' | 'X' => '*', '÷' | ':' => '/', '−' | '–' => '-', c => c }).collect();
+    // "15% of 240" is a sum too.
+    let of = q.split_once('%').and_then(|(a, b)| { let b = b.trim_start(); ["of ", "מתוך ", "מ-", "מ־", "מ "].iter().find_map(|w| b.strip_prefix(w)).map(|b| format!("({a}%)*({b})")) });
+    let s: Vec<char> = of.as_deref().unwrap_or(q).chars().filter(|c| !c.is_whitespace()).map(|c| match c { '×' | 'x' | 'X' => '*', '÷' | ':' => '/', '−' | '–' => '-', c => c }).collect();
     let s: Vec<char> = s.iter().enumerate().filter(|(i, c)| **c != ',' || !(*i > 0 && s[i - 1].is_ascii_digit() && s.len() > i + 3 && s[i + 1..i + 4].iter().all(char::is_ascii_digit))).map(|c| *c.1).collect();
     if s.len() > 200 || !s.iter().all(|c| c.is_ascii_digit() || ".+-*/()%^".contains(*c)) { return None }
     let mut r = Reader { s: &s, i: 0, deep: 0, did: 0 };
@@ -266,6 +268,10 @@ pub fn aside(name: &str) -> bool { let n = name.to_lowercase(); ["uninstall", "�
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_part_of_something() {
+        assert_eq!([sum("15% of 240"), sum("15% מ-240"), sum("10 % מתוך 1,200"), sum("200 + 10%"), sum("5% of"), sum("% of 3"), sum("15% off 3")], [Some(36.0), Some(36.0), Some(120.0), Some(220.0), None, None, None]);
+    }
     #[test]
     fn sums() {
         for (q, v) in [("18*24", 432.0), ("2+3*4", 14.0), ("(2+3)*4", 20.0), ("10/4", 2.5), ("-3+5", 2.0), ("50%*200", 100.0), ("200+10%", 220.0), ("200 - 10%", 180.0), ("2^3^2", 512.0), ("1,250 + 1", 1251.0), ("7 x 8", 56.0), ("12 ÷ 4", 3.0), ("17%", 0.17)] { assert!((sum(q).unwrap_or(f64::NAN) - v).abs() < 1e-9, "{q}: {:?}", sum(q)) }

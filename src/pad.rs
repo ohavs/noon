@@ -115,7 +115,7 @@ impl Write {
         self.seen(n);
     }
     /// The letter under the mouse.
-    fn under(&self, n: &Notch) -> Option<usize> { let (x, y) = n.spot(Act::Paper)?; let p = &n.d.kit.pad; Some(p.letter(x - 18.0, y - 14.0 + p.scroll.v)) }
+    fn under(&self, n: &mut Notch) -> Option<usize> { let (x, y) = n.d.kit.pad.press.take().or_else(|| n.spot(Act::Paper))?; let p = &n.d.kit.pad; Some(p.letter(x - 18.0, y - 14.0 + p.scroll.v)) }
     fn act(&mut self, n: &mut Notch, a: Act) {
         let t = n.now();
         match a {

@@ -21,9 +21,11 @@ pub struct Pad {
     pub notes: Notes, pub field: Field, pub typing: bool, pub scroll: Spring,
     /// What was thrown away last, while it can still come back.
     pub gone: Option<(usize, Note)>,
+    /// Where the paper was pressed: the mouse may be further by the time it is looked at.
+    pub press: Option<(f32, f32)>,
     paras: RefCell<Vec<Para>>,
 }
-impl Default for Pad { fn default() -> Self { Self { notes: Notes::default(), field: Field::paper(String::new()), typing: false, scroll: Spring::new(0.0), gone: None, paras: RefCell::default() } } }
+impl Default for Pad { fn default() -> Self { Self { notes: Notes::default(), field: Field::paper(String::new()), typing: false, scroll: Spring::new(0.0), gone: None, press: None, paras: RefCell::default() } } }
 impl Pad {
     /// Where each paragraph lies. Those that stay the same are not measured again.
     pub fn lay(&self, g: &crate::gfx::Type, rtl: bool) {

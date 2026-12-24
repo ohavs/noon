@@ -4,8 +4,8 @@ use crate::app::log;
 use crate::gfx::Pixels;
 use crate::services::{News, Post};
 use noon::find;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use crate::second::{Second, tell};
+use std::io::BufRead;
 use std::sync::mpsc::{Receiver, channel};
 use windows::Win32::Foundation::FILETIME;
 use windows::Win32::System::Com::*;
@@ -24,28 +24,15 @@ pub enum Mail { Programs(u32, Vec<Program>), Sign(u32, u16, Option<Pixels>),
     Files(u32, u32, Vec<(String, bool)>) }
 
 // ---------- the first one ----------
-pub struct Scout { child: Option<Child>, to: ChildStdin, pub id: u32 }
+pub struct Scout { it: Second, pub id: u32 }
 impl Scout {
-    pub fn start(post: Post, id: u32) -> std::io::Result<Self> {
-        let mut c = Command::new(std::env::current_exe()?).arg("--find").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
-        let (to, from) = (c.stdin.take().ok_or(std::io::ErrorKind::BrokenPipe)?, c.stdout.take().ok_or(std::io::ErrorKind::BrokenPipe)?);
-        std::thread::Builder::new().name("search".into()).spawn(move || { let mut r = BufReader::new(from); while let Some(m) = read(&mut r, id) { post.send(News::Find(m)) } })?;
-        Ok(Self { child: Some(c), to, id })
-    }
-    fn say(&mut self, s: String) { let _ = self.to.write_all(s.as_bytes()).and_then(|_| self.to.flush()); }
-    pub fn sign(&mut self, i: u16) { self.say(format!("s {i}\n")) }
-    pub fn files(&mut self, n: u32, q: &str) { self.say(format!("f {n} {}\n", q.replace(['\n', '\r'], " "))) }
+    pub fn start(post: Post, id: u32) -> std::io::Result<Self> { Ok(Self { it: Second::start("--find", move |m| if let Some(m) = m.and_then(|(k, b)| read(k, b, id)) { post.send(News::Find(m)) })?, id }) }
+    pub fn sign(&mut self, i: u16) { self.it.say(&format!("s {i}")) }
+    pub fn files(&mut self, n: u32, q: &str) { self.it.say(&format!("f {n} {q}")) }
 }
-impl Drop for Scout { fn drop(&mut self) { if let Some(mut c) = self.child.take() { let _ = c.kill(); let _ = std::thread::Builder::new().spawn(move || c.wait()); } } }
-fn read(r: &mut impl Read, id: u32) -> Option<Mail> {
-    let mut head = [0u8; 5];
-    r.read_exact(&mut head).ok()?;
-    let n = u32::from_le_bytes([head[1], head[2], head[3], head[4]]) as usize;
-    if n > 16 << 20 { return None }
-    let mut b = vec![0; n];
-    r.read_exact(&mut b).ok()?;
+fn read(kind: u8, mut b: Vec<u8>, id: u32) -> Option<Mail> {
     let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
-    Some(match head[0] {
+    Some(match kind {
         b'P' => Mail::Programs(id, text(&b).lines().filter_map(|l| { let mut p = l.splitn(3, '\t'); Some(Program { worth: p.next()?.parse().ok()?, key: p.next()?.into(), name: p.next()?.into() }) }).collect()),
         b'S' => {
             let v = |i: usize| b.get(i * 2..i * 2 + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
@@ -59,14 +46,6 @@ fn read(r: &mut impl Read, id: u32) -> Option<Mail> {
 }
 
 // ---------- the second one ----------
-fn tell(kind: u8, b: &[&[u8]]) {
-    let mut o = std::io::stdout().lock();
-    let mut all = vec![kind];
-    all.extend((b.iter().map(|b| b.len()).sum::<usize>() as u32).to_le_bytes());
-    for b in b { all.extend(*b) }
-    // Nobody listens any more.
-    if o.write_all(&all).and_then(|_| o.flush()).is_err() { std::process::exit(0) }
-}
 pub fn work() {
     let (signs, wanted) = channel::<u16>();
     let (asks, asked) = channel::<(u32, String)>();

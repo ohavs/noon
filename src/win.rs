@@ -669,7 +669,7 @@ impl Notch {
                     Some(Act::Seek) => { self.m.drag = true; self.drag() }
                     Some(Act::Ruler) => { self.m.drag = true; self.d.timer.run = false; if self.d.timer.mode == 2 { self.d.timer.choose(0) } self.tag = self.d.timer.left / 60.0 }
                     Some(Act::Slide | Act::Level(_)) => { self.m.drag = true; self.drag() }
-                    Some(a @ Act::Paper) => { self.m.drag = true; note(Ev::Tool(a)) }
+                    Some(a @ Act::Paper) => { self.m.drag = true; self.d.kit.pad.press = self.spot(a); note(Ev::Tool(a)) }
                     None if !self.m.is_open() && !self.m.view.asks() => self.m.open(self.m.page, false, now),
                     _ => {}
                 }
