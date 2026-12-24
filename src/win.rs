@@ -346,7 +346,7 @@ pub struct Notch {
     /// The thin line that is there the rest of the time.
     line: HWND, line_on: bool,
     /// The screen it is on, and the lines on the other ones: where they are, and for which screen.
-    on: HMONITOR, film: Option<HMONITOR>, others: Vec<(HWND, (f32, i32, i32))>,
+    on: HMONITOR, film: Option<HMONITOR>, dark: bool, others: Vec<(HWND, (f32, i32, i32))>,
     feel: HWND, felt: RECT, cut: bool, plain: bool, sharp: bool, how: Manner,
     pub m: Model, pub d: Data, hits: Vec<Hit>, at: (f32, f32), last_move: Option<(f32, f32)>,
     scale: f32, mid: i32, top: i32, t0: Instant, last: f64, minute: (u16, u16), art: Option<Vec<u8>>, pub cover: u64, tint: Rgba, tag: f32, looks: u32, shown: bool,
@@ -397,7 +397,7 @@ impl Notch {
             bars: [0.0; crate::listen::BARS], look: how.look, bands: vec![], who: 0, tape: how.tape, pile: Default::default(), sign: None, code: None, copied: false, veil: how.veil, blue: None, around: vec![], light: Spring::new(0.5), turned: None, hushed: false, uses: vec![], sample: false, kit: Default::default(),
         };
         let mut n = Self {
-            stage: None, line, line_on: false, on, film: None, others: vec![], feel, felt: RECT::default(), cut: false, plain, sharp: false, how, m, d, hits: vec![], at: (0.0, -99.0), last_move: None, scale, mid, top, t0: Instant::now(), last: 0.0, minute: (99, 99), art: None, cover: 0, tint: hex(0x8fb4ff, 1.0), tag: 0.0, looks: 0, shown: true,
+            stage: None, line, line_on: false, on, film: None, dark: false, others: vec![], feel, felt: RECT::default(), cut: false, plain, sharp: false, how, m, d, hits: vec![], at: (0.0, -99.0), last_move: None, scale, mid, top, t0: Instant::now(), last: 0.0, minute: (99, 99), art: None, cover: 0, tint: hex(0x8fb4ff, 1.0), tag: 0.0, looks: 0, shown: true,
             audio, orders: services::music(post.clone()), post, news, lang: services::keyboard().unwrap_or(0), plugged: battery, dirty: true, front: 0, seen: false, beat: 0.0, level: 0.0, quiet: None, gap: None,
             hears: Ears::default(), sound: None, deaf: 0.0, unseen: 0.0, lights: Light::default(), choice: Default::default(), wrote: vec![], turned: false, pressed: None, waits: false, copied_at: None, songs: 0.0, told: None, bright: None, calm_until: 0.0, key_mic: false, mic_free: true,
             lent: false, ears: false, key: false, free: true, mail: vec![],
@@ -561,9 +561,11 @@ impl Notch {
         self.rebuild();
         self.lines();
     }
+    /// All screens are dark for now, or not any more.
+    pub fn dark(&mut self, on: bool) { self.dark = on; self.lines() }
     /// The line on the screens where the island is not.
     fn lines(&mut self) {
-        let mut want: Vec<_> = if self.how.screens == 2 && self.m.tuck == Tuck::Line && !self.lent { screens().into_iter().filter(|m| *m != self.on && Some(*m) != self.film).map(place).collect() } else { vec![] };
+        let mut want: Vec<_> = if self.how.screens == 2 && self.m.tuck == Tuck::Line && !self.lent && !self.dark { screens().into_iter().filter(|m| *m != self.on && Some(*m) != self.film).map(place).collect() } else { vec![] };
         self.others.retain(|(h, at)| match want.iter().position(|w| w == at) { Some(i) => { want.swap_remove(i); true } None => { unsafe { let _ = DestroyWindow(*h); } false } });
         for at in want {
             let (s, (w, h), y) = (at.0, LINE, if self.m.pill { 3.0 } else { 0.0 });

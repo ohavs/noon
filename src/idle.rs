@@ -136,6 +136,7 @@ impl Idle {
             self.told = RegisterPowerSettingNotification(HANDLE(h.0), &GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE).ok();
         }
         self.glow(n);
+        n.dark(true);
         log("the clock on the whole screen");
         n.tidy();
     }
@@ -154,6 +155,7 @@ impl Idle {
             for h in self.more.drain(..).chain([h]) { let _ = DestroyWindow(h); }
         }
         *self = Self::default();
+        n.dark(false);
         n.tidy();
     }
     /// Returns when it wants to be asked again.
