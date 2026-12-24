@@ -973,6 +973,7 @@ pub fn start() -> Result<()> {
             Err(e) => break Err(e),
         }
     };
+    app.pad.keep(&n);
     app.report(&n);
     win::tray(n.feel(), false, 1, "");
     // Nobody shows messages now: Windows does again. In a game nobody should.
