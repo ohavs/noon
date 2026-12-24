@@ -974,6 +974,7 @@ pub fn start() -> Result<()> {
         }
     };
     app.pad.keep(&n);
+    app.used.keep(&mut n);
     app.report(&n);
     win::tray(n.feel(), false, 1, "");
     // Nobody shows messages now: Windows does again. In a game nobody should.

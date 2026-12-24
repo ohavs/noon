@@ -12,7 +12,7 @@ function Open { Point $mid 1; Start-Sleep 2; At ($mid - 70) 25; Start-Sleep 1 }
 (Start-Process $Exe '--install', '--quiet' -PassThru -Wait).ExitCode | Out-Null
 $run = Start-Process $noon '--startup' -PassThru; Start-Sleep 5
 # In the settings: both of them on, and the island shows them at once.
-Start-Process $noon; Start-Sleep 3; Page 'tally'; Shot 't-off'; Pref 63 122; Shot 't-water'; Pref 63 322; Start-Sleep 1; Shot 't-on'
+Start-Process $noon; Start-Sleep 3; Page 'tally'; Shot 't-off'; Pref 63 122; Shot 't-water'; Pref 63 336; Start-Sleep 1; Shot 't-on'
 foreach ($l in 'water on', 'expenses on') { if (!(Select-String "^$l`$" "$data\settings.txt" -Quiet)) { $bad += "'$l' was not chosen" } }
 Keys 0x1B; Start-Sleep 5
 
@@ -33,11 +33,11 @@ At ($mid - 268) 128; Shot 't-back'; if ((Spent).Count -ne 1) { $bad += 'the last
 Point $mid 700; Start-Sleep 5; if (Dark $mid 30) { $bad += 'the island stayed open' }
 
 # A file for Excel, and away with all of it: only by a second click.
-Start-Process $noon; Start-Sleep 3; Page 'tally'; Pref 90 378; Start-Sleep 3; Shot 't-file'
+Start-Process $noon; Start-Sleep 3; Page 'tally'; Pref 90 392; Start-Sleep 3; Shot 't-file'
 $csv = Get-ChildItem ([Environment]::GetFolderPath('MyDocuments')) -Filter '*Noon*.csv' | Select-Object -First 1
 if ($csv) { $t = [IO.File]::ReadAllText($csv.FullName); Note 'The file' ($t -replace "`r`n", ' / '); if ($t -notmatch 'coffee.*18[.,]00') { $bad += 'the file does not have it' }; $csv | Remove-Item } else { $bad += 'no file was saved' }
 Get-Process explorer | ForEach-Object { if ($_.MainWindowTitle -match 'Documents') { $_.CloseMainWindow() | Out-Null } }; Start-Sleep 1
-Start-Process $noon; Start-Sleep 2; Pref 80 434; Shot 't-sure'; if ((Spent).Count -ne 1) { $bad += 'one click deleted all' }; Pref 100 434; Shot 't-gone'; if (Test-Path "$data\money.bin") { $bad += 'the expenses are still there' }
+Start-Process $noon; Start-Sleep 2; Pref 80 448; Shot 't-sure'; if ((Spent).Count -ne 1) { $bad += 'one click deleted all' }; Pref 100 448; Shot 't-gone'; if (Test-Path "$data\money.bin") { $bad += 'the expenses are still there' }
 Keys 0x1B; Start-Sleep 1; Point $mid 700
 
 # A new start knows the cups.
