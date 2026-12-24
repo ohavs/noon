@@ -73,9 +73,9 @@ Note 'Processor for a second of moving the clock' ('{0:N0} ms' -f (((Get-Process
 Start-Sleep 1; Shot '7-moved'; Large 73 34; Back 'Save, the second time'; $kept = Get-Content "$data\desks\dolomites.txt" -Raw
 if ($kept -notmatch '(?m)^clock \S+ \S+ \S+ \S+ \S+ 0\.') { $bad += 'the clock is not where it was dragged' }
 # Leaving with work that was not saved asks, and "do not save" leaves the desktop as it was.
-Pref 218 240; Start-Sleep 2; Large 527 1022; Start-Sleep 1; Shot '7-surprise'; Note 'Background editor, after some use' (Mem $run.Id); Large 1850 34; Shot '7-asks'
+Pref 218 240; Start-Sleep 2; Large 527 977; Start-Sleep 1; Shot '7-surprise'; Note 'Background editor, after some use' (Mem $run.Id); Large 1850 34; Shot '7-asks'
 if (!(Open 'NoonBackgrounds')) { $bad += 'the background editor closed without asking' }
-Large 960 587; Back 'Do not save'; Shot '7-desktop'
+Large 960 564; Back 'Do not save'; Shot '7-desktop'
 if ((Get-Content "$data\desks\dolomites.txt" -Raw) -ne $kept) { $bad += 'it saved although it was told not to' }
 Keys 0x1B; Start-Sleep 1; if (Open 'NoonSettings') { $bad += 'the settings did not close' }
 Note 'Most at any time' ('{0:N1} MB' -f ((Get-Process -Id $run.Id).PeakPagedMemorySize64 / 1MB))
