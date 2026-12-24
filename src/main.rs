@@ -32,6 +32,8 @@ mod light;
 #[cfg(windows)]
 mod listen;
 #[cfg(windows)]
+mod look;
+#[cfg(windows)]
 mod mix;
 #[cfg(windows)]
 mod own;

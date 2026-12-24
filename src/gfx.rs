@@ -227,6 +227,61 @@ impl Pics {
     pub fn pack(&self, p: &Pixels) -> Result<Vec<u8>> { self.held(|s| { let mut f = self.write(s, p.w, p.h, None)?; f.rows(&p.data, p.w as usize * 4)?; f.end() }) }
     /// The same as a JPEG that is not progressive, so that it can be read row by row. `q`: how good, 0 to 1.
     pub fn jpg(&self, p: &Pixels, q: f32) -> Result<Vec<u8>> { self.held(|s| { let mut f = self.write(s, p.w, p.h, Some(q))?; f.rows(&p.data, p.w as usize * 4)?; f.end() }) }
+    /// A picture file in another form, as large as it is, with its colours as every screen knows them. `held`: how the camera was held.
+    /// `q`: as a JPEG that good, on white where one could see through it; none: as a PNG that keeps all of it. Returns width and height too.
+    pub fn again(&self, path: &str, held: u8, q: Option<f32>) -> Result<(Vec<u8>, u32, u32)> {
+        unsafe {
+            let first = self.0.CreateDecoderFromFilename(&HSTRING::from(path), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)?.GetFrame(0)?;
+            let through = self.0.CreateComponentInfo(&first.GetPixelFormat()?).and_then(|i| i.cast::<IWICPixelFormatInfo2>()).and_then(|i| i.SupportsTransparency()).is_ok_and(|b| b.as_bool());
+            let mut src: IWICBitmapSource = first.cast()?;
+            // Colours of a camera or a printer become those of a common screen.
+            let own = || -> Option<IWICBitmapSource> {
+                let mut n = 0;
+                let mut all = [const { None }; 4];
+                for c in &mut all { *c = Some(self.0.CreateColorContext().ok()?) }
+                first.GetColorContexts(&mut all, &mut n).ok()?;
+                let c = all.into_iter().take(n as usize).flatten().find(|c| c.GetType().is_ok_and(|t| t == WICColorContextProfile || c.GetExifColorSpace().is_ok_and(|s| s == 2)))?;
+                let (to, t) = (self.0.CreateColorContext().ok()?, self.0.CreateColorTransformer().ok()?);
+                to.InitializeFromExifColorSpace(1).ok()?;
+                t.Initialize(&src, &c, &to, if through { &GUID_WICPixelFormat32bppBGRA } else { &GUID_WICPixelFormat24bppBGR }).ok()?;
+                t.cast().ok()
+            };
+            if let Some(s) = own() { src = s }
+            let format = match (through, q) { (true, Some(_)) => GUID_WICPixelFormat32bppPBGRA, (true, None) => GUID_WICPixelFormat32bppBGRA, _ => GUID_WICPixelFormat24bppBGR };
+            let c = self.0.CreateFormatConverter()?;
+            c.Initialize(&src, &format, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeMedianCut)?;
+            src = c.cast()?;
+            if (2..=8).contains(&held) {
+                let f = self.0.CreateBitmapFlipRotator()?;
+                let how = match held { 2 => WICBitmapTransformFlipHorizontal, 3 => WICBitmapTransformRotate180, 4 => WICBitmapTransformFlipVertical, 5 => WICBitmapTransformOptions(WICBitmapTransformRotate90.0 | WICBitmapTransformFlipHorizontal.0), 6 => WICBitmapTransformRotate90, 7 => WICBitmapTransformOptions(WICBitmapTransformRotate270.0 | WICBitmapTransformFlipHorizontal.0), _ => WICBitmapTransformRotate270 };
+                // Turning jumps about in it, so it has to lie open for that.
+                f.Initialize(&self.0.CreateBitmapFromSource(&src, WICBitmapCacheOnLoad)?, how)?;
+                src = f.cast()?;
+            }
+            let (mut w, mut h) = (0, 0);
+            src.GetSize(&mut w, &mut h)?;
+            let b = self.held(|s| {
+                let (e, f) = self.sheet(s, w, h, q, if through && q.is_none() { GUID_WICPixelFormat32bppBGRA } else { GUID_WICPixelFormat24bppBGR })?;
+                if through && q.is_some() {
+                    let mut p = Png { e, f, w: w as usize, rows: vec![] };
+                    let mut y = 0;
+                    while y < h {
+                        let n = 64.min(h - y);
+                        let mut b = vec![0u8; (w * n * 4) as usize];
+                        src.CopyPixels(&WICRect { X: 0, Y: y as i32, Width: w as i32, Height: n as i32 }, w * 4, &mut b)?;
+                        for c in b.as_chunks_mut::<4>().0 { let a = 255 - c[3]; for v in &mut c[..3] { *v = v.saturating_add(a) } }
+                        p.rows(&b, w as usize * 4)?;
+                        y += n;
+                    }
+                    return p.end();
+                }
+                f.WriteSource(&src, std::ptr::null())?;
+                f.Commit()?;
+                e.Commit()
+            })?;
+            Ok((b, w, h))
+        }
+    }
     /// Greys, one byte a point.
     pub fn grey(&self, w: u32, h: u32, data: &[u8]) -> Result<Vec<u8>> {
         self.held(|s| unsafe {

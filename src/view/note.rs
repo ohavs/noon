@@ -3,7 +3,7 @@ use super::*;
 use noon::field::{Field, leans};
 use noon::note::{Note, Notes};
 use std::cell::RefCell;
-use windows::Win32::Graphics::DirectWrite::{DWRITE_HIT_TEST_METRICS, IDWriteTextLayout};
+use windows::Win32::Graphics::DirectWrite::{DWRITE_HIT_TEST_METRICS, DWRITE_LINE_METRICS, IDWriteTextLayout};
 
 const PAPER: [u32; noon::note::INKS] = [0xffe9a8, 0xffcdb2, 0xcfe6c9, 0xcfdcf7];
 const DARK: u32 = 0x1c1a14;
@@ -55,7 +55,12 @@ impl Pad {
         let Some(l) = &p.lay else { return (edge, p.y) };
         let (mut x, mut y, mut m) = (edge, 0.0, DWRITE_HIT_TEST_METRICS::default());
         let _ = unsafe { l.HitTestTextPosition(self.field.unit(at) - p.unit, false, &mut x, &mut y, &mut m) };
-        (x, p.y + y)
+        // Behind the last letter one goes on at the end of the line, also when a number or another language stands there.
+        if at == p.from + p.len && p.len > 0 {
+            let (mut trail, mut inside, mut last) = (Default::default(), Default::default(), DWRITE_HIT_TEST_METRICS::default());
+            if unsafe { l.HitTestPoint(if p.rtl { -9.0 } else { ROOM.0 + 9.0 }, p.h - LINE / 2.0, &mut trail, &mut inside, &mut last) }.is_ok() { return (if p.rtl { last.left } else { last.left + last.width }, p.y + p.h - LINE) }
+        }
+        (x, p.y + (m.top / LINE).round() * LINE)
     }
     /// The letter at a place of the paper.
     pub fn letter(&self, x: f32, y: f32) -> usize {
@@ -65,6 +70,19 @@ impl Pad {
         let Some(l) = &p.lay else { return p.from };
         let (mut trail, mut inside, mut m) = (Default::default(), Default::default(), DWRITE_HIT_TEST_METRICS::default());
         if unsafe { l.HitTestPoint(x, (y - p.y).min(p.h - 1.0), &mut trail, &mut inside, &mut m) }.is_err() { return p.from }
+        // Beside the line: where it begins or ends, whatever stands there.
+        if x < m.left || x > m.left + m.width {
+            let mut rows = vec![DWRITE_LINE_METRICS::default(); 64.max((p.h / LINE) as usize + 1)];
+            let mut n = 0;
+            if unsafe { l.GetLineMetrics(Some(&mut rows), &mut n) }.is_ok() && n > 0 {
+                let i = (((y - p.y) / LINE) as usize).min(n as usize - 1);
+                let start: u32 = rows[..i].iter().map(|r| r.length).sum();
+                let end = start + rows[i].length;
+                // The space a line was broken at belongs to it, but what comes after that is on the next one.
+                let u = if (x < m.left) != p.rtl { start } else if i + 1 == n as usize { end } else { end - rows[i].trailingWhitespaceLength.max(1) };
+                return self.field.letter(p.unit + u).min(p.from + p.len);
+            }
+        }
         let u = p.unit + m.textPosition + if trail.as_bool() { m.length } else { 0 };
         self.field.letter(u).min(p.from + p.len)
     }
@@ -72,9 +90,7 @@ impl Pad {
     pub fn edge(&self, end: bool) -> usize {
         let (_, y) = self.place(self.field.at);
         let rtl = self.way(false);
-        let to = self.letter(if rtl == end { -9.0 } else { ROOM.0 + 9.0 }, y + LINE / 2.0);
-        // The space a line was broken at belongs to it, but what comes after that is on the next one.
-        if end && to > 0 && self.place(to).1 > y + 1.0 { to - 1 } else { to }
+        self.letter(if rtl == end { -9.0 } else { ROOM.0 + 9.0 }, y + LINE / 2.0)
     }
     fn far(&self) -> f32 { (self.tall() - ROOM.1).max(0.0) }
     /// Moves so that the place of writing is seen.
@@ -102,7 +118,11 @@ impl Pad {
             let (mut m, mut n) = ([DWRITE_HIT_TEST_METRICS::default(); 64], 0u32);
             if unsafe { l.HitTestTextRange(us, ue - us, 0.0, 0.0, Some(&mut m), &mut n) }.is_ok() { for m in &m[..(n as usize).min(64)] { all.push((m.left, p.y + m.top, m.width, m.height)) } }
         }
-        all
+        // Pieces that touch are one.
+        all.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)));
+        let mut one: Vec<(f32, f32, f32, f32)> = vec![];
+        for m in all { match one.last_mut() { Some(l) if (l.1 - m.1).abs() < 2.0 && m.0 <= l.0 + l.2 + 1.5 => l.2 = l.2.max(m.0 + m.2 - l.0), _ => one.push(m) } }
+        one
     }
 }
 

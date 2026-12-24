@@ -717,6 +717,7 @@ pub fn start() -> Result<()> {
     let a: Vec<String> = std::env::args().collect();
     let has = |k: &str| a.iter().position(|x| x == k);
     let get = |i: usize| a.get(i).map_or("", |s| s.as_str());
+    if a.get(1).is_some_and(|k| k == "--peek") { crate::look::work(); return Ok(()) }
     if a.get(1).is_some_and(|k| k == "--find") { crate::scout::work(); return Ok(()) }
     // The user's own pictures are backgrounds like all others, so they have to be known before anything else is read.
     own::gather();

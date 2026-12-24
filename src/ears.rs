@@ -189,16 +189,17 @@ fn item<T: windows::core::Interface>(key: &str) -> Result<T> { unsafe { SHCreate
 /// Its picture, small.
 fn sign(key: &str) -> Option<Pixels> { drawn(&item(key).ok()?) }
 /// The sign Windows has for something.
-pub fn drawn(f: &IShellItemImageFactory) -> Option<Pixels> {
+pub fn drawn(f: &IShellItemImageFactory) -> Option<Pixels> { pixels(unsafe { f.GetImage(SIZE { cx: 64, cy: 64 }, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK) }.ok()?).filter(|p| p.w <= 512 && p.h <= 512) }
+/// A picture as Windows hands it over, which is let go of.
+pub fn pixels(b: HBITMAP) -> Option<Pixels> {
     unsafe {
-        let b = f.GetImage(SIZE { cx: 64, cy: 64 }, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK).ok()?;
         let dc = GetDC(None);
         let mut i = BITMAP::default();
         GetObjectW(b.into(), size_of::<BITMAP>() as i32, Some((&raw mut i).cast()));
         let (w, h) = (i.bmWidth.max(0) as u32, i.bmHeight.unsigned_abs());
         let mut p = Pixels { w, h, data: vec![0; (w * h * 4) as usize] };
         let mut o = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w as i32, biHeight: -(h as i32), biPlanes: 1, biBitCount: 32, ..Default::default() }, ..Default::default() };
-        let n = if w * h > 0 && w <= 512 && h <= 512 { GetDIBits(dc, b, 0, h, Some(p.data.as_mut_ptr().cast()), &mut o, DIB_RGB_COLORS) } else { 0 };
+        let n = if w * h > 0 && w <= 4096 && h <= 4096 { GetDIBits(dc, b, 0, h, Some(p.data.as_mut_ptr().cast()), &mut o, DIB_RGB_COLORS) } else { 0 };
         ReleaseDC(None, dc);
         let _ = DeleteObject(b.into());
         // One without any see-through part says nothing there: all of it is there.

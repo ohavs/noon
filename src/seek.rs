@@ -138,7 +138,9 @@ impl Seek {
         // Windows' own helpers come to the front for a moment too, and then it falls back to us: only a window that stays there is it.
         if front != n.feel().0 as isize && all.contains(&front) { self.calm += 1; return self.calm > 3 }
         self.calm = 0;
-        if let Some(h) = all.into_iter().find(|h| !self.seen.contains(h)) { let _ = unsafe { SetForegroundWindow(HWND(h as _)) }; }
+        let new = all.into_iter().find(|h| !self.seen.contains(h));
+        let ok = new.map(|h| unsafe { SetForegroundWindow(HWND(h as _)).as_bool() });
+        log(&format!("search: front {front} ours {} new {new:?} {ok:?}", n.feel().0 as isize));
         false
     }
     fn act(&mut self, n: &mut Notch, set: &Settings, d: Do) {

@@ -33,17 +33,17 @@ impl Kind {
 pub fn long(seconds: f64) -> String { let s = seconds.max(0.0).round() as u64; if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) } }
 pub fn pages(n: u32, he: bool) -> String { match (he, n) { (true, 1) => "עמוד אחד".into(), (true, n) => format!("{n} עמודים"), (_, 1) => "1 page".into(), (_, n) => format!("{n} pages") } }
 pub fn files(n: usize, he: bool) -> String { match (he, n) { (true, 0) => "ריק".into(), (true, 1) => "קובץ אחד".into(), (true, n) => format!("{n} קבצים"), (_, 0) => "Empty".into(), (_, 1) => "1 file".into(), (_, n) => format!("{n} files") } }
-/// About how heavy sound or film gets, in bytes. `quality`: 20 to 100.
-pub fn weigh(form: Form, seconds: f64, quality: u8) -> u64 { (rate(form, quality) as f64 * seconds / 8.0) as u64 }
-/// Bits for a second of it.
-pub fn rate(form: Form, quality: u8) -> u32 {
+/// About how heavy sound or film gets, in bytes. `quality`: 20 to 100. `now`: how heavy it is now.
+pub fn weigh(form: Form, now: u64, seconds: f64, quality: u8) -> u64 { (rate(form, now, seconds, quality) as f64 * seconds / 8.0) as u64 }
+/// Bits for a second of it, picture and sound together. A film gets its part of what it has now, but no less than can be looked at.
+pub fn rate(form: Form, now: u64, seconds: f64, quality: u8) -> u32 {
     let q = quality.clamp(20, 100) as u32;
     match form {
         // Only these are known to every player.
         Form::Mp3 => match q { ..35 => 96_000, 35..55 => 128_000, 55..75 => 192_000, 75..90 => 256_000, _ => 320_000 },
         Form::M4a => match q { ..40 => 96_000, 40..65 => 128_000, 65..85 => 160_000, _ => 192_000 },
         Form::Wav => 1_411_200,
-        Form::Mp4 => 128_000 + 1_000_000 * q / 100 * q / 100 * 12,
+        Form::Mp4 => (now as f64 * 8.0 / seconds.max(0.5) * q as f64 / 100.0).clamp(500_000.0, 40_000_000.0) as u32,
         _ => 0,
     }
 }
@@ -121,8 +121,8 @@ mod tests {
         for f in [Form::Jpg, Form::Mp4, Form::Wav] { assert_eq!(Form::read(f.ending()), Some(f)) }
         assert_eq!((long(287.4), long(3729.0), long(-3.0)), ("4:47".into(), "1:02:09".into(), "0:00".into()));
         assert_eq!((pages(1, true), pages(6, true), files(14, false)), ("עמוד אחד".into(), "6 עמודים".into(), "14 files".into()));
-        assert_eq!(weigh(Form::Mp3, 60.0, 80), 1_920_000);
-        let mut last = 0; for q in 20..=100 { let r = rate(Form::Mp4, q); assert!(r >= last); last = r }
+        assert_eq!((weigh(Form::Mp3, 9, 60.0, 80), weigh(Form::Mp4, 80_000_000, 100.0, 50), weigh(Form::Mp4, 1000, 8.0, 50)), (1_920_000, 40_000_000, 500_000));
+        let mut last = 0; for q in 20..=100 { let r = rate(Form::Mp4, 90_000_000, 60.0, q); assert!(r >= last); last = r }
     }
     #[test]
     fn texts_of_every_kind() {

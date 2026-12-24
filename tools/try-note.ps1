@@ -42,7 +42,10 @@ Point ($px - 4) $py; Start-Sleep -Milliseconds 600; [U]::mouse_event(2, 0, 0, 0,
 Keys $ctrl, 0x41
 [System.Windows.Forms.Clipboard]::SetText("$([char]0x05E9)$([char]0x05DC)$([char]0x05D5)$([char]0x05DD) 12:30 Noon`r`n" + ((1..14 | ForEach-Object { "$([char]0x05DE)$([char]0x05D9)$([char]0x05DC)$([char]0x05D4) $_" }) -join ' ') + "`r`nEnglish in between`r`n`r`n" + (((1..9) | ForEach-Object { "$([char]0x05E9)$([char]0x05D5)$([char]0x05E8)$([char]0x05D4) $_" }) -join "`r`n"))
 $long = Text; Keys $ctrl, 0x56; Start-Sleep -Milliseconds 400; Shot 'p-long'
+# A line that ends with a number, and one that goes on below: the end of it is the end of it.
+Go $home1; Go $end1 @($shift); Start-Sleep -Milliseconds 200; Keys $ctrl, 0x43; Start-Sleep -Milliseconds 200; Is 'A line with a number' (Text) "$([char]0x05E9)$([char]0x05D5)$([char]0x05E8)$([char]0x05D4) 9"
 Go $home1 @($ctrl); Go $down; Start-Sleep -Milliseconds 300; Go $end1 @($shift); Start-Sleep -Milliseconds 300; Shot 'p-line'
+Keys $ctrl, 0x43; Start-Sleep -Milliseconds 200; $line = Text; Note 'A line that goes on' $line; if ($line -notmatch '6' -or $line -match '\s$|/|8') { $bad += "the line that goes on: $line" }
 Go $down; Go $home1; Go $down @($shift) 2; Start-Sleep -Milliseconds 300; Shot 'p-mixed'; Is 'The long one' (Whole) $long
 Point $px ($py + 60); Start-Sleep -Milliseconds 200; [U]::mouse_event(0x800, 0, 0, 360, 0); Start-Sleep -Milliseconds 700; Shot 'p-rolled'
 Note 'While it is open' (Mem $run.Id)
