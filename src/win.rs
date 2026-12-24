@@ -318,7 +318,7 @@ pub struct Manner { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub by_click:
     /// Messages of other programs, and whether only the program is told; Bluetooth; the brightness; the microphone; who uses the camera; how the bars look.
     pub toasts: bool, pub veil: bool, pub blue: bool, pub light: bool, pub mic: bool, pub uses: bool, pub look: u8,
     /// Which of the pages that can be left out are there: files, copies, sound, calendar, tasks, weather, search. Files as a list instead of cards, and a shortcut for a new task.
-    pub tools: [bool; 7], pub list: bool, pub task_key: bool, pub keys: [bool; KEYS.len()],
+    pub tools: [bool; 7], pub list: bool, pub phone: bool, pub task_key: bool, pub keys: [bool; KEYS.len()],
     /// Whether the batteries of what is connected are wanted, also without a word when something comes or goes.
     pub around: bool,
     /// The order of the pages, what the first one shows, and whether it is always the first to open.
@@ -341,7 +341,7 @@ pub struct Notch {
     waits: bool, copied_at: Option<f64>, told: Option<windows::Win32::System::Power::HPOWERNOTIFY>, bright: Option<u32>, calm_until: f64, key_mic: bool, pub mic_free: bool,
     lent: bool, ears: bool, key: bool, pub free: bool, pub mail: Vec<crate::snap::Mail>,
     /// What came back for the pages that can be left out; files can be dropped here; something is being dragged now; the shortcut of the copies; Escape is ours for now; who had the keyboard before us.
-    pub kits: Vec<crate::tools::Mail>, pub days: Vec<crate::day::Mail>, pub finds: Vec<crate::scout::Mail>, takes: bool, strip: bool, key_clips: bool, pub clips_free: bool, key_task: bool, pub task_free: bool, keys: [bool; KEYS.len()], pub keys_free: [bool; KEYS.len()], esc: bool, before: isize,
+    pub kits: Vec<crate::tools::Mail>, pub days: Vec<crate::day::Mail>, pub finds: Vec<crate::scout::Mail>, pub peers: Vec<crate::peer::Mail>, again: Option<(POINT, f64)>, takes: bool, strip: bool, key_clips: bool, pub clips_free: bool, key_task: bool, pub task_free: bool, keys: [bool; KEYS.len()], pub keys_free: [bool; KEYS.len()], esc: bool, before: isize,
     rest_at: Option<f64>, trim_at: Option<f64>, pub card: String, lamps: f64, above: f64, pub woke: Vec<f32>, pub drew: Vec<f32>,
 }
 
@@ -382,7 +382,7 @@ impl Notch {
             audio, orders: services::music(post.clone()), post, news, lang: services::keyboard().unwrap_or(0), plugged: battery, dirty: true, front: 0, seen: false, beat: 0.0, level: 0.0, quiet: None, gap: None,
             hears: Ears::default(), sound: None, deaf: 0.0, unseen: 0.0, lights: Light::default(), choice: Default::default(), wrote: vec![], turned: false, pressed: None, waits: false, copied_at: None, told: None, bright: None, calm_until: 0.0, key_mic: false, mic_free: true,
             lent: false, ears: false, key: false, free: true, mail: vec![],
-            kits: vec![], days: vec![], finds: vec![], takes: false, strip: false, key_clips: false, clips_free: true, key_task: false, task_free: true, keys: [false; KEYS.len()], keys_free: [true; KEYS.len()], esc: false, before: 0,
+            kits: vec![], days: vec![], finds: vec![], peers: vec![], again: None, takes: false, strip: false, key_clips: false, clips_free: true, key_task: false, task_free: true, keys: [false; KEYS.len()], keys_free: [true; KEYS.len()], esc: false, before: 0,
             rest_at: None, trim_at: Some(3.0), card: String::new(), lamps: 0.0, above: 0.0, woke: vec![], drew: vec![],
         };
         n.behave(how);
@@ -404,7 +404,7 @@ impl Notch {
         let (row, gone): (Vec<Page>, Vec<Page>) = (how.order.all.into_iter().filter(|p| there(p) && !how.order.hides(*p)).collect(), how.order.all.into_iter().filter(|p| !there(p)).collect());
         (self.m.tiles, self.m.home) = (how.tiles, how.home);
         self.m.offer(row, &gone, self.t0.elapsed().as_secs_f64());
-        (self.d.kit.list, self.d.kit.mixer, self.d.kit.diary.has) = (how.list, how.tools[2], [how.tools[3], how.tools[4], how.tools[5]]);
+        (self.d.kit.list, self.d.kit.phone, self.d.kit.mixer, self.d.kit.diary.has) = (how.list, how.phone, how.tools[2], [how.tools[3], how.tools[4], how.tools[5]]);
         self.m.grown = self.d.kit.sizes();
         if how.tools[0] != self.takes { self.takes = how.tools[0]; crate::drop::welcome(self.feel, self.takes) }
         self.hears.want(crate::ears::Wants { toasts: how.toasts, uses: how.uses, blue: how.blue || how.around, around: how.around }, &self.post, self.feel);
@@ -567,6 +567,13 @@ impl Notch {
         }).ok());
         made.unwrap_or(Pixels { w: 1, h: 1, data: vec![0; 4] })
     }
+    /// A second press at the same place, quickly after this one, is the other half of a double one.
+    pub fn twice(&mut self) { self.again = Some((cursor(), self.now() + unsafe { GetDoubleClickTime() } as f64 / 1000.0)) }
+    /// Where something on the open island is on the screen: left, top, width, height.
+    pub fn place_of(&self, (x, y, w, h): (f32, f32, f32, f32)) -> (i32, i32, i32, i32) {
+        let ((l, t, _, _), s, r) = (self.m.bounds(), self.scale, |v: f32| v.round() as i32);
+        (self.mid + r((l + x) * s), self.top + r((t + y) * s), r(w * s), r(h * s))
+    }
     /// The last click was ours, even if it was not on the island: it closes nothing.
     pub fn clicked(&self) { let _ = unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) }; }
     /// While files of ours are dragged: the island gets out of the way once they left it. Called again and again on the way.
@@ -663,6 +670,7 @@ impl Notch {
                 if h != self.d.hover { self.d.hover = h; self.dirty = true }
             }
             Ev::Leave => if !self.m.drag { self.gone(now) },
+            Ev::Down if self.again.take().is_some_and(|(p, t)| { let c = cursor(); now < t && (c.x - p.x).abs() < 5 && (c.y - p.y).abs() < 5 }) => { self.d.down = None; note(Ev::Tool(Act::Launch)) }
             Ev::Down => {
                 self.d.down = self.find();
                 self.last_move = Some(self.at);
@@ -670,7 +678,7 @@ impl Notch {
                 match self.d.down {
                     Some(Act::Seek) => { self.m.drag = true; self.drag() }
                     Some(Act::Ruler) => { self.m.drag = true; self.d.timer.run = false; if self.d.timer.mode == 2 { self.d.timer.choose(0) } self.tag = self.d.timer.left / 60.0 }
-                    Some(Act::Slide | Act::Level(_)) => { self.m.drag = true; self.drag() }
+                    Some(Act::Slide | Act::Level(_) | Act::Track | Act::Spot | Act::Good) => { self.m.drag = true; self.drag() }
                     Some(a @ Act::Paper) => { self.m.drag = true; self.d.kit.pad.press = self.spot(a); note(Ev::Tool(a)) }
                     None if !self.m.is_open() && !self.m.view.asks() => self.m.open(self.m.page, false, now),
                     _ => {}
@@ -684,6 +692,7 @@ impl Notch {
                     match was {
                         Some(Act::Seek) => if let Some(m) = &self.d.media { let _ = self.orders.send(Order::Seek(m.pos / m.dur.max(1.0))); },
                         Some(Act::Ruler) => self.d.timer.set(self.tag.round()),
+                        Some(a @ (Act::Track | Act::Spot | Act::Good)) => note(Ev::Tool(a)),
                         _ => {}
                     }
                     // Let go outside the notch: it may close now.
@@ -810,6 +819,12 @@ impl Notch {
             Some(Act::Seek) => if let (Some(m), Some(h)) = (&mut self.d.media, self.hits.iter().find(|h| h.act == Act::Seek)) { m.pos = ((self.at.0 + view::W / 2.0 - h.x - 4.0) / (h.w - 8.0)).clamp(0.0, 1.0) * m.dur },
             Some(Act::Slide) => if let Some(h) = self.hits.iter().find(|h| h.act == Act::Slide) { let v = ((self.at.0 + view::W / 2.0 - h.x - 6.0) / (h.w - 12.0)).clamp(0.0, 1.0); if (v - self.d.light.t).abs() > 0.004 { self.d.light = Spring::new(v); self.lights.ask(Do::Set(v), &self.post) } },
             Some(a @ Act::Level(i)) => if let Some(h) = self.hits.iter().find(|h| h.act == a) { let v = ((self.at.0 + view::W / 2.0 - h.x - 6.0) / (h.w - 12.0)).clamp(0.0, 1.0); if self.d.kit.voices.get(i as usize).is_some_and(|s| (s.level - v).abs() > 0.004 || s.mute) { note(Ev::Level(i, v)) } },
+            Some(a @ (Act::Track | Act::Spot)) => if let Some(h) = self.hits.iter().find(|h| h.act == a) { let e = if a == Act::Track { 6.0 } else { 8.0 }; self.d.kit.peek.hand = Some(((self.at.0 + view::W / 2.0 - h.x - e) / (h.w - 2.0 * e)).clamp(0.0, 1.0)) },
+            Some(Act::Good) => if let Some(h) = self.hits.iter().find(|h| h.act == Act::Good) {
+                let v = ((self.at.0 + view::W / 2.0 - h.x - 14.0) / (h.w - 28.0)).clamp(0.0, 1.0);
+                let v = 20 + ((if self.m.rtl { 1.0 - v } else { v }) * 80.0).round() as u8;
+                if v != self.d.kit.peek.good { self.d.kit.peek.good = v; note(Ev::Tool(Act::Good)) }
+            },
             Some(Act::Paper) => if self.last_move != Some(self.at) { self.last_move = Some(self.at); note(Ev::Tool(Act::Trace)) },
             Some(Act::Ruler) => if let Some(p) = self.last_move && p != self.at { self.tag = (self.tag - (self.at.0 - p.0) / 11.0).clamp(1.0, 90.0); self.d.timer.total = self.tag * 60.0; self.d.timer.left = self.d.timer.total; self.last_move = Some(self.at) },
             _ => {}
@@ -840,7 +855,7 @@ impl Notch {
             Act::Prev => { let _ = self.orders.send(Order::Prev); }
             Act::Timer => { let t = &mut self.d.timer; if t.left <= 0.0 { t.left = t.total } t.run = !t.run }
             Act::Mode(m) => self.d.timer.choose(m),
-            Act::Seek | Act::Ruler | Act::Slide | Act::Level(_) | Act::Paper | Act::Trace => {}
+            Act::Seek | Act::Ruler | Act::Slide | Act::Level(_) | Act::Paper | Act::Trace | Act::Track | Act::Spot | Act::Good => {}
             Act::Mic => self.hush(),
             Act::Row(_) => {}
             Act::Connect(_) | Act::Month(_) | Act::Day(_) | Act::Week | Act::Join(_) | Act::Attend | Act::Write | Act::Check(_) | Act::Erase(_) | Act::Did | Act::Wait => note(Ev::Tool(a)),
@@ -855,7 +870,7 @@ impl Notch {
             Act::Clear => note(Ev::Snap(Ask::Clear)),
             Act::Way(w) => note(Ev::Snap(Ask::Way(w))),
             Act::Cancel => note(Ev::Snap(Ask::Cancel)),
-            Act::File(_) | Act::Rid(_) | Act::All | Act::Clean | Act::Paste(_) | Act::Pin(_) | Act::Of(_) | Act::Find | Act::Quiet(_) | Act::Out(_) | Act::Ask | Act::Take(_) | Act::Used(_) | Act::Aim | Act::Copy(_) | Act::Back(_) | Act::Jot | Act::Leaf(_) | Act::Fresh | Act::Bin | Act::Undo | Act::Stain(_) => note(Ev::Tool(a)),
+            Act::File(_) | Act::Rid(_) | Act::All | Act::Clean | Act::Paste(_) | Act::Pin(_) | Act::Of(_) | Act::Find | Act::Quiet(_) | Act::Out(_) | Act::Ask | Act::Take(_) | Act::Used(_) | Act::Aim | Act::Copy(_) | Act::Back(_) | Act::Jot | Act::Leaf(_) | Act::Fresh | Act::Bin | Act::Undo | Act::Stain(_) | Act::Phone | Act::Side(_) | Act::Form(_) | Act::Make | Act::Halt | Act::Launch | Act::Roll | Act::Sheet(_) => note(Ev::Tool(a)),
         }
     }
     /// Three times a second: the few things Windows has no message for.
@@ -941,6 +956,7 @@ impl Notch {
                 News::Kit(m) => self.kits.push(m),
                 News::Day(m) => self.days.push(m),
                 News::Find(m) => self.finds.push(m),
+                News::Peer(m) => self.peers.push(m),
                 News::Mic(off) => if off != self.d.hushed { self.d.hushed = off; if self.how.mic { self.m.hud(Hud::Mic, now) } },
                 News::Light(Some(v)) => if self.d.down != Some(Act::Slide) { self.bright = Some((v * 100.0).round() as u32); self.shine(v) },
                 News::Light(None) => self.say("sun", if self.m.rtl { "המסך הזה לא מאפשר" } else { "This screen does not allow it" }.into()),

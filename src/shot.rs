@@ -40,7 +40,7 @@ pub fn sample(g: &Gfx, view: &str, he: bool) -> Data {
         around: vec![("WH-1000XM5".into(), Kind::Ears, 64), ("MX Master 3S".into(), Kind::Mouse, 91), ("Keys".into(), Kind::Keys, 38)], blue: match view {
             "b_on" => Some(("האוזניות שלי", Kind::Ears, Some(86), Told::On)), "b_low" => Some(("MX Master 3S", Kind::Mouse, Some(12), Told::Low)), "b_off" => Some(("האוזניות שלי", Kind::Ears, None, Told::Off)), "b_plain" => Some(("Galaxy S24 Ultra של הבית", Kind::Phone, None, Told::On)), _ => None,
         }.map(|(name, kind, battery, told)| Blue { name: name.into(), kind, battery, told }),
-        kit: { let mut k = kit(g, view); k.diary = diary(view, he); k.mixer = true; k.ask = ask(g, view, he); if view.starts_with("n_") { k.pad = pad(view, he) } if view.starts_with("u_") { k.tone = view::ask::Tone { now: 0xff9a62, was: noon::hue::Hues(vec![0xff9a62, 0x1d2a36, 0x5fd08a, 0x07080b, 0x8fc3ff, 0xf4e9d8, 0xc2571d]), copied: (view == "u_copied").then_some((0, 99.0)) } } k }, light: Spring::new(0.7), hushed: view == "h_hushed", sample: false,
+        kit: { let mut k = kit(g, view); k.diary = diary(view, he); k.mixer = true; k.ask = ask(g, view, he); if view.starts_with("n_") { k.pad = pad(view, he) } if view.starts_with("v_") { k.peek = peek(g, view) } if view.starts_with("u_") { k.tone = view::ask::Tone { now: 0xff9a62, was: noon::hue::Hues(vec![0xff9a62, 0x1d2a36, 0x5fd08a, 0x07080b, 0x8fc3ff, 0xf4e9d8, 0xc2571d]), copied: (view == "u_copied").then_some((0, 99.0)) } } k }, light: Spring::new(0.7), hushed: view == "h_hushed", sample: false,
         uses: match view { "h_cam" | "l_cam" | "r_cam" | "g_cam" => noon::gear::uses(vec!["Zoom".into()], vec!["Zoom".into()]), "h_using" | "l_using" => noon::gear::uses(vec![], vec!["Discord".into()]), _ => vec![] },
     }
 }
@@ -74,7 +74,7 @@ fn ask(g: &Gfx, view: &str, he: bool) -> view::ask::Ask {
 fn kit(g: &Gfx, view: &str) -> view::kit::Kit {
     use noon::copies::{Copies, Kind::*};
     use view::kit::*;
-    let mut k = Kit { ready: [true; 3], list: view.starts_with("k_list"), time: 100_000, over: view == "k_over", ..Default::default() };
+    let mut k = Kit { phone: true, ready: [true; 3], list: view.starts_with("k_list"), time: 100_000, over: view == "k_over", ..Default::default() };
     let small = |id| g.dev.pics.decode(&crate::picture::small(id), 320).ok().and_then(|p| g.bitmap(&p).ok());
     let files: &[(&str, &str)] = &[("D:\\לוגו סופי.psd", "24 MB"), ("D:\\תקציב 2027.xlsx", "88 KB"), ("D:\\גופנים.zip", "6.2 MB"), ("D:\\שקיעה.jpg", "3.4 MB"), ("D:\\חוזה חתום של הדירה ברחוב האלון.pdf", "1.8 MB"), ("D:\\טיול", "-"), ("E:\\Summer mix.mp3", "8.1 MB"), ("E:\\old.docx", "?"), ("D:\\x.torrent", "12 KB"), ("D:\\setup.exe", "90 MB")];
     let n = match view { "k_shelf" | "k_drag" => 3, "k_list" => 4, "k_many" | "k_list_many" => 10, _ => 0 };
@@ -99,6 +99,32 @@ fn kit(g: &Gfx, view: &str) -> view::kit::Kit {
     k.many = [k.files.len(), k.clips.len(), k.voices.len()];
     k.sift();
     k
+}
+/// A look into a file of each kind.
+fn peek(g: &Gfx, view: &str) -> view::peek::Peek {
+    use noon::peek::{Form, Kind::*};
+    use view::peek::{Link, Peek, Side};
+    let art = |id: &str| g.dev.pics.decode(&crate::picture::small(id), 1000).ok().and_then(|p| g.bitmap(&p).ok());
+    let name = match view { "v_tall" => "D:\\צילום.png", "v_pdf" => "D:\\חוזה חתום של הדירה ברחוב האלון.pdf", "v_text" => "D:\\סיכום.txt", "v_sound" | "v_play" | "v_fault" => "D:\\הקלטת ראיון.wav", "v_film" => "D:\\Holiday in the north.mp4", "v_zip" => "D:\\גופנים.zip", "v_none" => "D:\\old thing.xyz", "v_there" | "v_net" => "", _ => "D:\\שקיעה בנמל.jpg" };
+    let mut p = Peek { path: name.into(), kind: noon::peek::Kind::of(name, false), known: true, size: 3_565_000, wide: 4032, high: 3024, good: 80, turns: true, phone: true, more: view != "v_tall", ..Default::default() };
+    match p.kind {
+        Picture => { p.art = art("dune"); p.form = Some(Form::Jpg); p.heavy = Some(1_240_000) }
+        Pdf => { p.art = art("lake"); p.pages = 6; p.page = 1 }
+        Text => p.words = ["סיכום הפגישה", "", "נפגשנו ביום רביעי ב-10:30. דיברנו על לוח הזמנים, על התקציב ועל מה שנשאר לסגור עד סוף החודש.", "", "1. לשלוח את החוזה", "2. To ask about the second draft, which is still missing a page", "3. לקבוע פגישה נוספת"].map(|s| s.into()).into(),
+        Sound | Film => { p.secs = 287.0; (p.wide, p.high) = if p.kind == Film { (1920, 1080) } else { (0, 0) }; p.wave = (0..64).map(|i| (60.0 + 190.0 * ((i as f32 * 0.9).sin() * (i as f32 * 0.23).cos()).abs()) as u8).collect(); if p.kind == Film { p.art = art("lake") } if view == "v_play" { p.play = Some((103.0, true)) } }
+        Zip => { p.many = 14; p.words = ["Heebo.ttf", "Rubik.ttf", "Assistant.ttf", "Frank Ruhl.ttf", "רישיון.txt", "more\\", "a.png", "b.png"].map(|s| s.into()).into() }
+        _ => {}
+    }
+    match view {
+        "v_turn" => p.side = Side::Turn, "v_png" => { p.side = Side::Turn; p.form = Some(Form::Png); p.heavy = None }
+        "v_busy" => { p.side = Side::Turn; p.busy = Some((62, "D:\\שקיעה בנמל.pdf".into())) }
+        "v_fault" => p.fault = Some("play".into()), "v_none" => (p.known, p.fault) = (false, Some("read".into())),
+        "v_phone" => { p.side = Side::Phone; p.link = noon::qr::Code::new("http://192.168.1.23:49731/k7mq2x9c4tn8w3hbzr5v6ydfpa").map_or(Link::None, Link::Open) }
+        "v_there" => { p.side = Side::Phone; p.link = Link::There; (p.sent, p.got, p.coming) = (1, 0, Some(40)) }
+        "v_net" => { p.side = Side::Phone; p.link = Link::None }
+        _ => {}
+    }
+    p
 }
 /// A day with something in it, on the 23rd of December 2026 at 10:42.
 fn diary(view: &str, he: bool) -> view::day::Diary {
@@ -173,7 +199,7 @@ pub fn run(dir: &str, scale: f32, after: Option<f64>, only: &str) -> Result<()> 
         "music_wave", "music_dots", "r_wave", "r_dots", "t_long", "t_mixed", "t_short", "t_many", "t_veil", "t_code", "t_copied", "b_on", "b_low", "b_off", "b_plain", "h_light", "h_mic", "h_hushed", "h_cam", "h_using", "l_cam", "l_using", "r_cam", "g_cam",
         "k_drop", "k_over", "k_none", "k_shelf", "k_many", "k_list", "k_list_many", "k_clip", "k_clip_find", "k_clip_none", "k_clip_few", "k_clip_kind", "k_mix", "k_mix_long", "k_mix_none", "k_music", "e_k_drop", "e_k_shelf", "e_k_list", "e_k_clip", "e_k_mix",
         "home_sky", "home_none", "home_two", "home_one", "d_cal", "d_cal_other", "d_cal_empty", "d_cal_many", "d_cal_none", "d_week", "d_todo", "d_todo_type", "d_todo_none", "d_sky", "d_sky_rain", "d_sky_night", "d_sky_clouds", "d_sky_some", "d_sky_snow", "d_sky_storm", "d_sky_fog", "d_sky_none", "h_meet", "h_mind", "h_wet",
-        "f_empty", "f_word", "f_sum", "f_timer", "f_file", "f_none", "f_long", "u_hue", "u_copied", "u_aim", "e_u_hue", "e_u_aim", "n_notes", "n_write", "n_new", "n_gone", "e_n_notes", "e_f_empty", "e_f_word", "e_f_sum", "e_home", "e_home_sky", "e_d_cal", "e_d_week", "e_d_todo_type", "e_d_sky", "e_d_sky_none", "e_d_cal_none", "e_h_meet", "e_h_mind", "e_h_wet", "e_t_mixed", "e_t_many", "e_t_code", "e_b_on", "e_b_off", "e_h_light", "e_h_mic", "e_h_using", "e_l_cam", "e_music"] {
+        "f_empty", "f_word", "f_sum", "f_timer", "f_file", "f_none", "f_long", "u_hue", "u_copied", "u_aim", "e_u_hue", "e_u_aim", "n_notes", "n_write", "n_new", "n_gone", "v_pic", "v_tall", "v_pdf", "v_text", "v_sound", "v_play", "v_film", "v_zip", "v_none", "v_turn", "v_png", "v_busy", "v_fault", "v_phone", "v_there", "v_net", "e_v_pic", "e_v_sound", "e_v_turn", "e_v_phone", "e_v_pdf", "e_n_notes", "e_f_empty", "e_f_word", "e_f_sum", "e_home", "e_home_sky", "e_d_cal", "e_d_week", "e_d_todo_type", "e_d_sky", "e_d_sky_none", "e_d_cal_none", "e_h_meet", "e_h_mind", "e_h_wet", "e_t_mixed", "e_t_many", "e_t_code", "e_b_on", "e_b_off", "e_h_light", "e_h_mic", "e_h_using", "e_l_cam", "e_music"] {
         // The same in English, from left to right.
         let (file, name) = (name, name.strip_prefix("e_").unwrap_or(name));
         if !file.starts_with(only) { continue }
@@ -199,6 +225,7 @@ pub fn run(dir: &str, scale: f32, after: Option<f64>, only: &str) -> Result<()> 
             n if n.starts_with("k_mix") => m.open(Page::Sound, true, now),
             "u_aim" => m.hud(Hud::Aim, now),
             n if n.starts_with("u_") => m.open(Page::Hue, true, now),
+            n if n.starts_with("v_") => m.open(Page::Peek, true, now),
             n if n.starts_with("n_") => m.open(Page::Notes, true, now),
             n if n.starts_with("f_") => m.open(Page::Find, true, now),
             n if n.starts_with("k_") => m.open(Page::Shelf, true, now),

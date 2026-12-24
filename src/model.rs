@@ -12,7 +12,9 @@ pub enum Page { Home, Music, Focus,
     /// The search. It is called by a shortcut and has no sign in the row.
     Find,
     /// A colour that was taken from the screen. It comes after it was taken.
-    Hue }
+    Hue,
+    /// A look into a file from the shelf. Opened from there only.
+    Peek }
 /// All of them, in the order they have until the user makes another one.
 pub const PAGES: [Page; 10] = [Page::Home, Page::Music, Page::Focus, Page::Cal, Page::Todo, Page::Sky, Page::Shelf, Page::Clips, Page::Notes, Page::Sound];
 /// So many of them are as large as what is on them.
@@ -21,7 +23,7 @@ impl Page {
     /// Which of the pages that are as large as what is on them this is.
     pub fn tool(self) -> Option<usize> { match self { Self::Shelf => Some(0), Self::Clips => Some(1), Self::Sound => Some(2), Self::Cal => Some(3), Self::Todo => Some(4), Self::Sky => Some(5), Self::Find => Some(6), _ => None } }
     /// The name it has in the settings file.
-    pub fn id(self) -> &'static str { match self { Self::Home => "home", Self::Music => "music", Self::Focus => "focus", Self::Cal => "calendar", Self::Todo => "tasks", Self::Sky => "weather", Self::Shelf => "shelf", Self::Clips => "copies", Self::Sound => "sound", Self::Notes => "notes", Self::Find => "search", Self::Hue => "colour" } }
+    pub fn id(self) -> &'static str { match self { Self::Home => "home", Self::Music => "music", Self::Focus => "focus", Self::Cal => "calendar", Self::Todo => "tasks", Self::Sky => "weather", Self::Shelf => "shelf", Self::Clips => "copies", Self::Sound => "sound", Self::Notes => "notes", Self::Find => "search", Self::Hue => "colour", Self::Peek => "file" } }
 }
 
 /// What can be on the home page: one next to the other, three at most.
@@ -189,6 +191,7 @@ impl Model {
             View::Page(Page::Music) => (470.0, 236.0 + self.band),
             View::Page(Page::Focus) => (560.0, 214.0),
             View::Page(Page::Hue) => (430.0, 211.0),
+            View::Page(Page::Peek) => (700.0, 346.0),
             View::Page(Page::Notes) => (640.0, 318.0),
             View::Page(p) => self.grown[p.tool().unwrap_or(0)],
             View::Hud(Hud::Volume) => (320.0, 46.0),

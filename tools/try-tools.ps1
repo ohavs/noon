@@ -58,7 +58,7 @@ Point $mid 700; Start-Sleep 5
 # Out of the island: one, then all of them.
 Point $mid 1; Start-Sleep 1; At ($mid + 168) 25; Start-Sleep 1; Shot 'a-shelf'; Note 'With the shelf open' (Mem $run.Id)
 Point ($mid + 223) 110; Start-Sleep -Milliseconds 300; Down; To ($mid + 223) 110 ($mid - 100) 300; Start-Sleep -Milliseconds 200; Shot 'a-out'; To ($mid - 100) 300 735 580; Start-Sleep -Milliseconds 300; Up; Start-Sleep 1; Same 'Dragged out' (Dropped) 1
-Point $mid 1; Start-Sleep 1; At ($mid + 168) 25; Start-Sleep 1; Point ($mid - 206) 25; Start-Sleep -Milliseconds 300; Down; To ($mid - 206) 25 ($mid - 150) 300; Start-Sleep -Milliseconds 200; Shot 'a-out-all'; To ($mid - 150) 300 735 580; Start-Sleep -Milliseconds 300; Up; Start-Sleep 1; Same 'Dragged out together' (Dropped) 4
+Point $mid 1; Start-Sleep 1; At ($mid + 168) 25; Start-Sleep 1; Point ($mid - 166) 25; Start-Sleep -Milliseconds 300; Down; To ($mid - 166) 25 ($mid - 150) 300; Start-Sleep -Milliseconds 200; Shot 'a-out-all'; To ($mid - 150) 300 735 580; Start-Sleep -Milliseconds 300; Up; Start-Sleep 1; Same 'Dragged out together' (Dropped) 4
 # Off the shelf, and the file stays where it is.
 Point $mid 1; Start-Sleep 1; At ($mid + 168) 25; Start-Sleep 1; At ($mid + 173) 72; Start-Sleep 1; Same 'On the shelf after taking one off' (Shelf) 3; Same 'Files in the folder' (@(Get-ChildItem $mine).Count) 3
 At ($mid - 278) 25; Start-Sleep -Milliseconds 700; Shot 'a-empty'; Same 'On the shelf after clearing' (Shelf) 0; Same 'Files in the folder still' (@(Get-ChildItem $mine).Count) 3

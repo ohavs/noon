@@ -25,7 +25,9 @@ fn plain(s: &str) -> String {
 /// A name from outside, as a name of a file and never as a way to another folder.
 pub fn landed(name: &str, or: &str) -> String {
     let n = stash::name(name.trim()).chars().filter(|c| !matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')).collect::<String>();
-    let n = stash::safe(&n, or);
+    // A name Windows keeps for itself becomes another one, and the file stays what it is.
+    let e = stash::ending(&n);
+    let n = match stash::safe(&n, or) { o if o == or && !e.is_empty() && e.len() <= 5 && e.chars().all(|c| c.is_ascii_alphanumeric()) => format!("{or}.{e}"), o => o };
     let e = stash::ending(&n);
     if n.chars().count() <= 100 { return n }
     let stem: String = n.chars().take(96 - e.len()).collect();
@@ -104,7 +106,7 @@ mod tests {
     #[test]
     fn a_name_is_no_way_out() {
         for n in ["..\\..\\Startup\\a.exe", "../../a.exe", "/etc/a.exe", "C:\\Windows\\a.exe"] { assert_eq!(landed(n, "x"), "a.exe") }
-        assert_eq!([landed("..", "x"), landed("con", "x"), landed("a:b", "x"), landed("gpj\u{202e}.exe", "x"), landed("  תמונה 1.HEIC ", "x"), landed("a\0b", "x")], ["x", "x", "a_b", "gpj.exe", "תמונה 1.HEIC", "a_b"]);
+        assert_eq!([landed("..", "x"), landed("con", "x"), landed("a:b", "x"), landed("gpj\u{202e}.exe", "x"), landed("  תמונה 1.HEIC ", "x"), landed("a\0b", "x"), landed("con.txt", "x")], ["x", "x", "a_b", "gpj.exe", "תמונה 1.HEIC", "a_b", "x.txt"]);
         let l = landed(&format!("{}.jpeg", "א".repeat(300)), "x");
         assert!(l.chars().count() <= 100 && l.ends_with("א.jpeg"));
     }

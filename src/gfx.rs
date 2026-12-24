@@ -546,6 +546,10 @@ impl Gfx {
     }
     /// A frame of short dashes.
     pub fn dashed(&self, x: f32, y: f32, w: f32, h: f32, r: f32, line: f32, c: Rgba) { unsafe { self.dc.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: rect(x, y, w, h), radiusX: r, radiusY: r }, self.ink(c), line, &self.dash) } }
+    /// A block with hard edges, for what a camera reads.
+    pub fn block_of(&self, x: f32, y: f32, w: f32, h: f32, c: Rgba) { unsafe { self.dc.FillRectangle(&rect(x, y, w, h), self.ink(c)) } }
+    /// So many points of the screen are one of ours, while nothing moves.
+    pub fn scale(&self) -> f32 { let (mut x, mut y) = (96.0, 96.0); unsafe { self.dc.GetDpi(&mut x, &mut y) } x / 96.0 * self.xf.m11.abs().max(0.01) }
     pub fn frame(&self, x: f32, y: f32, w: f32, h: f32, r: f32, line: f32, c: Rgba) {
         unsafe { self.dc.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: rect(x, y, w, h), radiusX: r, radiusY: r }, self.ink(c), line, None) }
     }

@@ -46,6 +46,7 @@ mod paper;
 #[cfg(windows)]
 mod pad;
 #[cfg(windows)]
+mod peer;
 mod pick;
 #[cfg(windows)]
 mod prefs;

@@ -58,7 +58,7 @@ pub fn work() {
             }
             if let Some(p) = &mut play && !p.tell() { play = None }
             // While something plays it looks after it, and sleeps otherwise.
-            let _ = MsgWaitForMultipleObjects(None, false, if play.is_some() { 60 } else { u32::MAX }, QS_ALLINPUT);
+            let _ = MsgWaitForMultipleObjects(None, false, if play.is_some() { 120 } else { u32::MAX }, QS_ALLINPUT);
             while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { DispatchMessageW(&m); }
         }
     }
@@ -226,7 +226,7 @@ fn wave(path: &str) -> Result<(Vec<u8>, f64)> {
 }
 
 /// Plays sound, or a film in a window of its own right under the one that feels the mouse.
-struct Player { it: IMFPMediaPlayer, win: HWND, was: u8, since: std::time::Instant, long: f64 }
+struct Player { it: IMFPMediaPlayer, win: HWND, over: HWND, was: u8, since: std::time::Instant, long: f64 }
 impl Player {
     /// `at`: the window it goes under, and where: left, top, width, height.
     fn new(path: &str, at: Option<[isize; 5]>) -> Option<Self> {
@@ -239,7 +239,7 @@ impl Player {
             let Some(it) = it.filter(|_| ok) else { if !win.is_invalid() { let _ = DestroyWindow(win); } return None };
             let _ = it.SetBorderColor(COLORREF(0x1c1715));
             if !win.is_invalid() { SCREEN.with(|s| *s.borrow_mut() = Some(it.clone())) }
-            Some(Self { it, win, was: 9, since: std::time::Instant::now(), long: 0.0 })
+            Some(Self { it, win, over: HWND(at.map_or(0, |a| a[0]) as _), was: 9, since: std::time::Instant::now(), long: 0.0 })
         }
     }
     fn turn(&mut self) { unsafe { let _ = if self.it.GetState().is_ok_and(|s| s == MFP_MEDIAPLAYER_STATE_PLAYING) { self.it.Pause() } else { self.it.Play() }; } }
@@ -255,6 +255,7 @@ impl Player {
             // Before it has begun it also stands still.
             if s == MFP_MEDIAPLAYER_STATE_STOPPED && self.was == 9 { if self.since.elapsed().as_secs() < 6 { return true } fault("play"); return false }
             if self.long == 0.0 { self.long = time(self.it.GetDuration(&zero)); if !self.win.is_invalid() { let _ = ShowWindow(self.win, SW_SHOWNOACTIVATE); let _ = self.it.UpdateVideo(); } }
+            if !self.win.is_invalid() && GetWindow(self.win, GW_HWNDPREV).ok() != Some(self.over) { let _ = SetWindowPos(self.win, Some(self.over), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE); }
             let over = s == MFP_MEDIAPLAYER_STATE_STOPPED || s == MFP_MEDIAPLAYER_STATE_SHUTDOWN;
             if on || self.was != on as u8 { tell(b'T', &[format!("{} {} {}", if over { 0.0 } else { time(self.it.GetPosition(&zero)) }, self.long, if over { 2 } else { on as u8 }).as_bytes()]) }
             self.was = on as u8;

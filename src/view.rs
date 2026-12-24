@@ -9,6 +9,7 @@ pub mod ask;
 pub mod day;
 pub mod kit;
 pub mod note;
+pub mod peek;
 
 pub const W: f32 = 920.0;
 pub const H: f32 = 400.0;
@@ -39,7 +40,9 @@ pub enum Act { Go(Page), Play, Next, Prev, Seek, Timer, Mode(u8), Ruler, Update,
     /// Another colour from the screen, one way to write the last one, and one of those before it.
     Aim, Copy(u8), Back(u8),
     /// A new note from anywhere. On the page: the paper, the mouse going over it while it is pressed, another note, a clean one, away with it, back with it, its colour.
-    Jot, Paper, Trace, Leaf(u8), Fresh, Bin, Undo, Stain(u8) }
+    Jot, Paper, Trace, Leaf(u8), Fresh, Bin, Undo, Stain(u8),
+    /// A look into a file: what the side is about, what it shall become and how good, do that or stop it. Open it in its program; play it, or another time of it, by its picture or its line; another page.
+    Phone, Side(u8), Form(u8), Good, Make, Halt, Launch, Roll, Spot, Track, Sheet(i8) }
 #[derive(Clone, Copy)]
 pub struct Hit { pub x: f32, pub y: f32, pub w: f32, pub h: f32, pub act: Act }
 
@@ -93,7 +96,7 @@ impl Data {
             View::Hud(Hud::Wet) | View::Page(Page::Sky) => hex(0x8fc3ff, 1.0),
             View::Page(Page::Todo) => GREEN,
             View::Page(Page::Notes) => hex(0xffe9a8, 1.0),
-            View::Hud(Hud::Drop) | View::Page(Page::Shelf | Page::Clips) => if self.hot.own { self.hot.sun } else { hex(0x8fb4ff, 1.0) },
+            View::Hud(Hud::Drop) | View::Page(Page::Shelf | Page::Clips | Page::Peek) => if self.hot.own { self.hot.sun } else { hex(0x8fb4ff, 1.0) },
             View::Hud(_) => GREEN,
             _ => self.media.as_ref().map_or(if self.hot.own { self.hot.sun } else { hex(0x8fb4ff, 1.0) }, |m| m.tint),
         }
@@ -193,7 +196,7 @@ impl Ctx<'_> {
     }
     /// The sign and the name of a page.
     fn label(&self, p: Page) -> (&'static str, &'static str) {
-        let (icon, he, en) = match p { Page::Home => ("house", "בית", "Home"), Page::Music => ("music", "מוזיקה", "Music"), Page::Focus => ("timer", "מיקוד", "Focus"), Page::Cal => ("calendar-days", "יומן", "Calendar"), Page::Todo => ("list-todo", "משימות", "Tasks"), Page::Sky => ("cloud-sun", "מזג אוויר", "Weather"), Page::Shelf => ("archive", "קבצים", "Files"), Page::Notes => ("sticky-note", "פתקים", "Notes"), Page::Clips => ("clipboard-list", "העתקות", "Copied"), Page::Sound => ("volume-2", "צליל", "Sound"), Page::Find => ("search", "חיפוש", "Search"), Page::Hue => ("pipette", "צבע", "Colour") };
+        let (icon, he, en) = match p { Page::Home => ("house", "בית", "Home"), Page::Music => ("music", "מוזיקה", "Music"), Page::Focus => ("timer", "מיקוד", "Focus"), Page::Cal => ("calendar-days", "יומן", "Calendar"), Page::Todo => ("list-todo", "משימות", "Tasks"), Page::Sky => ("cloud-sun", "מזג אוויר", "Weather"), Page::Shelf => ("archive", "קבצים", "Files"), Page::Notes => ("sticky-note", "פתקים", "Notes"), Page::Clips => ("clipboard-list", "העתקות", "Copied"), Page::Sound => ("volume-2", "צליל", "Sound"), Page::Find => ("search", "חיפוש", "Search"), Page::Hue => ("pipette", "צבע", "Colour"), Page::Peek => ("archive", "קובץ", "File") };
         (icon, if self.m.rtl { he } else { en })
     }
     fn header(&mut self) {
@@ -661,9 +664,10 @@ impl Ctx<'_> {
             // It has a look of its own, without the row of signs.
             View::Page(Page::Find) => self.search(),
             View::Page(Page::Hue) => self.hue(),
+            View::Page(Page::Peek) => self.peep(),
             View::Page(p) => {
                 if self.m.from_rest && self.out.is_none() { let w = self.w; self.piece(How::Rise, w / 2.0, 25.0, |c| c.header()) } else if self.out.is_none() || !self.m.is_open() { self.header() }
-                match p { Page::Home => self.home(), Page::Music => self.music(), Page::Focus => self.focus(), Page::Cal => self.calendar(), Page::Todo => self.tasks(), Page::Notes => self.notes(), Page::Sky => self.forecast(), Page::Shelf => self.shelf(), Page::Clips => self.clips(), Page::Sound => self.sound(), Page::Find | Page::Hue => {} }
+                match p { Page::Home => self.home(), Page::Music => self.music(), Page::Focus => self.focus(), Page::Cal => self.calendar(), Page::Todo => self.tasks(), Page::Notes => self.notes(), Page::Sky => self.forecast(), Page::Shelf => self.shelf(), Page::Clips => self.clips(), Page::Sound => self.sound(), Page::Find | Page::Hue | Page::Peek => {} }
             }
             View::Rest(r) => self.rest(r),
             View::Hud(h) => self.hud(h),

@@ -21,9 +21,11 @@ pub struct Kit {
     pub scroll: Spring, pub over: bool, pub ready: [bool; 3], pub mixer: bool,
     /// How many there were the last time, so that a page has its height before it was read.
     pub many: [usize; 3],
-    pub diary: day::Diary, pub ask: ask::Ask, pub tone: ask::Tone, pub pad: note::Pad,
+    pub diary: day::Diary, pub ask: ask::Ask, pub tone: ask::Tone, pub pad: note::Pad, pub peek: peek::Peek,
+    /// The files can go to a phone.
+    pub phone: bool,
 }
-impl Default for Kit { fn default() -> Self { Self { files: vec![], list: false, fresh: 0, clips: vec![], shown: vec![], kind: 0, find: String::new(), typing: false, sel: 0, time: 0, voices: vec![], signs: vec![], outs: vec![], scroll: Spring::new(0.0), over: false, ready: [false; 3], mixer: true, many: [0; 3], diary: Default::default(), ask: Default::default(), tone: Default::default(), pad: Default::default() } } }
+impl Default for Kit { fn default() -> Self { Self { files: vec![], list: false, fresh: 0, clips: vec![], shown: vec![], kind: 0, find: String::new(), typing: false, sel: 0, time: 0, voices: vec![], signs: vec![], outs: vec![], scroll: Spring::new(0.0), over: false, ready: [false; 3], mixer: true, many: [0; 3], diary: Default::default(), ask: Default::default(), tone: Default::default(), pad: Default::default() , peek: Default::default(), phone: false} } }
 
 const TOP: f32 = 54.0;
 const PAD: f32 = 18.0;
@@ -38,10 +40,11 @@ impl Kit {
     /// Nobody looks: nothing of it stays.
     pub fn rest(&mut self) {
         (self.files, self.clips, self.shown, self.voices, self.signs, self.outs) = Default::default();
+        self.peek = Default::default();
         (self.find, self.kind, self.sel, self.fresh, self.ready, self.typing) = (String::new(), 0, 0, 0, [false; 3], false);
     }
     /// The card is another one now: what was drawn with the old one is of no use, and is read again.
-    pub fn lose(&mut self) { for f in &mut self.files { f.art = None } for c in &mut self.clips { c.art = None } self.signs.clear(); self.ask.signs.clear(); self.ready = [false; 3] }
+    pub fn lose(&mut self) { for f in &mut self.files { f.art = None } for c in &mut self.clips { c.art = None } self.signs.clear(); self.ask.signs.clear(); self.peek.art = None; self.ready = [false; 3] }
     pub fn sift(&mut self) { self.shown = Copies::shown(self.clips.iter().map(|c| &c.c), self.kind, &self.find); self.sel = self.sel.min(self.shown.len().saturating_sub(1)) }
     /// How large each of the pages is that have as much on them as there is.
     pub fn sizes(&self) -> [(f32, f32); GROWS] { let ([a, b, c], [d, e, f]) = (self.tall(), self.diary.sizes()); [(620.0, a), (620.0, b), (620.0, c), d, e, f, self.ask.size()] }
@@ -170,13 +173,17 @@ impl Ctx<'_> {
     pub(super) fn shelf(&mut self) {
         let (n, rtl) = (self.d.kit.files.len(), self.m.rtl);
         if !self.d.kit.ready[0] && n == 0 { return }
+        if self.d.kit.phone {
+            let x = self.far(if n > 0 { 56.0 } else { 16.0 }, 32.0);
+            self.piece(How::Rise, x + 16.0, 25.0, |c| { c.round("smartphone", x + 16.0, 25.0, 32.0, Act::Phone, false); c.hit(x - 2.0, 6.0, 36.0, 38.0, Act::Phone) });
+        }
         if n == 0 { let w = self.w; return self.piece(How::Rise, w / 2.0, 106.0, |c| c.zone(PAD, TOP, w - 2.0 * PAD, CARD, if rtl { "גוררים לכאן קבצים" } else { "Drag files here" }, false)) }
         let x = self.far(16.0, 32.0);
         self.piece(How::Rise, x + 16.0, 25.0, |c| { c.round("trash-2", x + 16.0, 25.0, 32.0, Act::Clean, false); c.hit(x - 2.0, 6.0, 36.0, 38.0, Act::Clean) });
         if n > 1 {
             let words = if rtl { "הכול יחד" } else { "All together" };
             let w = self.g.width(words, 13.0, 600) + 44.0;
-            let x = self.far(56.0, w);
+            let x = self.far(if self.d.kit.phone { 96.0 } else { 56.0 }, w);
             self.piece(How::Rise, x + w / 2.0, 25.0, |c| {
                 c.g.bar(x, 9.0, w, 32.0, 16.0, white(if c.d.hover == Some(Act::All) || c.d.down == Some(Act::All) { 0.17 } else { 0.09 }));
                 c.g.icon("grip", if rtl { x + w - 26.0 } else { x + 11.0 }, 17.5, 15.0, white(0.75), false);

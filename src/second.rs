@@ -18,6 +18,8 @@ impl Second {
         std::thread::Builder::new().name(flag.trim_start_matches('-').into()).stack_size(128 << 10).spawn(move || { let mut r = BufReader::new(from); while let Some(m) = read(&mut r) { each(Some(m)) } each(None) })?;
         Ok(Self { child: Some(c), to })
     }
+    /// Ends it now, and comes back once what it held is free.
+    pub fn end(&mut self) { if let Some(mut c) = self.child.take() { let _ = c.kill(); let _ = c.wait(); } }
     pub fn say(&mut self, s: &str) { let _ = self.to.write_all(s.replace(['\n', '\r'], " ").as_bytes()).and_then(|_| self.to.write_all(b"\n")).and_then(|_| self.to.flush()); }
 }
 impl Drop for Second { fn drop(&mut self) { if let Some(mut c) = self.child.take() { let _ = c.kill(); let _ = std::thread::Builder::new().spawn(move || c.wait()); } } }

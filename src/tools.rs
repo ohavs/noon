@@ -21,7 +21,9 @@ use windows::core::HSTRING;
 /// What a file on the shelf is, as found just now.
 pub struct Found { path: String, size: Option<String>, there: bool, dir: bool, art: Option<Pixels> }
 /// What comes back from the side.
-pub enum Mail { Files(Vec<Found>), Landed(Vec<String>), Clips(Vec<(Copy, Option<Pixels>)>),
+pub enum Mail { Files(Vec<Found>), Landed(Vec<String>),
+    /// They came by themselves: nothing opens for them.
+    Kept(Vec<String>), Clips(Vec<(Copy, Option<Pixels>)>),
     /// So many copies are kept now; and one that could not be put back.
     Copied(usize), Gone,
     Voices(Vec<Voice>, Vec<Out>), Sign(String, Option<Pixels>) }
@@ -135,7 +137,8 @@ impl Tools {
     fn act(&mut self, n: &mut Notch, set: &Settings, a: Act) {
         let now = n.now();
         match a {
-            // Twice opens it.
+            // A press looks into it. Without that, twice opens it.
+            Act::File(_) if set.peek => {}
             Act::File(i) => if let Some(f) = n.d.kit.files.get(i as usize) {
                 let twice = self.click.take().is_some_and(|(p, t)| p == f.path && now - t < unsafe { GetDoubleClickTime() } as f64 / 1000.0);
                 if !twice { self.click = Some((f.path.clone(), now)); return }
@@ -230,6 +233,12 @@ impl Tools {
                 write(&s);
                 self.landing = new.len();
                 find(n.post.clone(), s.all);
+            }
+            Mail::Kept(new) => {
+                let mut s = list();
+                s.add(&new);
+                write(&s);
+                if n.m.is_open() { find(n.post.clone(), s.all) } else { self.count(n, 0, s.all.len()) }
             }
             Mail::Files(all) => {
                 self.asked[0] = false;
