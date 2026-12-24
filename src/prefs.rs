@@ -68,7 +68,9 @@ pub enum Want { Wall, Cell(u8), Tidy, Hue(u8), HueClock, Page(usize), Lang(bool)
     /// A colour from the screen.
     HueKey,
     /// Notes, and the shortcut for a new one.
-    Notes, NoteKey }
+    Notes, NoteKey,
+    /// The teleprompter, its shortcut, and that it is not seen when the screen is shared.
+    Prompt, PromptKey, Unseen }
 /// What the pages show. Asked for anew before every drawing.
 #[derive(Clone, PartialEq)]
 pub struct Facts { pub cells: [bool; 8], /// The wallpaper of Windows with the clock in it, while that is what is wanted.
@@ -77,7 +79,7 @@ pub struct Facts { pub cells: [bool; 8], /// The wallpaper of Windows with the c
     /// Whether the chosen background is on the desktop (0), on its way there (1), or could not be fetched (2).
     pub soon: u8,
     /// Whether the shortcut for screenshots is ours and not another program's.
-    pub free: bool, pub mic_free: bool, pub clips_free: bool, pub task_free: bool, pub keys_free: [bool; 2],
+    pub free: bool, pub mic_free: bool, pub clips_free: bool, pub task_free: bool, pub keys_free: [bool; 3],
     /// The calendars: name, colour, when it was read, whether it could not be; and why a link was of no use. The city of the weather, whether its forecast could not be read, the cities found, and whether they are being looked for.
     pub cals: Vec<(String, u32, i64, bool)>, pub why: Option<&'static str>, pub place: Option<String>, pub dim: bool, pub places: Option<Vec<(String, String)>>, pub searching: bool,
     /// Whether Windows lets us hear messages (1 yes, 2 no), and the programs that send them: name, and whether they show.
@@ -170,7 +172,7 @@ impl Prefs {
             IN.with(|v| v.borrow_mut().clear());
             Ok(Self {
                 c, g, s, page, turned: 0.0, tab: page as f32, t0: Instant::now(), last: 0.0, hits: vec![], hover: None, down: None, at: (-1.0, -1.0), knobs: vec![], word: None, dawn: None, own: String::new(), busy: true, dirty: true, shown: None,
-                big, stale: false, w: w as f32 / s, h: h as f32 / s, tall: [212.0, 314.0, 330.0, 900.0, 760.0, 440.0, 340.0, 420.0, 290.0, 430.0, 450.0, 430.0, 400.0, 480.0, 960.0, 420.0, 280.0, 400.0], scroll: 0.0, goal: 0.0, all: vec![], list: vec![], tile: 0.0, begun: 0.0, pressed: None, seek: true, city: Field::default(), typing: false, held: None, lifted: false,
+                big, stale: false, w: w as f32 / s, h: h as f32 / s, tall: [212.0, 314.0, 330.0, 900.0, 760.0, 440.0, 340.0, 420.0, 290.0, 430.0, 450.0, 430.0, 430.0, 400.0, 480.0, 960.0, 420.0, 280.0, 400.0], scroll: 0.0, goal: 0.0, all: vec![], list: vec![], tile: 0.0, begun: 0.0, pressed: None, seek: true, city: Field::default(), typing: false, held: None, lifted: false,
             })
         }
     }
@@ -440,7 +442,7 @@ impl Pen {
     }
 
     /// One page, from its title on. Returns where it ends.
-    fn page(&mut self, g: &mut Gfx, i: usize, f: &Facts, dawn: Option<&ID2D1Bitmap1>, (all, list, size): (&[Option<ID2D1Bitmap1>], &[&'static scene::Scene], Option<u8>)) -> f32 { match i { 0 => self.general(g, f), 1 => self.island(g, f, dawn), 2 => self.order(g, f), DAY => self.day(g, f), TODO => self.todo(g, f), 5 => self.music(g, f), 6 => self.alerts(g, f), 7 => self.messages(g, f), 8 => self.shots(g, f), 9 => self.files(g, f), 10 => self.tools(g, f), 11 => self.seek(g, f), 12 => self.used(g, f), 13 => self.tally(g, f), DESK => self.desk(g, f, all, list, size), WALL => self.wall(g, f), 16 => self.game(g, f), _ => self.about(g, f) } }
+    fn page(&mut self, g: &mut Gfx, i: usize, f: &Facts, dawn: Option<&ID2D1Bitmap1>, (all, list, size): (&[Option<ID2D1Bitmap1>], &[&'static scene::Scene], Option<u8>)) -> f32 { match i { 0 => self.general(g, f), 1 => self.island(g, f, dawn), 2 => self.order(g, f), DAY => self.day(g, f), TODO => self.todo(g, f), 5 => self.music(g, f), 6 => self.alerts(g, f), 7 => self.messages(g, f), 8 => self.shots(g, f), 9 => self.files(g, f), 10 => self.tools(g, f), 11 => self.jots(g, f), 12 => self.seek(g, f), 13 => self.used(g, f), 14 => self.tally(g, f), DESK => self.desk(g, f, all, list, size), WALL => self.wall(g, f), 17 => self.game(g, f), _ => self.about(g, f) } }
     /// Large or small, and close, in the far corner. `x`: where that corner is.
     fn corner(&mut self, g: &mut Gfx, x: f32, big: bool) {
         for (want, icon, a) in [(Want::Close, "x", 0.0), (Want::Large, if big { "minimize-2" } else { "maximize-2" }, 34.0)] {
@@ -471,7 +473,7 @@ impl Pen {
         let (from, line, tall) = if big { let line = ((high - 190.0) / PAGES as f32).min(48.0); (100.0, line, (line - 3.0).min(40.0)) } else { (78.0, LINE, LINE - 3.0) };
         let row = |i: f32| from + i * line;
         g.tile(l, row(tab), r - l, tall, 13.0, white(0.11));
-        for (i, (he, en)) in [("כללי", "General"), ("האי", "Island"), ("עמודים", "Pages"), ("יומן", "Calendar"), ("משימות ותחזית", "Tasks, weather"), ("מוזיקה", "Music"), ("התראות", "Alerts"), ("הודעות", "Messages"), ("צילום מסך", "Screenshots"), ("קבצים", "Files"), ("כלים", "Tools"), ("חיפוש", "Search"), ("זמן מסך", "Screen time"), ("מים והוצאות", "Water, money"), ("שולחן העבודה", "Desktop"), ("ווידג׳טים", "Widgets"), ("מצב משחק", "Game mode"), ("אודות", "About")].iter().enumerate() {
+        for (i, (he, en)) in [("כללי", "General"), ("האי", "Island"), ("עמודים", "Pages"), ("יומן", "Calendar"), ("משימות ותחזית", "Tasks, weather"), ("מוזיקה", "Music"), ("התראות", "Alerts"), ("הודעות", "Messages"), ("צילום מסך", "Screenshots"), ("קבצים", "Files"), ("כלים", "Tools"), ("פתקים והקראה", "Notes, reading"), ("חיפוש", "Search"), ("זמן מסך", "Screen time"), ("מים והוצאות", "Water, money"), ("שולחן העבודה", "Desktop"), ("ווידג׳טים", "Widgets"), ("מצב משחק", "Game mode"), ("אודות", "About")].iter().enumerate() {
             let (y, on, want) = (row(i as f32), i == page, Want::Page(i));
             if self.hover == Some(want) && !on { g.tile(l, y, r - l, tall, 13.0, white(0.05)) }
             let y = y + tall / 2.0 - 20.0;
@@ -479,7 +481,7 @@ impl Pen {
             let x = if self.he { r - 13.0 - 18.0 } else { l + 13.0 };
             match i {
                 1 => { g.frame(x + 1.0, y + 12.5, 16.0, 14.5, 4.0, 1.5, c); g.fill(&shape::notch(x + 9.0, 8.0, 4.0, 2.0, 1.0, y + 12.5), c) }
-                _ => g.icon(["sliders-horizontal", "", "layout-grid", "calendar-days", "list-todo", "music", "bell", "message-circle", "crop", "archive", "clipboard-list", "search", "gauge", "droplets", "image", "layout-dashboard", "gamepad-2", "info"][i], x, y + 11.0, 18.0, c, false),
+                _ => g.icon(["sliders-horizontal", "", "layout-grid", "calendar-days", "list-todo", "music", "bell", "message-circle", "crop", "archive", "clipboard-list", "sticky-note", "search", "gauge", "droplets", "image", "layout-dashboard", "gamepad-2", "info"][i], x, y + 11.0, 18.0, c, false),
             }
             g.text(self.t(he, en), if self.he { x - 10.0 } else { x + 28.0 }, y + 20.0, 14.5, 600, c, if self.he { At::Right } else { At::Left }, 126.0);
             self.hits.push((want, [l, row(i as f32), r - l, tall]));
@@ -624,15 +626,32 @@ impl Pen {
         self.group(g, y, 1);
         self.toggle(g, y, self.t("צליל לכל תוכנה", "Sound of each program"), self.t("ווליום נפרד, ומעבר בין רמקולים לאוזניות", "A volume of its own, and speakers or headphones"), Want::Mixer, s.mixer);
         y += ROW + 14.0;
-        self.group(g, y, if s.notes { 2 } else { 1 });
-        self.toggle(g, y, self.t("פתקים", "Notes"), self.t("נשמרים לבד, מוצפנים, במחשב הזה בלבד", "Kept by themselves, encrypted, on this computer only"), Want::Notes, s.notes);
-        if s.notes { y += ROW; self.toggle(g, y, self.t("קיצור Ctrl+Alt+N", "Shortcut Ctrl+Alt+N"), if f.keys_free[1] { self.t("פתק חדש מכל תוכנה", "A new note from any program") } else { self.t("תוכנה אחרת כבר משתמשת בקיצור הזה", "Another program already uses it") }, Want::NoteKey, s.note_key) }
-        y += ROW + 14.0;
         self.group(g, y, 1);
         self.toggle(g, y, self.t("צבע מהמסך", "Colour from the screen"), if f.keys_free[0] { self.t("\u{200f}Ctrl+Alt+C, לוחצים על צבע והוא מועתק", "Ctrl+Alt+C, click a colour and it is copied") } else { self.t("הקיצור Ctrl+Alt+C תפוס בתוכנה אחרת, אפשר מהחיפוש", "Another program uses Ctrl+Alt+C, use the search") }, Want::HueKey, s.hue_key);
         y += ROW;
         if s.clips { let (x, at) = self.start(); g.text(self.t("מה שמנהל סיסמאות מסמן כסודי לא נשמר. כיבוי ההיסטוריה מוחק את כולה.", "What password managers mark as secret is not kept. Off deletes it all."), x + if self.he { -4.0 } else { 4.0 }, y + 20.0, 12.5, 400, MUTE, at, 450.0); y += 28.0 }
         y
+    }
+    /// Notes, and reading them out.
+    fn jots(&mut self, g: &mut Gfx, f: &Facts) -> f32 {
+        self.title(g, self.t("פתקים והקראה", "Notes and reading out"));
+        self.head(g, 80.0, self.t("פתקים", "Notes"));
+        let (mut y, s) = (94.0, &f.set);
+        self.group(g, y, if s.notes { 2 } else { 1 });
+        self.toggle(g, y, self.t("פתקים", "Notes"), self.t("נשמרים לבד, מוצפנים, במחשב הזה בלבד", "Kept by themselves, encrypted, on this computer only"), Want::Notes, s.notes);
+        if s.notes { y += ROW; self.toggle(g, y, self.t("קיצור Ctrl+Alt+N", "Shortcut Ctrl+Alt+N"), if f.keys_free[1] { self.t("פתק חדש מכל תוכנה", "A new note from any program") } else { self.t("תוכנה אחרת כבר משתמשת בקיצור הזה", "Another program already uses it") }, Want::NoteKey, s.note_key) }
+        y += ROW + 32.0;
+        self.head(g, y, self.t("הקראה מול המצלמה", "Reading out to the camera"));
+        y += 14.0;
+        self.group(g, y, if s.prompt { 3 } else { 1 });
+        self.toggle(g, y, self.t("טלפרומפטר", "Teleprompter"), self.t("טקסט שנגלל מתחת למצלמה בזמן שמדברים", "Words that go by under the camera while you talk"), Want::Prompt, s.prompt);
+        if s.prompt {
+            self.toggle(g, y + ROW, self.t("לא נראה בשיתוף מסך", "Not seen when you share the screen"), self.t("רק אתה רואה אותו, גם בצילום ובהקלטה", "Only you see it, in recordings too"), Want::Unseen, s.unseen);
+            y += 2.0 * ROW;
+            self.toggle(g, y, self.t("קיצור Ctrl+Alt+R", "Shortcut Ctrl+Alt+R"), if f.keys_free[2] { self.t("מתחיל, עוצר וממשיך, בלי לגעת בעכבר", "Begins, stops and goes on without the mouse") } else { self.t("תוכנה אחרת כבר משתמשת בקיצור הזה", "Another program already uses it") }, Want::PromptKey, s.prompt_key);
+        }
+        self.small(g, y + ROW + 19.0, if s.prompt { self.t("מדביקים בו טקסט, או שולחים אליו פתק מהכפתור שעל הנייר.", "Paste words there, or send a note with the button on its paper.") } else { "" });
+        y + ROW + 38.0
     }
     /// The shelf, and what can be done with a file that lies on it.
     fn files(&mut self, g: &mut Gfx, f: &Facts) -> f32 {
@@ -771,7 +790,7 @@ impl Pen {
     }
     /// A page of the island in the list of them.
     fn cell(&self, g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, p: Page, on: bool, over: bool, lifted: bool) {
-        let (icon, name) = match p { Page::Home => ("house", self.t("בית", "Home")), Page::Music => ("music", self.t("מוזיקה", "Music")), Page::Focus => ("timer", self.t("מיקוד", "Focus")), Page::Cal => ("calendar-days", self.t("יומן", "Calendar")), Page::Todo => ("list-todo", self.t("משימות", "Tasks")), Page::Used => ("gauge", self.t("זמן מסך", "Screen time")), Page::Tally => ("droplets", self.t("מים והוצאות", "Water, money")), Page::Notes => ("sticky-note", self.t("פתקים", "Notes")), Page::Sky => ("cloud-sun", self.t("מזג אוויר", "Weather")), Page::Shelf | Page::Peek => ("archive", self.t("קבצים", "Files")), Page::Clips => ("clipboard-list", self.t("העתקות", "Copied")), Page::Sound => ("volume-2", self.t("צליל", "Sound")), Page::Find | Page::Hue => ("search", self.t("חיפוש", "Search")) };
+        let (icon, name) = match p { Page::Home => ("house", self.t("בית", "Home")), Page::Music => ("music", self.t("מוזיקה", "Music")), Page::Focus => ("timer", self.t("מיקוד", "Focus")), Page::Cal => ("calendar-days", self.t("יומן", "Calendar")), Page::Todo => ("list-todo", self.t("משימות", "Tasks")), Page::Used => ("gauge", self.t("זמן מסך", "Screen time")), Page::Tally => ("droplets", self.t("מים והוצאות", "Water, money")), Page::Notes => ("sticky-note", self.t("פתקים", "Notes")), Page::Read => ("scroll-text", self.t("טלפרומפטר", "Teleprompter")), Page::Sky => ("cloud-sun", self.t("מזג אוויר", "Weather")), Page::Shelf | Page::Peek => ("archive", self.t("קבצים", "Files")), Page::Clips => ("clipboard-list", self.t("העתקות", "Copied")), Page::Sound => ("volume-2", self.t("צליל", "Sound")), Page::Find | Page::Hue => ("search", self.t("חיפוש", "Search")) };
         if !lifted { g.tile(x, y, w, h, 16.0, white(if over { 0.10 } else { 0.055 })) }
         let (cy, at) = (y + h / 2.0, |a: f32, s: f32| if self.he { x + w - a - s } else { x + a });
         g.icon("grip-vertical", at(7.0, 14.0), cy - 7.0, 14.0, white(if over || lifted { 0.6 } else { 0.32 }), false);
@@ -925,7 +944,7 @@ impl Pen {
             self.button(g, y, if f.sure { self.t("כן, מחק הכול", "Yes, delete all") } else { self.t("מחק", "Delete") }, Want::Empty, f.sure);
             y += ROW;
         }
-        self.small(g, y + 19.0, self.t("ההוצאות נשמרות מוצפנות, במחשב הזה בלבד, ונמחקות לבד אחרי שנה ועוד חודש.", "Expenses are kept encrypted, on this computer only, and go by themselves after 13 months."));
+        self.small(g, y + 19.0, self.t("ההוצאות נשמרות מוצפנות, במחשב הזה בלבד, ונמחקות לבד אחרי שנה ועוד חודש.", "Kept encrypted, on this computer only, and gone after thirteen months."));
         y + 38.0
     }
     /// Whether the city is being chosen, and in how many lines.
@@ -1073,16 +1092,16 @@ impl Pen {
     }
 }
 const ROW: f32 = 56.0;
-const PAGES: usize = 18;
+const PAGES: usize = 19;
 /// How far one line of the list of pages is from the next.
-const LINE: f32 = 28.0;
+const LINE: f32 = 27.0;
 /// The page of the calendar, and the one of things to do and the weather.
 pub const DAY: usize = 3;
 pub const TODO: usize = 4;
 /// The page that shows backgrounds.
-pub const DESK: usize = 14;
+pub const DESK: usize = 15;
 /// The page of the widgets.
-pub const WALL: usize = 15;
+pub const WALL: usize = 16;
 /// Where the backgrounds on it begin.
 const SHELF: f32 = 118.0;
 const PICTURE: f32 = 86.0;
@@ -1128,8 +1147,8 @@ pub fn shots(dir: &str, s: f32) -> Result<()> {
     let all: Vec<_> = list.iter().map(|k| picture::thumb(&g.dev.pics, k, (160.0 * s) as u32).and_then(|p| g.bitmap(&p).ok())).collect();
     for he in [true, false] {
         for page in 0..PAGES {
-            let set = Settings { rtl: he, wall: he, pic: Pic::Scene("dune"), last: "dune", ..Default::default() };
-            let f = Facts { counted: he, spent: true, sure: !he, saved: false, cells: [false, true, true, true, true, true, false, false], deep: None, set, soon: 0, startup: Some(true), updates: true, ready: None, rest: Some(9_437_184), games: noon::games::Notes { last: Some(("hades2".into(), true)), took: Some(1_300_000), ..Default::default() }, now: 52 << 20, free: true, mic_free: true, clips_free: true, access: 1, task_free: true, keys_free: [true; 2], cals: vec![("עבודה".into(), 0x6aa8ff, 29_698_242, false), ("Family".into(), 0xff9a62, 29_698_100, true)], why: None, place: (page != DAY || he).then(|| "חיפה".into()), dim: false, places: (!he).then(|| vec![("Haifa".into(), "Haifa District, Israel".into()), ("Haifa".into(), "Tyre, Lebanon".into())]), searching: false, writers: ["WhatsApp", "Outlook", "Chrome", "Discord", "Telegram Desktop", "Microsoft Teams", "Slack", "Spotify"].iter().enumerate().map(|(i, n)| (n.to_string(), i != 7)).collect() };
+            let set = Settings { rtl: he, wall: he, prompt: he, pic: Pic::Scene("dune"), last: "dune", ..Default::default() };
+            let f = Facts { counted: he, spent: true, sure: !he, saved: false, cells: [false, true, true, true, true, true, false, false], deep: None, set, soon: 0, startup: Some(true), updates: true, ready: None, rest: Some(9_437_184), games: noon::games::Notes { last: Some(("hades2".into(), true)), took: Some(1_300_000), ..Default::default() }, now: 52 << 20, free: true, mic_free: true, clips_free: true, access: 1, task_free: true, keys_free: [true; 3], cals: vec![("עבודה".into(), 0x6aa8ff, 29_698_242, false), ("Family".into(), 0xff9a62, 29_698_100, true)], why: None, place: (page != DAY || he).then(|| "חיפה".into()), dim: false, places: (!he).then(|| vec![("Haifa".into(), "Haifa District, Israel".into()), ("Haifa".into(), "Tyre, Lebanon".into())]), searching: false, writers: ["WhatsApp", "Outlook", "Chrome", "Discord", "Telegram Desktop", "Microsoft Teams", "Slack", "Spotify"].iter().enumerate().map(|(i, n)| (n.to_string(), i != 7)).collect() };
             let (high, (w, h), out) = if page == DAY || page == TODO { (1020.0, sizes[1], &outs[1]) } else { (H, sizes[0], &outs[0]) };
             g.rtl = he;
             let mut p = Pen { he, l: 0.0, r: 0.0, hover: (page == DESK).then_some(if he { Want::Pic(Pic::Scene("night")) } else { Want::Edit(Pic::Scene("night")) }), down: None, hits: vec![], knobs: vec![], k: 1.0, busy: false, first: true, city: Field::default(), typing: !he, lifted: (page == 2 && !he).then_some(Want::Lift(4)), at: (430.0, 130.0), fixed: false, name: "" };

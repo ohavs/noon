@@ -37,6 +37,22 @@ public class F {
   static string Say(string what, int sent) { lock (wait) { wait.Sort(); int n = wait.Count; int late = 0; foreach (double d in wait) if (d > 8000) late++; string s = n == 0 ? "nothing arrived" : string.Format("{0} of {1} arrived; waited mid {2:N0}  1% above {3:N0}  worst {4:N0} us; over 8 ms: {5}", n, sent, wait[n / 2], wait[n * 99 / 100], wait[n - 1], late); wait.Clear(); return what + ": " + s; } }
   public static string Exe;
   // The short second Noon, as the search starts it, and its end soon after.
+  [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint key);
+  [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h, int id);
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  // Two windows that have nothing to do with Noon give the keyboard to each other: what that costs is the price of Windows.
+  static uint two = 0; static Proc keep2;
+  static void Two() {
+    var ok = new ManualResetEvent(false);
+    var t = new Thread(() => {
+      keep2 = (h, m, w, l) => DefWindowProcW(h, m, w, l); var c = new WC(); c.proc = keep2; c.name = "FeelOther"; c.back = (IntPtr)6; RegisterClassW(ref c); two = GetCurrentThreadId();
+      IntPtr a = CreateWindowExW(0x80, "FeelOther", "", 0x90000000, 40, 40, 200, 80, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero), was = IntPtr.Zero;
+      RegisterHotKey(IntPtr.Zero, 1, 3, 0x4A); ok.Set();
+      MSG m2; while (GetMessageW(out m2, IntPtr.Zero, 0, 0) > 0) { if (m2.m == 0x312) { IntPtr f = GetForegroundWindow(); if (f != a) { was = f; SetForegroundWindow(a); } else SetForegroundWindow(was); } else DispatchMessageW(ref m2); }
+      UnregisterHotKey(IntPtr.Zero, 1);
+    }); t.IsBackground = true; t.Start(); ok.WaitOne();
+  }
   static void Second() { ThreadPool.QueueUserWorkItem(_ => { var i = new ProcessStartInfo(Exe, "--find") { RedirectStandardInput = true, RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true }; var p = Process.Start(i); p.PriorityClass = ProcessPriorityClass.BelowNormal; Thread.Sleep(400); try { p.Kill(); } catch { } }); }
   public static List<string> Run(bool noon, string plain) {
     var o = new List<string>(); uint tid = 0; int err = 0; var ok = new ManualResetEvent(false);
@@ -49,15 +65,17 @@ public class F {
     }); t.IsBackground = true; t.Start(); ok.WaitOne(); if (err != 0) { o.Add("no window: " + err); return o; } Thread.Sleep(600);
     int sw = GetSystemMetrics(0), sh = GetSystemMetrics(1); var one = new IN[1];
     foreach (string what in plain.Split('|')) {
+      if (what.Contains("two other")) Two();
       var k = Stopwatch.StartNew(); int n = 0, keys = 0, first = id; var under = new Dictionary<string, int>();
       while (k.Elapsed.TotalSeconds < 5) {
-        if (what[0] == 't' && k.Elapsed.TotalMilliseconds > keys * 450) { keys++; byte c1 = (byte)(what.Contains("note") ? 0x4E : 0x20); Key(0x11, false); Key(0x12, false); Key(c1, false); Key(c1, true); Key(0x12, true); Key(0x11, true); }
+        if (what[0] == 't' && k.Elapsed.TotalMilliseconds > keys * 450) { keys++; byte c1 = (byte)(what.Contains("note") ? 0x4E : what.Contains("two other") ? 0x4A : 0x20); Key(0x11, false); Key(0x12, false); Key(c1, false); Key(c1, true); Key(0x12, true); Key(0x11, true); }
         if (what[0] == 'o' && k.Elapsed.TotalMilliseconds > keys * 900) { keys++; Second(); }
         int x = 760 + (int)(180 * (1 + Math.Sin(n * 0.05))), y = 700 + n % 60;
         one[0].flags = 0x8001; one[0].dx = (int)Math.Ceiling(x * 65536.0 / sw); one[0].dy = (int)Math.Ceiling(y * 65536.0 / sh); one[0].extra = (IntPtr)id;
         at[id] = Stopwatch.GetTimestamp(); ys[id] = y; SendInput(1, one, 40); id++; n++; if (n % 4 == 0) { P p; GetCursorPos(out p); var c = new System.Text.StringBuilder(99); GetClassNameW(WindowFromPoint(p), c, 99); int v; under.TryGetValue(c.ToString(), out v); under[c.ToString()] = v + 1; }
         while (k.Elapsed.TotalMilliseconds < n * 4) { if (k.Elapsed.TotalMilliseconds < n * 4 - 2) Thread.Sleep(1); }
       }
+      if (two != 0) { PostThreadMessageW(two, 0x12, IntPtr.Zero, IntPtr.Zero); two = 0; }
       Thread.Sleep(300); o.Add(Say(what, n)); o.Add(Missed(first, id, under)); o.Add(Alone(first, id));
     }
     PostThreadMessageW(tid, 0x12, IntPtr.Zero, IntPtr.Zero); t.Join(1000); return o;
@@ -77,8 +95,8 @@ $with = foreach ($s in @('off', 'Noon at rest|the island opens and closes|Noon a
   Set-Content "$data\settings.txt" "motion $Motion`nwidgets on`nsearch $($s[0])"
   $run = Start-Process $Exe -ArgumentList '--for', '60' -PassThru; Start-Sleep 8; [F]::Run($true, $s[1]); Stop-Process -Id $run.Id -ErrorAction SilentlyContinue; Start-Sleep 2
 }
-$with; [F]::Run($false, 'after Noon ended'); Remove-Item $data -Recurse -Force
+$with; $two = [F]::Run($false, 'the keyboard moves between two other windows'); $two; [F]::Run($false, 'after Noon ended'); Remove-Item $data -Recurse -Force
 # One in a hundred moves may wait this long, in millionths of a second, more than without Noon.
 function Slow($lines) { ($lines | Select-String '1% above ([\d,.]+)' | ForEach-Object { [double]($_.Matches[0].Groups[1].Value -replace '[,.]', '') } | Measure-Object -Maximum).Maximum }
-$a = Slow $plain; $b = Slow @($with | Where-Object { $_ -notmatch 'second' }); $c = Slow @($with | Where-Object { $_ -notmatch 'search|notes|second' }); "One move in a hundred waits: $a without Noon, $c with it, $b while the search opens (millionths of a second)"
+$a = Slow $plain; $b = Slow @($with | Where-Object { $_ -notmatch 'second' }); $c = Slow @($with | Where-Object { $_ -notmatch 'search|notes|second' }); "One move in a hundred waits: $a without Noon, $c with it, $b while the search or the notes open, $(Slow $two) while other programs do the same without Noon (millionths of a second)"
 if ($null -eq $b -or $b -gt $a + 12000) { 'FAILED: the mouse waits for Noon'; exit 1 } else { 'All good.' }

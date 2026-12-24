@@ -92,10 +92,12 @@ impl Usage {
         let touch = touch.min(now);
         let first = self.last == 0;
         // The clock was moved back.
-        if touch < self.last - 60 { self.last = touch }
+        if now < self.last - 60 { self.last = now }
         self.room = self.room.max(if plays { WATCH } else { AWAY });
         if touch > self.last || first {
             let gap = touch - self.last;
+            // What was before the first look is not known, and is not counted.
+            let touch = if first { now } else { touch };
             if first || gap > self.room { (self.since, self.told) = (touch, touch) } else { let from = self.last; self.add(from, touch) }
             (self.last, self.room) = (touch, if plays { WATCH } else { AWAY });
         }
@@ -169,6 +171,17 @@ mod tests {
     const T: i64 = 20_000 * DAY + 10 * HOUR;
     /// Somebody who touches something every few seconds.
     fn work(u: &mut Usage, from: i64, to: i64, path: &str) { let mut t = from; while t <= to { u.see(t, t, Some(path), false); t += 7 } u.see(to, to, Some(path), false) }
+    #[test]
+    fn what_was_before_the_first_look_is_not_counted() {
+        let mut u = Usage::default();
+        u.see(T, T - 200, Some("a"), false);
+        u.see(T + 10, T + 10, Some("a"), false);
+        assert_eq!(of(&u, 20_000), [("a", 10)]);
+        // The clock goes back an hour: nothing is counted twice, and it goes on from there.
+        u.see(T - HOUR, T + 10, Some("a"), false);
+        u.see(T - HOUR + 20, T - HOUR + 20, Some("a"), false);
+        assert_eq!(of(&u, 20_000), [("a", 30)]);
+    }
     fn of(u: &Usage, day: i64) -> Vec<(&str, u32)> { u.top(day).into_iter().map(|(i, n)| (u.apps[i].path.as_str(), n)).collect() }
     #[test]
     fn time_in_words() {

@@ -60,13 +60,13 @@ New; Start-Sleep -Milliseconds 300; Shot 'p-again'
 Point ($mid + 200) (54 + 26); Start-Sleep -Milliseconds 300; Point ($mid + 200) (54 + 56 + 26); Start-Sleep -Milliseconds 300; Click; Start-Sleep -Milliseconds 500; Point ($px + 300) $py; Click; Start-Sleep -Milliseconds 300; Shot 'p-turned'; $got = Whole; Note 'After a new start' $got
 if ($got -ne $long -and $got -ne 'the second one') { $bad += 'the notes did not come back' }
 # Away with it, and back.
-$x = $mid - 320 + 16 + 81 + 8 + 15; Point $x 25; Start-Sleep -Milliseconds 300; Shot 'p-over'; Click; Start-Sleep -Milliseconds 700; Shot 'p-gone'; Point ($x + 20) 25; Start-Sleep -Milliseconds 300; Click; Start-Sleep -Milliseconds 700; Shot 'p-back'
+$x = $mid + 73; Point $x 278; Start-Sleep -Milliseconds 300; Shot 'p-over'; Click; Start-Sleep -Milliseconds 700; Shot 'p-gone'; Point ($mid + 7) 278; Start-Sleep -Milliseconds 300; Click; Start-Sleep -Milliseconds 700; Shot 'p-back'
 Point ($px + 300) $py; Start-Sleep -Milliseconds 300; Click; Start-Sleep -Milliseconds 300; Is 'Back from the bin' (Whole) $got
 Point ($mid - 320 + 18 + 26 + 30) (302 - 24); Start-Sleep -Milliseconds 300; Click; Start-Sleep -Milliseconds 500; Shot 'p-green'
 Point $mid 700; Start-Sleep -Milliseconds 300; Keys 0x1B; Start-Sleep 1
 
 # Turned off in the settings, the shortcut does nothing.
-Start-Process $noon; Start-Sleep 3; Page 'tools'; Shot 'p-page'; [System.Windows.Forms.Clipboard]::Clear()
+Start-Process $noon; Start-Sleep 3; Page 'notes'; Shot 'p-page'; [System.Windows.Forms.Clipboard]::Clear()
 Keys 0x1B; Start-Sleep 1
 Start-Sleep 26; Note 'Resting afterwards' (Mem $run.Id)
 $cpu = (Get-Process -Id $run.Id).CPU; Start-Sleep 5; Note 'Processor at rest' ('{0:N2}% of one core' -f (((Get-Process -Id $run.Id).CPU - $cpu) / 5 * 100))

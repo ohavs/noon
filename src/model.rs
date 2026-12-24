@@ -13,6 +13,8 @@ pub enum Page { Home, Music, Focus,
     Used,
     /// Cups of water, and what was spent.
     Tally,
+    /// Words that go by under the camera while one talks.
+    Read,
     /// The search. It is called by a shortcut and has no sign in the row.
     Find,
     /// A colour that was taken from the screen. It comes after it was taken.
@@ -20,14 +22,14 @@ pub enum Page { Home, Music, Focus,
     /// A look into a file from the shelf. Opened from there only.
     Peek }
 /// All of them, in the order they have until the user makes another one.
-pub const PAGES: [Page; 12] = [Page::Home, Page::Music, Page::Focus, Page::Cal, Page::Todo, Page::Sky, Page::Shelf, Page::Clips, Page::Notes, Page::Used, Page::Tally, Page::Sound];
+pub const PAGES: [Page; 13] = [Page::Home, Page::Music, Page::Focus, Page::Cal, Page::Todo, Page::Sky, Page::Shelf, Page::Clips, Page::Notes, Page::Read, Page::Used, Page::Tally, Page::Sound];
 /// So many of them are as large as what is on them.
 pub const GROWS: usize = 9;
 impl Page {
     /// Which of the pages that are as large as what is on them this is.
     pub fn tool(self) -> Option<usize> { match self { Self::Shelf => Some(0), Self::Clips => Some(1), Self::Sound => Some(2), Self::Cal => Some(3), Self::Todo => Some(4), Self::Sky => Some(5), Self::Find => Some(6), Self::Used => Some(7), Self::Tally => Some(8), _ => None } }
     /// The name it has in the settings file.
-    pub fn id(self) -> &'static str { match self { Self::Home => "home", Self::Music => "music", Self::Focus => "focus", Self::Cal => "calendar", Self::Todo => "tasks", Self::Sky => "weather", Self::Used => "screen-time", Self::Tally => "water-money", Self::Shelf => "shelf", Self::Clips => "copies", Self::Sound => "sound", Self::Notes => "notes", Self::Find => "search", Self::Hue => "colour", Self::Peek => "file" } }
+    pub fn id(self) -> &'static str { match self { Self::Home => "home", Self::Music => "music", Self::Focus => "focus", Self::Cal => "calendar", Self::Todo => "tasks", Self::Sky => "weather", Self::Used => "screen-time", Self::Tally => "water-money", Self::Shelf => "shelf", Self::Clips => "copies", Self::Sound => "sound", Self::Notes => "notes", Self::Read => "teleprompter", Self::Find => "search", Self::Hue => "colour", Self::Peek => "file" } }
 }
 
 /// What can be on the home page: one next to the other, three at most.
@@ -58,7 +60,7 @@ impl Tiles {
 
 /// The order of the pages, and which of them are not in the row of signs.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Order { pub all: [Page; 12], pub off: u16 }
+pub struct Order { pub all: [Page; 13], pub off: u16 }
 impl Default for Order { fn default() -> Self { Self { all: PAGES, off: 0 } } }
 impl Order {
     /// `home music -focus …`: a dash before those that are not shown. Pages that are not named come where they always were.
@@ -172,6 +174,8 @@ pub struct Model {
     pub dot: bool, pub p: Spring,
     /// The pages in the row of signs, in their order; how large those that grow are now; and whether the open one is being written in: then it stays.
     pub row: Vec<Page>, pub tiles: Tiles, pub grown: [(f32, f32); GROWS], pub held: bool,
+    /// Nothing but its own buttons closes it: not a click elsewhere, not a program over the whole screen.
+    pub stays: bool,
     /// Always begins at the first page.
     pub home: bool,
     /// The page to come back to, after one that was opened for a moment.
@@ -189,7 +193,7 @@ impl Model {
             w: Spring::new(184.0), h: Spring::new(0.0), r: Spring::new(10.0), e: Spring::new(10.0), y: Spring::new(0.0), b: Spring::new(0.0), o: Spring::new(0.0),
             view: View::Rest(Rest::Idle), born: -9.0, dir: 0.0, from_rest: false, old: None, fly: [None; 2],
             page: Page::Home, prev_page: None, rest: Rest::Idle, split: false, pill: false, rtl, hidden: false, calm: false,
-            inside: false, drag: false, turned: -9.0, last: None, tuck: Tuck::Full, by_click: false, stay: 1.0, shots: 470.0, toast: (470.0, 88.0), blue: (360.0, 82.0), using: 340.0, band: 0.0, tape: false, players: 0, dot: false, p: Spring::new(0.0), row: vec![Page::Home, Page::Music, Page::Focus], tiles: Tiles::default(), grown: [(620.0, 176.0); GROWS], held: false, home: false, back: None, up: None, pinned: false, open_at: None, close_at: None, hud_until: None,
+            inside: false, drag: false, turned: -9.0, last: None, tuck: Tuck::Full, by_click: false, stay: 1.0, shots: 470.0, toast: (470.0, 88.0), blue: (360.0, 82.0), using: 340.0, band: 0.0, tape: false, players: 0, dot: false, p: Spring::new(0.0), row: vec![Page::Home, Page::Music, Page::Focus], tiles: Tiles::default(), grown: [(620.0, 176.0); GROWS], held: false, stays: false, home: false, back: None, up: None, pinned: false, open_at: None, close_at: None, hud_until: None,
         };
         m.aim();
         m
@@ -205,6 +209,7 @@ impl Model {
             View::Page(Page::Hue) => (430.0, 211.0),
             View::Page(Page::Peek) => (700.0, 346.0),
             View::Page(Page::Notes) => (640.0, 318.0),
+            View::Page(Page::Read) => (620.0, 250.0),
             View::Page(p) => self.grown[p.tool().unwrap_or(0)],
             View::Hud(Hud::Volume) => (320.0, 46.0),
             View::Hud(Hud::Lang) => (200.0, 40.0),
@@ -331,7 +336,7 @@ impl Model {
     pub fn visit(&mut self, p: Page, pin: bool, now: f64) { let was = self.back.unwrap_or(self.page); self.open(p, pin, now); self.back = Some(was) }
     pub fn close(&mut self, now: f64) {
         (self.hud_until, self.open_at, self.close_at) = (None, None, None);
-        (self.pinned, self.held) = (false, false);
+        (self.pinned, self.held, self.stays) = (false, false, false);
         if let Some(p) = self.back.take() { self.page = p }
         if self.home { self.page = Page::Home }
         self.show(View::Rest(self.rest), now);
@@ -405,7 +410,7 @@ impl Model {
         } else {
             self.open_at = None;
             if self.view.asks() { self.hud_until = match self.view { View::Hud(Hud::Pick | Hud::Count | Hud::Drop) => None, View::Hud(Hud::Using) => Some(now + 0.35), View::Hud(Hud::Light | Hud::Mic | Hud::Shot) => Some(now + 1.2), _ => Some(now + 2.5) }; return }
-            if self.is_open() { if !self.pinned && !self.held { self.close_at = Some(now + if now - self.turned < 1.2 { 2.4 } else { 0.26 }) } } else { self.aim() }
+            if self.is_open() { if !self.pinned && !self.held && !self.stays { self.close_at = Some(now + if now - self.turned < 1.2 { 2.4 } else { 0.26 }) } } else { self.aim() }
         }
     }
     /// Opened from the keyboard, but the mouse may close it from here on.
@@ -417,7 +422,8 @@ impl Model {
     /// Moves everything on. Returns true while something is still moving.
     pub fn tick(&mut self, now: f64, dt: f32) -> bool {
         if self.open_at.is_some_and(|t| now >= t) { self.open(self.page, false, now) }
-        if self.close_at.is_some_and(|t| now >= t) { self.close(now) }
+        // Somebody writes there again: it stays after all.
+        if self.close_at.is_some_and(|t| now >= t) { self.close_at = None; if !self.held && !self.stays { self.close(now) } }
         if self.hud_until.is_some_and(|t| now >= t) { self.close(now) }
         if self.up.is_some_and(|t| now >= t) { self.up = None; self.aim() }
         let mut moving = false;
@@ -732,11 +738,11 @@ mod tests {
         o.put(Page::Sound, 1);
         o.turn(Page::Focus);
         o.turn(Page::Home);
-        assert_eq!(o.text(), "home sound music -focus calendar tasks weather shelf copies notes screen-time water-money");
+        assert_eq!(o.text(), "home sound music -focus calendar tasks weather shelf copies notes teleprompter screen-time water-money");
         o.put(Page::Home, 99);
-        assert_eq!((Order::read(&o.text()), o.all[11], o.all[0]), (o, Page::Home, Page::Sound));
+        assert_eq!((Order::read(&o.text()), o.all[12], o.all[0]), (o, Page::Home, Page::Sound));
         // What an older version wrote, or somebody by hand.
-        assert_eq!(Order::read("music home rubbish music -home").text(), "music home focus calendar tasks weather shelf copies notes screen-time water-money sound");
+        assert_eq!(Order::read("music home rubbish music -home").text(), "music home focus calendar tasks weather shelf copies notes teleprompter screen-time water-money sound");
         assert_eq!(Order::read("").all, PAGES);
     }
     #[test]
@@ -751,6 +757,16 @@ mod tests {
         assert!(m.is_open());
         m.close(t);
         assert!(!m.held);
+        // The teleprompter: neither leaving nor a planned end closes it while it goes.
+        m.open(Page::Read, false, 100.0);
+        m.stays = true;
+        m.leave(100.5);
+        m.tick(101.0, 0.01);
+        assert!(m.is_open());
+        m.stays = false;
+        m.leave(101.5);
+        m.tick(102.0, 0.01);
+        assert!(!m.is_open());
         m.hud(Hud::Drop, t);
         for h in [Hud::Volume, Hud::Toast, Hud::Caps, Hud::Charge] { m.hud(h, t); }
         run(&mut m, &mut t, 9.0);

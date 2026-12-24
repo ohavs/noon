@@ -563,6 +563,20 @@ impl Gfx {
             self.dc.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: v2(from), endPoint: v2(to) }, Some(&D2D1_BRUSH_PROPERTIES { opacity: self.alpha.clamp(0.0, 1.0), transform: Matrix3x2::identity() }), &stops).ok()
         }
     }
+    /// Words, each at its place, that fade away towards the top and the end of the box they are seen in: left, top, right, end.
+    pub fn fading(&self, all: &[(&IDWriteTextLayout, f32, f32)], (l, t, r, e): (f32, f32, f32, f32), (a, b): (f32, f32), c: Rgba) {
+        unsafe {
+            let on: &ID2D1RenderTarget = &self.dc;
+            let h = e - t;
+            let stop = |position, k| D2D1_GRADIENT_STOP { position, color: color(fade(c, k)) };
+            let Ok(stops) = on.CreateGradientStopCollection(&[stop(0.0, 0.0), stop(a / h, 1.0), stop(1.0 - b / h, 1.0), stop(1.0, 0.0)], D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { return };
+            let Ok(br) = self.dc.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: v2((0.0, t)), endPoint: v2((0.0, e)) }, Some(&D2D1_BRUSH_PROPERTIES { opacity: self.alpha.clamp(0.0, 1.0), transform: Matrix3x2::identity() }), &stops) else { return };
+            self.push(l, t, r - l, h);
+            // Between two pixels too: they move by less than one at a time.
+            for (w, x, y) in all { self.dc.DrawTextLayout(v2((*x, *y)), *w, &br, D2D1_DRAW_TEXT_OPTIONS_NO_SNAP) }
+            self.pop();
+        }
+    }
     /// A tile whose colour runs from one to another, down and a little to the left.
     pub fn slope(&self, x: f32, y: f32, w: f32, h: f32, r: f32, a: Rgba, b: Rgba) {
         let (sin, cos) = (20f32.to_radians().sin(), 20f32.to_radians().cos());

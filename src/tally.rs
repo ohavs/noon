@@ -72,6 +72,9 @@ impl Tally {
         t.field.clear();
         t.last = self.purse.all.last().map(|s| (s.text.clone(), s.cents, s.kind));
         self.write(n);
+        // Written down: it may go, unless more is written.
+        n.m.held = false;
+        n.m.leave(n.now() + 3.0);
     }
     pub fn on(&mut self, n: &mut Notch, set: &Settings, day: &mut Day, e: &Ev) {
         let now = n.now();
@@ -97,7 +100,7 @@ impl Tally {
             Ev::Blur if n.d.kit.tally.typing => { (n.d.kit.tally.typing, n.m.held) = (false, false); if !n.m.inside && n.m.is_open() { n.shut() } n.again() }
             Ev::Type(c) if n.d.kit.tally.typing => {
                 let feel = n.feel();
-                if n.d.kit.tally.field.typed(c, &mut self.half, || crate::services::pasted(feel)) { self.guess(n) }
+                if n.d.kit.tally.field.typed(c, &mut self.half, || crate::services::pasted(feel)) { n.m.held = true; self.guess(n) }
             }
             Ev::Key(c) if n.d.kit.tally.typing => {
                 let f = &mut n.d.kit.tally.field;

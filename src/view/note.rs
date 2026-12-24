@@ -129,13 +129,8 @@ impl Pad {
 impl Ctx<'_> {
     pub(super) fn notes(&mut self) {
         let (rtl, p) = (self.m.rtl, &self.d.kit.pad);
-        // Another one, and away with this one or back with the last.
-        let mut a = 16.0 + self.pill(Some("plus"), if rtl { "פתק" } else { "Note" }, 16.0, 25.0, 30.0, true, Act::Fresh) + 8.0;
-        if p.gone.is_some() { a += self.pill(Some("undo-2"), if rtl { "להחזיר" } else { "Bring back" }, a, 25.0, 30.0, false, Act::Undo) + 8.0 }
-        if p.notes.now().is_some_and(|n| !n.empty()) {
-            let x = self.far(a, 30.0) + 15.0;
-            self.piece(How::Pop, x, 25.0, |c| { c.round("trash-2", x, 25.0, 30.0, Act::Bin, false); c.hit(x - 18.0, 6.0, 36.0, 38.0, Act::Bin); });
-        }
+        // Another one.
+        self.pill(Some("plus"), if rtl { "פתק" } else { "Note" }, 16.0, 25.0, 30.0, true, Act::Fresh);
         for i in 0..p.notes.all.len() { self.name(i) }
         let (w, h) = (self.w - 36.0 - LIST - 14.0, self.m.size(self.v).1 - TOP - 16.0);
         let x = self.x(18.0 + LIST + 14.0, w);
@@ -179,6 +174,22 @@ impl Ctx<'_> {
             self.g.dot(cx, cy, if over { 12.5 } else { 12.0 }, hex(PAPER[i], 1.0));
             self.g.ring(cx - 12.0, cy - 12.0, 24.0, 0.0, if i == on { 2.5 } else { 1.5 }, fade(ink, 0.0), fade(ink, if i == on { 1.0 } else if over { 0.5 } else { 0.24 }));
             self.hit(cx - 15.0, cy - 16.0, 30.0, 32.0, act);
+        }
+        // At the other end: away with it, reading it out, and back with the last one that was thrown away.
+        let (cy, full) = (y + h - 24.0, p.notes.now().is_some_and(|n| !n.empty()));
+        let mut a = 8.0;
+        for (icon, act, there) in [("trash-2", Act::Bin, full), ("scroll-text", Act::Aloud, full && self.d.kit.aloud), ("undo-2", Act::Undo, p.gone.is_some())] {
+            if !there { continue }
+            let word = if act == Act::Undo { if rtl { "להחזיר" } else { "Bring back" } } else { "" };
+            let wide = 34.0 + if word.is_empty() { 0.0 } else { self.g.width(word, 14.0, 600) + 8.0 };
+            let at = if rtl { x + w - a - wide } else { x + a };
+            let over = self.d.hover == Some(act);
+            if over { self.g.bar(at, cy - 16.0, wide, 32.0, 16.0, fade(ink, 0.1)) }
+            let c = fade(ink, if over { 1.0 } else { 0.66 });
+            self.g.icon(icon, if rtl { at + wide - 25.5 } else { at + 8.5 }, cy - 8.5, 17.0, c, false);
+            if !word.is_empty() { self.g.text(word, if rtl { at + wide - 32.0 } else { at + 32.0 }, cy, 14.0, 600, c, if rtl { At::Right } else { At::Left }, 120.0) ; }
+            self.hit(at, cy - 18.0, wide, 36.0, act);
+            a += wide + 4.0;
         }
     }
 }

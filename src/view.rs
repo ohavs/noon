@@ -11,6 +11,7 @@ pub mod deck;
 pub mod kit;
 pub mod note;
 pub mod peek;
+pub mod read;
 pub mod tally;
 pub mod used;
 
@@ -51,6 +52,8 @@ pub enum Act { Go(Page), Play, Next, Prev, Seek, Timer, Mode(u8), Ruler, Update,
     Usage(bool), Hour(u8), Gauge(u8, u8),
     /// One cup more or less, or one when it was asked for; writing down what was spent, taking the last of it back, and moving it to another kind.
     Cup(bool), Drunk, Spend, Unspend, Kind(u8),
+    /// The teleprompter with the note that lies open. There: go or stop, from the start, how fast, how large, and other words from what was copied.
+    Aloud, Read, Again, Fast, Big, Fill,
     Phone, Side(u8), Form(u8), Good, Make, Halt, Launch, Roll, Spot, Track, Sheet(i8) }
 #[derive(Clone, Copy)]
 pub struct Hit { pub x: f32, pub y: f32, pub w: f32, pub h: f32, pub act: Act }
@@ -114,6 +117,7 @@ impl Data {
             View::Hud(Hud::Drink) => hex(0x4aa3f0, 1.0),
             View::Hud(Hud::Tired) => hex(0xffd38a, 1.0),
             View::Page(Page::Notes) => hex(0xffe9a8, 1.0),
+            View::Page(Page::Read) => hex(0x8f7bff, 1.0),
             View::Hud(Hud::Drop) | View::Page(Page::Shelf | Page::Clips | Page::Peek) => if self.hot.own { self.hot.sun } else { hex(0x8fb4ff, 1.0) },
             View::Hud(_) => GREEN,
             _ => self.media.as_ref().map_or(if self.hot.own { self.hot.sun } else { hex(0x8fb4ff, 1.0) }, |m| m.tint),
@@ -214,30 +218,61 @@ impl Ctx<'_> {
     }
     /// The sign and the name of a page.
     fn label(&self, p: Page) -> (&'static str, &'static str) {
-        let (icon, he, en) = match p { Page::Home => ("house", "בית", "Home"), Page::Music => ("music", "מוזיקה", "Music"), Page::Focus => ("timer", "מיקוד", "Focus"), Page::Cal => ("calendar-days", "יומן", "Calendar"), Page::Todo => ("list-todo", "משימות", "Tasks"), Page::Tally => match self.d.kit.tally.has { (true, true) => ("droplets", "מים והוצאות", "Water, money"), (_, true) => ("wallet", "הוצאות", "Expenses"), _ => ("droplets", "מים", "Water") }, Page::Used => if self.d.kit.used.load { ("gauge", "המחשב", "Computer") } else { ("gauge", "היום שלך", "Your day") }, Page::Sky => ("cloud-sun", "מזג אוויר", "Weather"), Page::Shelf => ("archive", "קבצים", "Files"), Page::Notes => ("sticky-note", "פתקים", "Notes"), Page::Clips => ("clipboard-list", "העתקות", "Copied"), Page::Sound => ("volume-2", "צליל", "Sound"), Page::Find => ("search", "חיפוש", "Search"), Page::Hue => ("pipette", "צבע", "Colour"), Page::Peek => ("archive", "קובץ", "File") };
+        let (icon, he, en) = match p { Page::Home => ("house", "בית", "Home"), Page::Music => ("music", "מוזיקה", "Music"), Page::Focus => ("timer", "מיקוד", "Focus"), Page::Cal => ("calendar-days", "יומן", "Calendar"), Page::Todo => ("list-todo", "משימות", "Tasks"), Page::Read => ("scroll-text", "טלפרומפטר", "Teleprompter"), Page::Tally => match self.d.kit.tally.has { (true, true) => ("droplets", "מים והוצאות", "Water, money"), (_, true) => ("wallet", "הוצאות", "Expenses"), _ => ("droplets", "מים", "Water") }, Page::Used => if self.d.kit.used.load { ("gauge", "המחשב", "Computer") } else { ("gauge", "היום שלך", "Your day") }, Page::Sky => ("cloud-sun", "מזג אוויר", "Weather"), Page::Shelf => ("archive", "קבצים", "Files"), Page::Notes => ("sticky-note", "פתקים", "Notes"), Page::Clips => ("clipboard-list", "העתקות", "Copied"), Page::Sound => ("volume-2", "צליל", "Sound"), Page::Find => ("search", "חיפוש", "Search"), Page::Hue => ("pipette", "צבע", "Colour"), Page::Peek => ("archive", "קובץ", "File") };
         (icon, if self.m.rtl { he } else { en })
+    }
+    /// How much of the first line a page needs for buttons of its own, from its far end.
+    fn keeps(&self, p: Page) -> f32 {
+        let (rtl, k) = (self.m.rtl, &self.d.kit);
+        let wide = |s: &str, size: f32, weight| self.g.width(s, size, weight);
+        match p {
+            Page::Home | Page::Music | Page::Focus => 30.0 + wide(&self.d.clock, 13.0, 600),
+            Page::Shelf => match (k.files.len(), k.phone) { (0, false) => 0.0, (0, true) => 56.0, (n, phone) => 56.0 + if phone { 40.0 } else { 0.0 } + if n > 1 { wide(if rtl { "הכול יחד" } else { "All together" }, 13.0, 600) + 52.0 } else { 0.0 } },
+            Page::Clips if k.clips.is_empty() => 0.0,
+            Page::Clips => if k.typing || !k.find.is_empty() { 222.0 } else { 240.0 },
+            Page::Sound => k.outs.iter().map(|o| if o.on { wide(&o.name, 13.0, 600).min(120.0) + 45.0 } else { 36.0 }).sum::<f32>() + 30.0,
+            Page::Cal if k.diary.week => 68.0 + wide(if rtl { "שבעת הימים הבאים" } else { "The next seven days" }, 14.0, 600),
+            Page::Cal => 230.0,
+            Page::Todo => 90.0,
+            Page::Sky => k.diary.place.as_ref().map_or(0.0, |p| wide(&p.name, 14.5, 600) + 50.0),
+            Page::Used => 26.0 + if rtl { 170.0 } else { 190.0 },
+            Page::Notes => 58.0 + wide(if rtl { "פתק" } else { "Note" }, 14.0, 700),
+            Page::Read => if k.read.text.is_empty() { 0.0 } else { 86.0 },
+            _ => 0.0,
+        }
+    }
+    /// How far it is from one sign to the next on a page, and whether its name fits there too. With many pages they move closer together.
+    fn step(&self, p: Page) -> (f32, bool) {
+        let n = self.m.pages().count().max(1) as f32;
+        let room = self.m.size(View::Page(p)).0 - 12.0 - self.keeps(p);
+        let each = (room - self.g.width(self.label(p).1, 12.5, 600) - 5.0) / n;
+        if each >= 23.0 { (each.min(34.0), true) } else { ((room / n).clamp(20.0, 34.0), false) }
     }
     fn header(&mut self) {
         let k = if self.m.dir != 0.0 { SNAPPY.at(progress(self.now, self.m.born, 0.0, 0.42)) } else { 1.0 };
         let before = match self.m.old { Some((View::Page(p), _)) => Some(p), _ => self.m.prev_page };
+        let (mut each, mut named) = if let View::Page(p) = self.v { self.step(p) } else { (34.0, true) };
+        if let Some(p) = before && k < 1.0 { let was = self.step(p); (each, named) = (lerp(was.0, each, k), named || was.1) }
         let mut a = 12.0;
         for p in self.m.pages() {
             let (icon, label) = self.label(p);
             let on = if View::Page(p) == self.v { k } else if before == Some(p) && self.m.dir != 0.0 { 1.0 - k } else { 0.0 };
-            let tw = self.g.width(label, 12.5, 600);
-            let w = 32.0 + on * (tw + 5.0);
+            let on = if named { on } else { on.min(1.0) };
+            let tw = if named { self.g.width(label, 12.5, 600) } else { 0.0 };
+            let w = each - 2.0 + on * if named { tw + 5.0 } else { 0.0 };
+            let edge = (each - 17.0) / 2.0;
             let x = self.x(a, w);
             let hot = self.d.hover == Some(Act::Go(p));
             let sky = self.v == View::Page(Page::Sky) && self.d.kit.diary.sky.is_some() && self.d.kit.diary.place.is_some();
             self.g.bar(x, 11.0, w, 28.0, 14.0, if sky { hex(0x000000, 0.24 * on.clamp(0.0, 1.0)) } else if self.d.hot.own { fade(self.d.hot.sun, 0.36 * on.clamp(0.0, 1.0)) } else { white(0.13 * on.clamp(0.0, 1.0)) });
             let c = if on > 0.5 || hot { WHITE } else if sky { white(0.85) } else { MUTE };
-            self.g.icon(icon, self.x(a + 8.5, 15.0), 17.5, 15.0, c, false);
-            if on > 0.15 { self.start(label, a + 29.5, 25.0, 12.5, 600, fade(c, ((on - 0.15) / 0.85).clamp(0.0, 1.0)), tw * on.min(1.0) + 1.0); }
+            self.g.icon(icon, self.x(a + edge, 15.0), 17.5, 15.0, c, false);
+            if on > 0.15 && named { self.start(label, a + edge + 21.0, 25.0, 12.5, 600, fade(c, ((on - 0.15) / 0.85).clamp(0.0, 1.0)), tw * on.min(1.0) + 1.0); }
             self.hit(x, 8.0, w, 34.0, Act::Go(p));
             a += w + 2.0;
         }
         // Those pages have buttons of their own there.
-        if let View::Page(p) = self.v && (p.tool().is_some() || p == Page::Notes) { return }
+        if let View::Page(p) = self.v && (p.tool().is_some() || matches!(p, Page::Notes | Page::Read)) { if p == Page::Read { self.aloud() } return }
         // What does not fit any more is left out: the date first, then the word, the battery, and the clock last.
         let (name, small) = (if self.m.rtl { "עדכון" } else { "Update" }, 36.0);
         let (long, clock) = (self.g.width(name, 12.5, 600) + 44.0, self.g.width(&self.d.clock, 13.0, 600) + 24.0);
@@ -269,7 +304,11 @@ impl Ctx<'_> {
         if a + e + self.g.width(&self.d.date, 13.0, 500) + 6.0 < self.w { self.end(&self.d.date, e, 24.0, 13.0, 500, MUTE); }
     }
     /// How far the signs of the pages reach.
-    fn signs(&self) -> f32 { self.m.pages().fold(12.0, |a, p| a + 34.0 + if View::Page(p) == self.v { self.g.width(self.label(p).1, 12.5, 600) + 5.0 } else { 0.0 }) }
+    fn signs(&self) -> f32 {
+        let View::Page(now) = self.v else { return 0.0 };
+        let (each, named) = self.step(now);
+        12.0 + self.m.pages().count() as f32 * each + if named && self.m.pages().any(|p| p == now) { self.g.width(self.label(now).1, 12.5, 600) + 5.0 } else { 0.0 }
+    }
 
     fn music(&mut self) {
         let base = self.m.size(self.v).1 - if self.d.bands.len() > 1 { deck::ROW } else { 0.0 };
@@ -691,9 +730,17 @@ impl Ctx<'_> {
             View::Page(Page::Find) => self.search(),
             View::Page(Page::Hue) => self.hue(),
             View::Page(Page::Peek) => self.peep(),
+            // The row of signs gets out of the way of the words, and nothing there is felt.
+            View::Page(Page::Read) => {
+                self.d.kit.read.lay(self.g.types(), self.m.rtl);
+                let (up, was) = (self.d.kit.read.up(), self.hits.as_ref().map_or(0, |h| h.len()));
+                if up < 0.99 && self.out.is_none() { let w = self.w; self.piece(How::Rise, w / 2.0, 25.0, |c| { c.g.alpha *= 1.0 - up; c.header() }) }
+                if up > 0.3 && let Some(h) = &mut self.hits { h.truncate(was) }
+                self.read()
+            }
             View::Page(p) => {
                 if self.m.from_rest && self.out.is_none() { let w = self.w; self.piece(How::Rise, w / 2.0, 25.0, |c| c.header()) } else if self.out.is_none() || !self.m.is_open() { self.header() }
-                match p { Page::Home => self.home(), Page::Music => self.music(), Page::Focus => self.focus(), Page::Cal => self.calendar(), Page::Todo => self.tasks(), Page::Notes => self.notes(), Page::Sky => self.forecast(), Page::Used => self.used(), Page::Tally => self.tally(), Page::Shelf => self.shelf(), Page::Clips => self.clips(), Page::Sound => self.sound(), Page::Find | Page::Hue | Page::Peek => {} }
+                match p { Page::Read => {} Page::Home => self.home(), Page::Music => self.music(), Page::Focus => self.focus(), Page::Cal => self.calendar(), Page::Todo => self.tasks(), Page::Notes => self.notes(), Page::Sky => self.forecast(), Page::Used => self.used(), Page::Tally => self.tally(), Page::Shelf => self.shelf(), Page::Clips => self.clips(), Page::Sound => self.sound(), Page::Find | Page::Hue | Page::Peek => {} }
             }
             View::Rest(r) => self.rest(r),
             View::Hud(h) => self.hud(h),

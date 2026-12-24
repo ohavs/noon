@@ -68,8 +68,9 @@ pub const KEY_CLIPS: i32 = 7;
 pub const KEY_TASK: i32 = 8;
 pub const KEY_HUE: i32 = 9;
 pub const KEY_NOTE: i32 = 10;
-/// The shortcuts that need nothing more than to be there: a colour from the screen (C), a new note (N).
-pub const KEYS: [(i32, u32); 2] = [(KEY_HUE, 0x43), (KEY_NOTE, 0x4E)];
+pub const KEY_READ: i32 = 11;
+/// The shortcuts that need nothing more than to be there: a colour from the screen (C), a new note (N), the teleprompter (R).
+pub const KEYS: [(i32, u32); 3] = [(KEY_HUE, 0x43), (KEY_NOTE, 0x4E), (KEY_READ, 0x52)];
 
 unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
@@ -351,7 +352,7 @@ pub struct Notch {
     waits: bool, copied_at: Option<f64>, songs: f64, told: Option<windows::Win32::System::Power::HPOWERNOTIFY>, bright: Option<u32>, calm_until: f64, key_mic: bool, pub mic_free: bool,
     lent: bool, ears: bool, key: bool, pub free: bool, pub mail: Vec<crate::snap::Mail>,
     /// What came back for the pages that can be left out; files can be dropped here; something is being dragged now; the shortcut of the copies; Escape is ours for now; who had the keyboard before us.
-    pub kits: Vec<crate::tools::Mail>, pub days: Vec<crate::day::Mail>, pub loads: Vec<crate::load::Mail>, pub finds: Vec<crate::scout::Mail>, pub peers: Vec<crate::peer::Mail>, near: Option<bool>, again: Option<(POINT, f64)>, takes: bool, strip: bool, key_clips: bool, pub clips_free: bool, key_task: bool, pub task_free: bool, keys: [bool; KEYS.len()], pub keys_free: [bool; KEYS.len()], esc: bool, before: isize,
+    pub kits: Vec<crate::tools::Mail>, pub days: Vec<crate::day::Mail>, pub loads: Vec<crate::load::Mail>, pub finds: Vec<crate::scout::Mail>, pub peers: Vec<crate::peer::Mail>, near: Option<bool>, secret: bool, again: Option<(POINT, f64)>, takes: bool, strip: bool, key_clips: bool, pub clips_free: bool, key_task: bool, pub task_free: bool, keys: [bool; KEYS.len()], pub keys_free: [bool; KEYS.len()], esc: bool, before: isize,
     rest_at: Option<f64>, trim_at: Option<f64>, pub card: String, lamps: f64, above: f64, pub woke: Vec<f32>, pub drew: Vec<f32>,
 }
 
@@ -392,7 +393,7 @@ impl Notch {
             audio, orders: services::music(post.clone()), post, news, lang: services::keyboard().unwrap_or(0), plugged: battery, dirty: true, front: 0, seen: false, beat: 0.0, level: 0.0, quiet: None, gap: None,
             hears: Ears::default(), sound: None, deaf: 0.0, unseen: 0.0, lights: Light::default(), choice: Default::default(), wrote: vec![], turned: false, pressed: None, waits: false, copied_at: None, songs: 0.0, told: None, bright: None, calm_until: 0.0, key_mic: false, mic_free: true,
             lent: false, ears: false, key: false, free: true, mail: vec![],
-            kits: vec![], days: vec![], loads: vec![], finds: vec![], peers: vec![], near: None, again: None, takes: false, strip: false, key_clips: false, clips_free: true, key_task: false, task_free: true, keys: [false; KEYS.len()], keys_free: [true; KEYS.len()], esc: false, before: 0,
+            kits: vec![], days: vec![], loads: vec![], finds: vec![], peers: vec![], near: None, again: None, takes: false, strip: false, key_clips: false, clips_free: true, key_task: false, task_free: true, keys: [false; KEYS.len()], secret: false, keys_free: [true; KEYS.len()], esc: false, before: 0,
             rest_at: None, trim_at: Some(3.0), card: String::new(), lamps: 0.0, above: 0.0, woke: vec![], drew: vec![],
         };
         n.behave(how);
@@ -415,7 +416,7 @@ impl Notch {
         let (row, gone): (Vec<Page>, Vec<Page>) = (how.order.all.into_iter().filter(|p| there(p) && !how.order.hides(*p)).collect(), how.order.all.into_iter().filter(|p| !there(p)).collect());
         (self.m.tiles, self.m.home) = (how.tiles, how.home);
         self.m.offer(row, &gone, self.t0.elapsed().as_secs_f64());
-        (self.d.kit.list, self.d.kit.phone, self.d.kit.mixer, self.d.kit.diary.has) = (how.list, how.phone, how.tools[2], [Page::Cal, Page::Todo, Page::Sky].map(|p| there(&p)));
+        (self.d.kit.list, self.d.kit.phone, self.d.kit.mixer, self.d.kit.aloud, self.d.kit.diary.has) = (how.list, how.phone, how.tools[2], there(&Page::Read), [Page::Cal, Page::Todo, Page::Sky].map(|p| there(&p)));
         self.m.grown = self.d.kit.sizes();
         if how.tools[0] != self.takes { self.takes = how.tools[0]; crate::drop::welcome(self.feel, self.takes) }
         self.hears.want(crate::ears::Wants { toasts: how.toasts, uses: how.uses, blue: how.blue || how.around, around: how.around }, &self.post, self.feel);
@@ -454,6 +455,7 @@ impl Notch {
         self.stage = Some(s);
         self.upload();
         self.put()?;
+        if self.secret { self.veil(false) }
         (self.shown, self.seen, self.rest_at) = (true, false, None);
         let took = from.elapsed().as_secs_f64();
         self.m.delay(took);
@@ -613,9 +615,11 @@ impl Notch {
     /// Seen by the user as always, but not by the screenshot that is taken now.
     pub fn veil(&self, on: bool) {
         let mut any = false;
-        for w in self.mine() { any |= unsafe { SetWindowDisplayAffinity(w, if on { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE }).is_ok() } }
+        for w in self.mine() { any |= unsafe { SetWindowDisplayAffinity(w, if on || self.secret { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE }).is_ok() } }
         if on && any { for _ in 0..2 { unsafe { let _ = DwmFlush(); } } }
     }
+    /// What is on it now is nobody else's business: whoever sees the screen from elsewhere does not see the island.
+    pub fn secret(&mut self, on: bool) { if on != self.secret { self.secret = on; self.veil(false) } }
     /// The editor has taken over the body, at the very place, or gives it back as large as the view of a screenshot.
     pub fn lend(&mut self, on: bool) {
         let now = self.now();
@@ -692,7 +696,7 @@ impl Notch {
                 match self.d.down {
                     Some(Act::Seek) => { self.m.drag = true; self.drag() }
                     Some(Act::Ruler) => { self.m.drag = true; self.d.timer.run = false; if self.d.timer.mode == 2 { self.d.timer.choose(0) } self.tag = self.d.timer.left / 60.0 }
-                    Some(Act::Slide | Act::Level(_) | Act::Track | Act::Spot | Act::Good) => { self.m.drag = true; self.drag() }
+                    Some(Act::Slide | Act::Level(_) | Act::Track | Act::Spot | Act::Good | Act::Fast | Act::Big) => { self.m.drag = true; self.drag() }
                     Some(a @ Act::Paper) => { self.m.drag = true; self.d.kit.pad.press = self.spot(a); note(Ev::Tool(a)) }
                     None if !self.m.is_open() && !self.m.view.asks() => self.m.open(self.m.page, false, now),
                     _ => {}
@@ -726,6 +730,7 @@ impl Notch {
                 let i = pages.iter().position(|p| *p == self.m.page).unwrap_or(0) as i32 - n.signum() as i32;
                 // A page that is longer than what is seen of it moves; the line of signs above it turns the pages.
                 if self.m.view == View::Page(Page::Find) {}
+                else if self.m.view == View::Page(Page::Read) && (self.m.stays || self.at.1 > 46.0) { self.d.kit.read.wheel(n); self.dirty = true }
                 else if self.spot(Act::Paper).is_some_and(|p| p.0 >= 0.0 && p.1 >= 0.0 && p.0 < 400.0) { self.d.kit.pad.wheel(n); self.dirty = true }
                 else if self.at.1 > 46.0 && self.d.kit.limit(self.m.page) > 0.5 { self.d.kit.wheel(self.m.page, n); self.dirty = true }
                 else if now - self.m.born > 0.25 && let Some(p) = pages.get(i as usize) { self.m.open(*p, false, now) }
@@ -860,6 +865,12 @@ impl Notch {
                 let v = 20 + ((if self.m.rtl { 1.0 - v } else { v }) * 80.0).round() as u8;
                 if v != self.d.kit.peek.good { self.d.kit.peek.good = v; note(Ev::Tool(Act::Good)) }
             },
+            Some(a @ (Act::Fast | Act::Big)) => if let Some(h) = self.hits.iter().find(|h| h.act == a) {
+                let v = ((self.at.0 + view::W / 2.0 - h.x - 14.0) / (h.w - 28.0)).clamp(0.0, 1.0);
+                let v = if self.m.rtl { 1.0 - v } else { v };
+                if a == Act::Fast { self.d.kit.read.fast = v } else { let ty = self.types(); self.d.kit.read.grow(v, ty.as_deref(), self.m.rtl) }
+                note(Ev::Tool(a))
+            },
             Some(Act::Paper) => if self.last_move != Some(self.at) { self.last_move = Some(self.at); note(Ev::Tool(Act::Trace)) },
             Some(Act::Ruler) => if let Some(p) = self.last_move && p != self.at { self.tag = (self.tag - (self.at.0 - p.0) / 11.0).clamp(1.0, 90.0); self.d.timer.total = self.tag * 60.0; self.d.timer.left = self.d.timer.total; self.last_move = Some(self.at) },
             _ => {}
@@ -891,7 +902,7 @@ impl Notch {
             Act::Prev => { let _ = self.orders.send(Order::Prev); }
             Act::Timer => { let t = &mut self.d.timer; if t.left <= 0.0 { t.left = t.total } t.run = !t.run }
             Act::Mode(m) => self.d.timer.choose(m),
-            Act::Seek | Act::Ruler | Act::Slide | Act::Level(_) | Act::Paper | Act::Trace | Act::Track | Act::Spot | Act::Good => {}
+            Act::Seek | Act::Ruler | Act::Slide | Act::Level(_) | Act::Paper | Act::Trace | Act::Track | Act::Spot | Act::Good | Act::Fast | Act::Big => {}
             Act::Mic => self.hush(),
             Act::Row(_) => {}
             Act::Hour(_) | Act::Gauge(..) => {}
@@ -907,12 +918,12 @@ impl Notch {
             Act::Clear => note(Ev::Snap(Ask::Clear)),
             Act::Way(w) => note(Ev::Snap(Ask::Way(w))),
             Act::Cancel => note(Ev::Snap(Ask::Cancel)),
-            Act::File(_) | Act::Rid(_) | Act::All | Act::Clean | Act::Paste(_) | Act::Pin(_) | Act::Of(_) | Act::Find | Act::Quiet(_) | Act::Out(_) | Act::Ask | Act::Take(_) | Act::Used(_) | Act::Aim | Act::Copy(_) | Act::Back(_) | Act::Jot | Act::Leaf(_) | Act::Fresh | Act::Bin | Act::Undo | Act::Stain(_) | Act::Phone | Act::Side(_) | Act::Form(_) | Act::Make | Act::Halt | Act::Launch | Act::Roll | Act::Sheet(_) => note(Ev::Tool(a)),
+            Act::File(_) | Act::Rid(_) | Act::All | Act::Clean | Act::Paste(_) | Act::Pin(_) | Act::Of(_) | Act::Find | Act::Quiet(_) | Act::Out(_) | Act::Ask | Act::Take(_) | Act::Used(_) | Act::Aim | Act::Copy(_) | Act::Back(_) | Act::Jot | Act::Aloud | Act::Read | Act::Again | Act::Fill | Act::Leaf(_) | Act::Fresh | Act::Bin | Act::Undo | Act::Stain(_) | Act::Phone | Act::Side(_) | Act::Form(_) | Act::Make | Act::Halt | Act::Launch | Act::Roll | Act::Sheet(_) => note(Ev::Tool(a)),
         }
     }
     /// A page is open and the mouse is elsewhere: a click there closes it. `click`: Windows says there was one.
     fn near(&mut self, now: f64, click: bool) {
-        let on = self.m.is_open() && !self.m.inside;
+        let on = self.m.is_open() && !self.m.inside && !self.m.stays;
         if on != self.near.is_some() { unsafe { if on { SetTimer(Some(self.feel), NEAR, 30, None); } else { let _ = KillTimer(Some(self.feel), NEAR); } } self.near = on.then_some(true); return self.clicked() }
         let Some(was) = self.near else { return };
         let k = unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 };
@@ -931,7 +942,7 @@ impl Notch {
                 // Another window may have climbed above us.
                 if !self.lent { self.climb() }
             }
-            let full = self.lent || now > self.above && fullscreen(h);
+            let full = self.lent || !self.m.stays && now > self.above && fullscreen(h);
             if full != self.m.hidden {
                 self.m.hidden = full;
                 let mut r = RECT::default();
@@ -1080,6 +1091,7 @@ impl Notch {
         let shown = !low && matches!(self.m.view, View::Rest(Rest::Music) | View::Page(Page::Music));
         // Something moves in the sky.
         if !low && !self.m.calm && self.m.view == View::Page(Page::Sky) && self.d.kit.diary.sky.is_some() { return Pace::Easy }
+        if self.m.view == View::Page(Page::Read) && !self.m.hidden && self.d.kit.read.goes() { return Pace::Easy }
         if let Some(t) = self.copied_at && now >= t { return Pace::Full }
         if self.waits && matches!(self.m.view, View::Rest(_)) && !self.m.hidden { return Pace::Full }
         if music && shown || shown && self.d.bars.iter().any(|b| *b > 0.01) || self.level > 0.01 && !low && self.m.view == View::Rest(Rest::Music) { return Pace::Easy }
@@ -1141,6 +1153,7 @@ impl Notch {
         if self.d.kit.tally.level.rest(0.002) { self.d.kit.tally.level.snap() } else { moving = true }
         self.d.kit.pad.scroll.step(step);
         if self.d.kit.pad.scroll.rest(0.3) { self.d.kit.pad.scroll.snap() } else { moving = true }
+        if self.m.view == View::Page(Page::Read) && self.d.kit.read.step(step, self.m.calm) { moving = true }
         self.tune(now, step);
         // How they look is only read once they are seen.
         if self.m.view == View::Page(Page::Music) { for b in self.d.bands.iter_mut().filter(|b| !b.asked) { b.asked = true; services::face(self.post.clone(), b.id.clone()) } }

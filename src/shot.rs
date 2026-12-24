@@ -44,7 +44,7 @@ pub fn sample(g: &Gfx, view: &str, he: bool) -> Data {
         around: vec![("WH-1000XM5".into(), Kind::Ears, 64), ("MX Master 3S".into(), Kind::Mouse, 91), ("Keys".into(), Kind::Keys, 38)], blue: match view {
             "b_on" => Some(("האוזניות שלי", Kind::Ears, Some(86), Told::On)), "b_low" => Some(("MX Master 3S", Kind::Mouse, Some(12), Told::Low)), "b_off" => Some(("האוזניות שלי", Kind::Ears, None, Told::Off)), "b_plain" => Some(("Galaxy S24 Ultra של הבית", Kind::Phone, None, Told::On)), _ => None,
         }.map(|(name, kind, battery, told)| Blue { name: name.into(), kind, battery, told }),
-        kit: { let mut k = kit(g, view); k.diary = diary(view, he); k.tally = tally(view, he); if view.starts_with("y_") { k.used = used(view, he) } k.mixer = true; k.ask = ask(g, view, he); if view.starts_with("n_") { k.pad = pad(view, he) } if view.starts_with("v_") { k.peek = peek(g, view) } if view.starts_with("u_") { k.tone = view::ask::Tone { now: 0xff9a62, was: noon::hue::Hues(vec![0xff9a62, 0x1d2a36, 0x5fd08a, 0x07080b, 0x8fc3ff, 0xf4e9d8, 0xc2571d]), copied: (view == "u_copied").then_some((0, 99.0)) } } k }, light: Spring::new(0.7), turned: match view { "w_volume" => Some((false, 0.0, 1e6)), "w_light" => Some((true, 0.0, 1e6)), _ => None }, hushed: view == "h_hushed", sample: false,
+        kit: { let mut k = kit(g, view); k.diary = diary(view, he); k.tally = tally(view, he); if view.starts_with("y_") { k.used = used(view, he) } k.mixer = true; k.ask = ask(g, view, he); if view.starts_with("n_") { k.pad = pad(view, he); k.aloud = true } if view.starts_with("p_") { k.read = read(view, he) } if view.starts_with("v_") { k.peek = peek(g, view) } if view.starts_with("u_") { k.tone = view::ask::Tone { now: 0xff9a62, was: noon::hue::Hues(vec![0xff9a62, 0x1d2a36, 0x5fd08a, 0x07080b, 0x8fc3ff, 0xf4e9d8, 0xc2571d]), copied: (view == "u_copied").then_some((0, 99.0)) } } k }, light: Spring::new(0.7), turned: match view { "w_volume" => Some((false, 0.0, 1e6)), "w_light" => Some((true, 0.0, 1e6)), _ => None }, hushed: view == "h_hushed", sample: false,
         uses: match view { "h_cam" | "l_cam" | "r_cam" | "g_cam" => noon::gear::uses(vec!["Zoom".into()], vec!["Zoom".into()]), "h_using" | "l_using" => noon::gear::uses(vec![], vec!["Discord".into()]), _ => vec![] },
     }
 }
@@ -236,10 +236,10 @@ pub fn run(dir: &str, scale: f32, after: Option<f64>, only: &str) -> Result<()> 
         "c_tape", "c_row", "c_two", "c_four", "c_long", "c_stop", "c_none", "e_c_row", "e_c_two", "music_wave", "music_dots", "r_wave", "r_dots", "t_long", "t_mixed", "t_short", "t_many", "t_veil", "t_code", "t_copied", "b_on", "b_low", "b_off", "b_plain", "h_light", "h_mic", "h_hushed", "h_cam", "h_using", "l_cam", "l_using", "r_cam", "g_cam",
         "k_drop", "k_over", "k_none", "k_shelf", "k_many", "k_list", "k_list_many", "k_clip", "k_clip_find", "k_clip_none", "k_clip_few", "k_clip_kind", "k_mix", "k_mix_long", "k_mix_none", "k_music", "e_k_drop", "e_k_shelf", "e_k_list", "e_k_clip", "e_k_mix",
         "home_sky", "home_none", "home_two", "home_one", "d_cal", "d_cal_other", "d_cal_empty", "d_cal_many", "d_cal_none", "d_week", "d_heb", "d_heb_feast", "d_heb_candle", "d_heb_empty", "d_heb_none", "d_heb_week", "h_eve", "y_time", "y_hour", "y_load", "y_load_past", "y_none", "h_tired", "e_y_time", "e_y_load", "e_h_tired", "z_both", "z_typing", "z_last", "z_water", "z_money", "z_empty", "z_full", "h_drink", "e_z_both", "e_z_last", "e_h_drink", "e_d_heb", "e_d_heb_feast", "e_d_heb_week", "e_h_eve", "d_todo", "d_todo_type", "d_todo_none", "d_sky", "d_sky_rain", "d_sky_night", "d_sky_clouds", "d_sky_some", "d_sky_snow", "d_sky_storm", "d_sky_fog", "d_sky_none", "h_meet", "h_mind", "h_wet",
-        "f_empty", "f_word", "f_sum", "f_timer", "f_file", "f_none", "f_long", "u_hue", "u_copied", "u_aim", "e_u_hue", "e_u_aim", "n_notes", "n_write", "n_new", "n_gone", "v_pic", "v_tall", "v_pdf", "v_text", "v_sound", "v_play", "v_film", "v_zip", "v_none", "v_turn", "v_png", "v_busy", "v_fault", "v_phone", "v_there", "v_net", "e_v_pic", "e_v_sound", "e_v_turn", "e_v_phone", "e_v_pdf", "e_n_notes", "e_f_empty", "e_f_word", "e_f_sum", "e_home", "e_home_sky", "e_d_cal", "e_d_week", "e_d_todo_type", "e_d_sky", "e_d_sky_none", "e_d_cal_none", "e_h_meet", "e_h_mind", "e_h_wet", "e_t_mixed", "e_t_many", "e_t_code", "e_b_on", "e_b_off", "e_h_light", "e_h_mic", "e_h_using", "e_l_cam", "e_music", "e_h_shot", "w_volume", "w_light", "e_w_volume"] {
+        "f_empty", "f_word", "f_sum", "f_timer", "f_file", "f_none", "f_long", "u_hue", "u_copied", "u_aim", "e_u_hue", "e_u_aim", "p_ready", "p_read", "p_large", "p_other", "p_empty", "p_none", "e_p_read", "e_p_ready", "n_notes", "n_write", "n_new", "n_gone", "v_pic", "v_tall", "v_pdf", "v_text", "v_sound", "v_play", "v_film", "v_zip", "v_none", "v_turn", "v_png", "v_busy", "v_fault", "v_phone", "v_there", "v_net", "e_v_pic", "e_v_sound", "e_v_turn", "e_v_phone", "e_v_pdf", "e_n_notes", "e_f_empty", "e_f_word", "e_f_sum", "e_home", "e_home_sky", "e_d_cal", "e_d_week", "e_d_todo_type", "e_d_sky", "e_d_sky_none", "e_d_cal_none", "e_h_meet", "e_h_mind", "e_h_wet", "e_t_mixed", "e_t_many", "e_t_code", "e_b_on", "e_b_off", "e_h_light", "e_h_mic", "e_h_using", "e_l_cam", "e_music", "e_h_shot", "w_volume", "w_light", "e_w_volume"] {
         // The same in English, from left to right.
         let (file, name) = (name, name.strip_prefix("e_").unwrap_or(name));
-        if !file.starts_with(only) { continue }
+        if !only.split(',').any(|o| file.starts_with(o)) { continue }
         let he = file == name;
         g.rtl = he;
         let d = sample(&g, name, he);
@@ -249,7 +249,7 @@ pub fn run(dir: &str, scale: f32, after: Option<f64>, only: &str) -> Result<()> 
         if let Some(b) = &d.blue { m.blue = match b.told { Told::Off => (300.0, 58.0), _ if b.battery.is_none() => (310.0, 74.0), _ => (360.0, 82.0) } }
         if name == "g_cam" { m.tuck = Tuck::Gone; m.settle() }
         if name.starts_with('l') { m.tuck = Tuck::Line; m.pill = name == "l_pill"; m.settle() }
-        if name.starts_with("n_") || name.starts_with("y_") || name.starts_with("z_") || name.starts_with("k_") || name.starts_with("d_") || name.starts_with("f_") || name.starts_with("home") { m.row = noon::model::PAGES.to_vec(); m.grown = d.kit.sizes() }
+        if name.starts_with("n_") || name.starts_with("y_") || name.starts_with("z_") || name.starts_with("p_") || name.starts_with("k_") || name.starts_with("d_") || name.starts_with("f_") || name.starts_with("home") { m.row = noon::model::PAGES.to_vec(); m.grown = d.kit.sizes() }
         if name == "k_clip_few" { m.row = vec![Page::Home, Page::Music, Page::Focus, Page::Shelf, Page::Clips] }
         m.tiles = Tiles::read(match name { "home" => "song meeting tasks", "home_two" => "date weather", "home_one" => "tasks", _ => "song meeting weather" });
         let mut t = 0.0;
@@ -266,6 +266,7 @@ pub fn run(dir: &str, scale: f32, after: Option<f64>, only: &str) -> Result<()> 
             n if n.starts_with("n_") => m.open(Page::Notes, true, now),
             n if n.starts_with("y_") => m.open(Page::Used, true, now),
             n if n.starts_with("z_") => m.open(Page::Tally, true, now),
+            n if n.starts_with("p_") => m.open(Page::Read, true, now),
             n if n.starts_with("f_") => m.open(Page::Find, true, now),
             n if n.starts_with("k_") => m.open(Page::Shelf, true, now),
             "home" | "home_sky" | "home_none" | "home_two" | "home_one" | "quiet" | "w_light" => m.open(Page::Home, true, now),
@@ -358,6 +359,14 @@ pub fn widgets(dir: &str, k: f32) -> Result<()> {
     Ok(())
 }
 
+/// Words for the teleprompter.
+fn read(view: &str, he: bool) -> view::read::Script {
+    let text = if he { "שלום לכולם, ותודה שהצטרפתם.\nהיום אני רוצה להראות לכם משהו שעבדתי עליו בחודשים האחרונים.\nזה התחיל מרעיון קטן: מה אם החלק העליון של המסך היה עושה משהו?\n\nבואו נראה את זה ביחד.\nנתחיל מהמסך הראשי, ואחר כך נעבור להגדרות. גם Noon עצמו פתוח עכשיו.\nאם יש שאלות, אפשר לעצור אותי בכל רגע." } else { "Hello everyone, and thank you for coming.\nToday I want to show you something I have been working on for the last months.\nIt began with a small idea: what if the top of the screen did something?\n\nLet us look at it together.\nWe begin with the first page and then go to the settings.\nIf there are questions, stop me at any moment." };
+    let mut s = view::read::Script { on: view == "p_read" || view == "p_large", unseen: true, notes: true, none: view == "p_none", big: if view == "p_large" { 1.0 } else { 0.5 }, was: (view == "p_other").then(String::new), ..Default::default() };
+    if view != "p_empty" && view != "p_none" { let none = s.none; s.set(text.into()); s.none = none; s.at = if view == "p_read" { 60.0 } else { 0.0 } }
+    for _ in 0..60 { s.step(0.02, false); }
+    s
+}
 fn pad(view: &str, he: bool) -> view::note::Pad {
     use noon::note::{Note, Notes};
     let all: &[(&str, u8)] = if he { &[("קניות\nחלב, לחם, קפה\nסוללות לעכבר AA x4\n\nWi-Fi password: ask Dana\nמשהו ארוך יותר, כדי לראות איך השורה נשברת כשאין לה עוד מקום על הנייר", 0), ("רעיון ללוגו\nשמש שעולה מתוך האי", 1), ("שאלות לפגישה\nמתי משיקים?\nמי בודק את הטקסטים?", 2), ("npm run build\ncargo test --lib", 3), ("ספרים לקרוא\nהכוכבים האחרונים", 0)] } else { &[("Groceries\nMilk, bread, coffee\nBatteries for the mouse", 0), ("An idea for the logo\nA sun that rises out of the island", 1), ("Questions for the meeting\nWhen do we begin?", 2)] };

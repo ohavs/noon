@@ -276,6 +276,25 @@ jobs:
         with:
           name: real-tally
           path: shots
+  read:
+    # The teleprompter.
+    needs: build
+    if: ${{ !inputs.only || contains(format(' {0} ', inputs.only), ' read ') }}
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Noon
+          path: got
+      - shell: pwsh
+        run: tools/try-read.ps1 got/Noon.exe shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-read
+          path: shots
   files:
     # Files: looked into, played, turned into other kinds, and to a phone and back.
     needs: build
@@ -316,7 +335,7 @@ jobs:
           path: shots
   release:
     # A new version number in Cargo.toml, once it ran well on Windows, becomes a release. Installed copies then offer it.
-    needs: [build, windows, game, shots, told, tools, day, own, widgets, find, notes, files, players, used, tally, mouse]
+    needs: [build, windows, game, shots, told, tools, day, own, widgets, find, notes, files, players, used, tally, read, mouse]
     if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/0.9') && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -358,7 +377,7 @@ jobs:
           if-no-files-found: ignore
   pictures:
     # What the real Windows showed, on a branch of its own that always holds only the last run.
-    needs: [windows, game, shots, told, tools, day, own, widgets, find, notes, files, players, used, tally, update]
+    needs: [windows, game, shots, told, tools, day, own, widgets, find, notes, files, players, used, tally, read, update]
     if: always() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/next' || github.ref == 'refs/heads/hand' || github.ref == 'refs/heads/days' || github.ref == 'refs/heads/0.9') && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5

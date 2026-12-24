@@ -13,10 +13,10 @@ function Work($n) { foreach ($i in 1..$n) { Keys 0x41; Start-Sleep 1 } }
 function Page9 { Point $mid 1; Start-Sleep 2; At ($mid - 36) 25; Start-Sleep 2 }
 
 (Start-Process $Exe '--install', '--quiet' -PassThru -Wait).ExitCode | Out-Null
-$run = Start-Process $noon '--startup' -PassThru; Start-Sleep 5
+$since = [Diagnostics.Stopwatch]::StartNew(); $run = Start-Process $noon '--startup' -PassThru; Start-Sleep 5
 $board = Start-Process powershell.exe '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$PSScriptRoot\board.ps1", '-Out', $Out, '-From', $Out -PassThru
 $t = [Diagnostics.Stopwatch]::StartNew(); while (![U]::IsWindowVisible([U]::FindWindow([NullString]::Value, 'Board')) -and $t.ElapsedMilliseconds -lt 20000) { Start-Sleep -Milliseconds 50 }; Start-Sleep 1
-Point 520 740; Start-Sleep -Milliseconds 300; Click; $since = [Diagnostics.Stopwatch]::StartNew(); Work 62
+Point 520 740; Start-Sleep -Milliseconds 300; Click; Work 62
 $pad = Start-Process notepad.exe -PassThru; Start-Sleep 3; Work 12
 Note 'Resting, while it counts' (Mem $run.Id)
 
@@ -34,7 +34,7 @@ if ((Get-Process -Id $run.Id).Modules.ModuleName -contains 'pdh.dll') { $bad += 
 
 # What is kept: the right time, and nothing anyone else can read.
 $s = Seconds; Note 'Seconds counted' "$s, of $([int]$since.Elapsed.TotalSeconds)"; Note 'What is kept' ((Kept) -join ' | ')
-if ($s -lt 74 -or $s -gt $since.Elapsed.TotalSeconds + 5) { $bad += "$s seconds were counted" }
+if ($s -lt 74 -or $s -gt $since.Elapsed.TotalSeconds + 2) { $bad += "$s seconds were counted" }
 if (!((Kept) -match 'powershell')) { $bad += 'the first program was not counted' }
 if (!((Kept) -match 'notepad')) { $bad += 'the second program was not counted' }
 foreach ($f in Get-ChildItem $data -File) { $raw = [IO.File]::ReadAllBytes($f.FullName); foreach ($e in [Text.Encoding]::UTF8, [Text.Encoding]::Unicode) { if ($e.GetString($raw) -match 'notepad') { $bad += "what was used can be read in $($f.Name)" } } }

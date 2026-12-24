@@ -212,7 +212,7 @@ impl Day {
             Ev::Blur => if n.d.kit.diary.typing { (n.d.kit.diary.typing, n.m.held) = (false, false); if !n.m.inside && n.m.is_open() { n.shut() } n.again() },
             Ev::Type(c) if n.d.kit.diary.typing => {
                 let feel = n.feel();
-                if n.d.kit.diary.field.typed(c, &mut self.half, || crate::services::pasted(feel)) { n.again() }
+                if n.d.kit.diary.field.typed(c, &mut self.half, || crate::services::pasted(feel)) { n.m.held = true; n.again() }
             }
             Ev::Key(c) if n.d.kit.diary.typing => {
                 let f = &mut n.d.kit.diary.field;
@@ -244,6 +244,8 @@ impl Day {
         if let Some(i) = d.tasks.shown(d.now).0.iter().position(|t| Some(t.id) == id) { let most = n.d.kit.limit(Page::Todo); n.d.kit.scroll.tune(0.30, 1.0); n.d.kit.scroll.to((i as f32 * 40.0 - 60.0).clamp(0.0, most)) }
         // By the shortcut it was one thing in the middle of something else: back to it.
         if self.quick { (self.quick, n.d.kit.diary.typing, n.m.held) = (false, false, false); n.unfocus(); n.m.free(); n.m.leave(t + 1.8) }
+        // It may go, unless more is written.
+        else { n.m.held = false; n.m.leave(t + 3.0) }
         n.again();
     }
     fn act(&mut self, n: &mut Notch, set: &Settings, a: Act) {
