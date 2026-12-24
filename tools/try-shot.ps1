@@ -48,12 +48,12 @@ Keys 0x11, 0x12, 0x53; Start-Sleep 1; Keys 0x1b; Start-Sleep 1; if (Up 'NoonPick
 # What Windows itself takes is offered too.
 Keys 0x12, 0x2c; Start-Sleep 2; Shot '8-windows'
 # The X sends it away at once; without it, and with the mouse elsewhere, it leaves by itself. Between its button and its words the island is only dark.
-# The bar that chose the part of the screen is dark there too, for a moment more: what is measured begins after it.
+# What was sent away does not come back beside the next one. The bar that chose the part of the screen is dark there too, for a moment more: what is measured begins after it.
 Start-Sleep 92
 Keys 0x11, 0x12, 0x53; Start-Sleep 1; Drag 400 250 1400 850; Await 'The island for the X after' 4 { !(Up 'NoonPick') -and (Dark 928 40) }; Start-Sleep -Milliseconds 700; Point 735 52; Start-Sleep -Milliseconds 200; Shot '8-x'; if (!(Dark 928 40)) { $bad += 'the screenshot was gone before the X' }; Click
 $t = [Diagnostics.Stopwatch]::StartNew(); while ((Dark 928 40) -and $t.ElapsedMilliseconds -lt 5000) { Start-Sleep -Milliseconds 15 }; Note 'The X closed it in' "$($t.ElapsedMilliseconds) ms"; if ($t.ElapsedMilliseconds -gt 1200) { $bad += 'the X did not close the screenshot' }
 Point 900 600; Keys 0x11, 0x12, 0x53; Start-Sleep 1; Drag 400 250 1400 850; Await 'The island once more after' 4 { !(Up 'NoonPick') -and (Dark 928 40) }
-$t = [Diagnostics.Stopwatch]::StartNew(); Start-Sleep -Milliseconds 700; while ((Dark 928 40) -and $t.ElapsedMilliseconds -lt 9000) { Start-Sleep -Milliseconds 15 }; Note 'It left by itself in' "$($t.ElapsedMilliseconds) ms"; if ($t.ElapsedMilliseconds -gt 5500) { $bad += 'the screenshot stayed too long' }; if ($t.ElapsedMilliseconds -lt 2500) { $bad += 'the screenshot left too soon' }
+$t = [Diagnostics.Stopwatch]::StartNew(); Start-Sleep -Milliseconds 700; Shot '8-last'; while ((Dark 928 40) -and $t.ElapsedMilliseconds -lt 9000) { Start-Sleep -Milliseconds 15 }; Note 'It left by itself in' "$($t.ElapsedMilliseconds) ms"; if ($t.ElapsedMilliseconds -gt 5500) { $bad += 'the screenshot stayed too long' }; if ($t.ElapsedMilliseconds -lt 2500) { $bad += 'the screenshot left too soon' }
 # The row stays for some seconds, and the drawing part a while longer.
 Point 900 600; Start-Sleep 26; Note 'Resting afterwards' (Mem $run.Id)
 $cpu = (Get-Process -Id $run.Id).CPU; Start-Sleep 10; Note 'Processor at rest' ('{0:N2}% of one core' -f (((Get-Process -Id $run.Id).CPU - $cpu) / 10 * 100))
