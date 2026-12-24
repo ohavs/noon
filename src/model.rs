@@ -87,7 +87,7 @@ pub enum Hud { Volume, Charge, Unplugged, LowBattery, Lang, Caps, Num, Game, Tim
     /// A message of another program; a Bluetooth device; the brightness; the microphone; who uses it or the camera.
     Toast, Blue, Light, Mic, Using,
     /// A meeting that begins soon; something to do whose time has come; rain on its way.
-    Meet, Mind, Wet,
+    Meet, Mind, Wet, Eve,
     /// Something is being dragged here and can be let go; a colour is being taken from the screen.
     Drop, Aim }
 
@@ -96,7 +96,7 @@ pub enum View { Rest(Rest), Page(Page), Hud(Hud) }
 
 impl View {
     /// Has buttons of its own: the mouse on it opens no page, and it stays as long as the mouse does.
-    pub fn asks(self) -> bool { matches!(self, View::Hud(Hud::Update | Hud::Shot | Hud::Pick | Hud::Count | Hud::Toast | Hud::Light | Hud::Mic | Hud::Using | Hud::Drop | Hud::Meet | Hud::Mind | Hud::Wet)) }
+    pub fn asks(self) -> bool { matches!(self, View::Hud(Hud::Update | Hud::Shot | Hud::Pick | Hud::Count | Hud::Toast | Hud::Light | Hud::Mic | Hud::Using | Hud::Drop | Hud::Meet | Hud::Mind | Hud::Wet | Hud::Eve)) }
 }
 
 /// Elements that fly from one view to the next instead of fading.
@@ -214,7 +214,7 @@ impl Model {
             View::Hud(Hud::Using) => (self.using, 58.0),
             View::Hud(Hud::Drop) => (470.0, 132.0),
             View::Hud(Hud::Meet | Hud::Mind) => (520.0, 82.0),
-            View::Hud(Hud::Wet) => (380.0, 82.0),
+            View::Hud(Hud::Wet | Hud::Eve) => (380.0, 82.0),
             View::Hud(Hud::Aim) => (330.0, 54.0),
             View::Hud(_) => (268.0, 40.0),
         }
@@ -333,11 +333,11 @@ impl Model {
         let small = matches!(h, Hud::Lang | Hud::Caps | Hud::Num);
         // Screenshots are asked for, so they may take the place of a page. While one is being taken nothing else talks.
         let shot = matches!(h, Hud::Shot | Hud::Pick | Hud::Count | Hud::Drop | Hud::Aim);
-        if self.is_open() && !shot || self.hidden && small || matches!(self.view, View::Hud(Hud::Pick | Hud::Count | Hud::Drop | Hud::Aim)) && !shot || matches!(self.view, View::Hud(Hud::Shot | Hud::Toast | Hud::Meet | Hud::Mind | Hud::Wet)) && small { return }
+        if self.is_open() && !shot || self.hidden && small || matches!(self.view, View::Hud(Hud::Pick | Hud::Count | Hud::Drop | Hud::Aim)) && !shot || matches!(self.view, View::Hud(Hud::Shot | Hud::Toast | Hud::Meet | Hud::Mind | Hud::Wet | Hud::Eve)) && small { return }
         // Nor does one that the mouse is on give way to one that comes by itself.
-        if self.inside && self.view.asks() && View::Hud(h) != self.view && matches!(h, Hud::Toast | Hud::Blue | Hud::Using | Hud::Meet | Hud::Mind | Hud::Wet) { return }
+        if self.inside && self.view.asks() && View::Hud(h) != self.view && matches!(h, Hud::Toast | Hud::Blue | Hud::Using | Hud::Meet | Hud::Mind | Hud::Wet | Hud::Eve) { return }
         if shot { (self.open_at, self.close_at, self.pinned) = (None, None, false) }
-        self.hud_until = Some(now + match h { Hud::Shot if self.inside => HELD, h if self.inside && View::Hud(h).asks() && h != Hud::Update => 1e9, Hud::Toast => 6.0 * self.stay.max(1.0) as f64, Hud::Meet | Hud::Mind => 12.0 * self.stay.max(1.0) as f64, Hud::Wet => 7.0 * self.stay.max(1.0) as f64, Hud::Blue => 4.0 * self.stay.max(1.0) as f64, Hud::Using => 3.2, Hud::Mic => 2.2, Hud::Shot => 4.0 * self.stay.max(0.75) as f64, Hud::Pick | Hud::Count | Hud::Drop | Hud::Aim => 1e9, Hud::TimerDone => 6.0, Hud::Update => 9.0, Hud::Note => 3.2, Hud::Game => GAME_SAYS, Hud::Lang | Hud::Caps | Hud::Num => 1.4 * self.stay as f64, Hud::Volume => 1.7 * self.stay as f64, _ => 2.6 * self.stay as f64 });
+        self.hud_until = Some(now + match h { Hud::Shot if self.inside => HELD, h if self.inside && View::Hud(h).asks() && h != Hud::Update => 1e9, Hud::Toast => 6.0 * self.stay.max(1.0) as f64, Hud::Meet | Hud::Mind => 12.0 * self.stay.max(1.0) as f64, Hud::Wet | Hud::Eve => 7.0 * self.stay.max(1.0) as f64, Hud::Blue => 4.0 * self.stay.max(1.0) as f64, Hud::Using => 3.2, Hud::Mic => 2.2, Hud::Shot => 4.0 * self.stay.max(0.75) as f64, Hud::Pick | Hud::Count | Hud::Drop | Hud::Aim => 1e9, Hud::TimerDone => 6.0, Hud::Update => 9.0, Hud::Note => 3.2, Hud::Game => GAME_SAYS, Hud::Lang | Hud::Caps | Hud::Num => 1.4 * self.stay as f64, Hud::Volume => 1.7 * self.stay as f64, _ => 2.6 * self.stay as f64 });
         self.show(View::Hud(h), now);
     }
     /// Picks what the closed notch shows from what is really going on.

@@ -58,7 +58,7 @@ impl Kit {
         match p { Page::Shelf if self.list => self.files.len() as f32 * LINE, Page::Shelf => cards(self.files.len()), Page::Clips => cards(self.shown.len()), Page::Notes => self.pad.long(), Page::Cal | Page::Todo | Page::Sky => self.diary.long(p), _ => self.voices.len() as f32 * ROW }
     }
     /// How far the page can be moved.
-    pub fn limit(&self, p: Page) -> f32 { if p == Page::Notes { return (self.pad.long() - 248.0).max(0.0) } let Some(i) = p.tool().filter(|_| p != Page::Find) else { return 0.0 }; if i > 2 { return (self.long(p) - (self.sizes()[i].1 - top(p) - 14.0)).max(0.0) } (self.long(p) - (self.tall()[i] - TOP - if i == 2 { 12.0 } else if self.list && i == 0 { 14.0 } else { 16.0 })).max(0.0) }
+    pub fn limit(&self, p: Page) -> f32 { if p == Page::Notes { return (self.pad.long() - 248.0).max(0.0) } let Some(i) = p.tool().filter(|_| p != Page::Find) else { return 0.0 }; if i > 2 { return (self.long(p) - (self.sizes()[i].1 - top(p) - 14.0 - self.diary.foot(p))).max(0.0) } (self.long(p) - (self.tall()[i] - TOP - if i == 2 { 12.0 } else if self.list && i == 0 { 14.0 } else { 16.0 })).max(0.0) }
     /// Moves so that the chosen copy is seen.
     pub fn follow(&mut self) {
         let y = (self.sel / 4) as f32 * (CARD + GAP);
@@ -125,7 +125,7 @@ impl Ctx<'_> {
         }
     }
     /// How low the page goes.
-    fn floor(&self) -> f32 { self.m.size(self.v).1 - 12.0 }
+    fn floor(&self) -> f32 { self.m.size(self.v).1 - 12.0 - if let View::Page(p) = self.v { self.d.kit.diary.foot(p) } else { 0.0 } }
     /// Something that moves with the page, and is felt only where it is seen.
     fn top(&self) -> f32 { if let View::Page(p) = self.v { top(p) } else { TOP } }
     pub(super) fn felt(&mut self, x: f32, y: f32, w: f32, h: f32, act: Act) { let (t, b) = (y.max(self.top() - 4.0), (y + h).min(self.floor() + 4.0)); if b > t { self.hit(x, t, w, b - t, act) } }

@@ -3,6 +3,7 @@ pub mod agenda;
 pub mod copies;
 pub mod dates;
 pub mod face;
+pub mod feast;
 pub mod depth;
 pub mod field;
 pub mod editor;

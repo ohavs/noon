@@ -37,7 +37,7 @@ Page 'island'; Shot '4-island'
 Page 'alerts'; Pref 75 256; Pref 75 256; Shot '4-alerts'
 if (!(Dark $mid 6)) { $bad += 'turning an alert on did not show it' }
 Start-Sleep 3
-Page 'pages'; Shot '4-pages'; Page 'day'; Shot '4-day'; Page 'messages'; Shot '4-messages'; Page 'shots'; Shot '4-shots'
+Page 'pages'; Shot '4-pages'; Page 'day'; Shot '4-day'; Page 'todo'; Shot '4-todo'; Page 'messages'; Shot '4-messages'; Page 'shots'; Shot '4-shots'
 # Only backgrounds: Windows' own first, the place for a new one, then ours. One press puts it on the desktop.
 Page 'desktop'; Pref 445 162; Start-Sleep 2; Shot '4-own'; if (!(Chosen 'own')) { $bad += 'one press did not choose the picture of Windows' }
 Pref 105 162; Start-Sleep 2; Shot '4-ours'; if (!(Chosen 'dawn')) { $bad += 'one press did not choose a background' }

@@ -138,7 +138,7 @@ fn diary(view: &str, he: bool) -> view::day::Diary {
     let today = noon::dates::Date { y: 2026, m: 12, d: 23 }.days();
     let mut d = view::day::Diary { now: today * 1440 + 642, ..Default::default() };
     d.go(today);
-    let none = matches!(view, "home_none" | "d_cal_none");
+    let none = matches!(view, "home_none" | "d_cal_none" | "d_heb_none");
     if !none {
         d.keys = vec![1, 2, 3, 4];
         d.book.cals = d.keys.iter().map(|k| noon::agenda::Of { key: *k, ok: d.now - 3, failed: false, name: t("עבודה", "Work").into() }).collect();
@@ -158,7 +158,10 @@ fn diary(view: &str, he: bool) -> view::day::Diary {
             days: (0..7).map(|i| Day { date: today + i, hi: now + 3.0 - (i as f32 * 1.7).sin() * 3.0, lo: now - 6.0 - (i as f32).cos() * 2.0, code: [code, 2, 63, 3, 2, 0, 61][i as usize] }).collect() });
     }
     match view {
-        "d_week" => d.week = true,
+        "d_week" | "d_heb_week" => d.week = true,
+        "d_heb_feast" => d.go(noon::dates::Date { y: 2026, m: 9, d: 12 }.days()),
+        "d_heb_candle" => d.go(noon::dates::Date { y: 2026, m: 12, d: 6 }.days()),
+        "d_heb_empty" => d.go(today + 4),
         "d_cal_other" => d.go(today + 1),
         "d_cal_empty" => d.go(today + 4),
         "d_sky_none" => (d.place, d.sky) = (None, None),
@@ -168,6 +171,11 @@ fn diary(view: &str, he: bool) -> view::day::Diary {
         "h_mind" => d.mind = d.tasks.all.first().cloned(),
         "h_wet" => d.wet = Some((d.now + 20, d.now + 110, 13.0)),
         _ => {}
+    }
+    if view.starts_with("d_heb") || view == "h_eve" {
+        (d.heb, d.rests, d.feast) = (true, true, noon::feast::next(d.day, true).map(|f| f.0));
+        d.rest = d.place.as_ref().and_then(|p| noon::feast::rest(d.day, (p.lat, p.lon), &|m| if (3..10).contains(&noon::dates::Date::of(m / 1440).m) { 180 } else { 120 }));
+        d.eve = d.rest.map(|r| noon::feast::Rest { from: d.now + 30, ..r });
     }
     d
 }
@@ -202,7 +210,7 @@ pub fn run(dir: &str, scale: f32, after: Option<f64>, only: &str) -> Result<()> 
     for name in ["home", "music", "focus", "r_idle", "r_music", "r_timer", "r_both", "h_vol", "h_chg", "h_low", "h_lang", "h_caps", "h_num", "h_game", "h_done", "h_update", "h_note", "h_shot", "h_shots", "h_pick", "h_count", "quiet", "line", "l_music", "l_timer", "l_pill",
         "c_tape", "c_row", "c_two", "c_four", "c_long", "c_stop", "c_none", "e_c_row", "e_c_two", "music_wave", "music_dots", "r_wave", "r_dots", "t_long", "t_mixed", "t_short", "t_many", "t_veil", "t_code", "t_copied", "b_on", "b_low", "b_off", "b_plain", "h_light", "h_mic", "h_hushed", "h_cam", "h_using", "l_cam", "l_using", "r_cam", "g_cam",
         "k_drop", "k_over", "k_none", "k_shelf", "k_many", "k_list", "k_list_many", "k_clip", "k_clip_find", "k_clip_none", "k_clip_few", "k_clip_kind", "k_mix", "k_mix_long", "k_mix_none", "k_music", "e_k_drop", "e_k_shelf", "e_k_list", "e_k_clip", "e_k_mix",
-        "home_sky", "home_none", "home_two", "home_one", "d_cal", "d_cal_other", "d_cal_empty", "d_cal_many", "d_cal_none", "d_week", "d_todo", "d_todo_type", "d_todo_none", "d_sky", "d_sky_rain", "d_sky_night", "d_sky_clouds", "d_sky_some", "d_sky_snow", "d_sky_storm", "d_sky_fog", "d_sky_none", "h_meet", "h_mind", "h_wet",
+        "home_sky", "home_none", "home_two", "home_one", "d_cal", "d_cal_other", "d_cal_empty", "d_cal_many", "d_cal_none", "d_week", "d_heb", "d_heb_feast", "d_heb_candle", "d_heb_empty", "d_heb_none", "d_heb_week", "h_eve", "e_d_heb", "e_d_heb_feast", "e_d_heb_week", "e_h_eve", "d_todo", "d_todo_type", "d_todo_none", "d_sky", "d_sky_rain", "d_sky_night", "d_sky_clouds", "d_sky_some", "d_sky_snow", "d_sky_storm", "d_sky_fog", "d_sky_none", "h_meet", "h_mind", "h_wet",
         "f_empty", "f_word", "f_sum", "f_timer", "f_file", "f_none", "f_long", "u_hue", "u_copied", "u_aim", "e_u_hue", "e_u_aim", "n_notes", "n_write", "n_new", "n_gone", "v_pic", "v_tall", "v_pdf", "v_text", "v_sound", "v_play", "v_film", "v_zip", "v_none", "v_turn", "v_png", "v_busy", "v_fault", "v_phone", "v_there", "v_net", "e_v_pic", "e_v_sound", "e_v_turn", "e_v_phone", "e_v_pdf", "e_n_notes", "e_f_empty", "e_f_word", "e_f_sum", "e_home", "e_home_sky", "e_d_cal", "e_d_week", "e_d_todo_type", "e_d_sky", "e_d_sky_none", "e_d_cal_none", "e_h_meet", "e_h_mind", "e_h_wet", "e_t_mixed", "e_t_many", "e_t_code", "e_b_on", "e_b_off", "e_h_light", "e_h_mic", "e_h_using", "e_l_cam", "e_music", "e_h_shot", "w_volume", "w_light", "e_w_volume"] {
         // The same in English, from left to right.
         let (file, name) = (name, name.strip_prefix("e_").unwrap_or(name));
@@ -234,10 +242,10 @@ pub fn run(dir: &str, scale: f32, after: Option<f64>, only: &str) -> Result<()> 
             n if n.starts_with("f_") => m.open(Page::Find, true, now),
             n if n.starts_with("k_") => m.open(Page::Shelf, true, now),
             "home" | "home_sky" | "home_none" | "home_two" | "home_one" | "quiet" | "w_light" => m.open(Page::Home, true, now),
-            n if n.starts_with("d_cal") || n == "d_week" => m.open(Page::Cal, true, now),
+            n if n.starts_with("d_cal") || n.starts_with("d_heb") || n == "d_week" => m.open(Page::Cal, true, now),
             n if n.starts_with("d_todo") => m.open(Page::Todo, true, now),
             n if n.starts_with("d_sky") => m.open(Page::Sky, true, now),
-            "h_meet" => m.hud(Hud::Meet, now), "h_mind" => m.hud(Hud::Mind, now), "h_wet" => m.hud(Hud::Wet, now),
+            "h_meet" => m.hud(Hud::Meet, now), "h_mind" => m.hud(Hud::Mind, now), "h_wet" => m.hud(Hud::Wet, now), "h_eve" => m.hud(Hud::Eve, now),
             "t_long" | "t_mixed" | "t_short" | "t_many" | "t_veil" | "t_code" | "t_copied" => m.hud(Hud::Toast, now), "b_on" | "b_low" | "b_off" | "b_plain" => m.hud(Hud::Blue, now),
             "h_light" => m.hud(Hud::Light, now), "h_mic" | "h_hushed" => m.hud(Hud::Mic, now), "h_cam" | "h_using" => m.hud(Hud::Using, now),
             "music" | "music_wave" | "music_dots" | "c_tape" | "c_row" | "c_two" | "c_four" | "c_long" | "c_stop" | "c_none" | "w_volume" => m.open(Page::Music, true, now),

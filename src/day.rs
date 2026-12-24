@@ -6,6 +6,7 @@ use crate::view::Act;
 use crate::win::{Ev, KEY_TASK, Notch};
 use noon::agenda::{self, Book};
 use noon::dates::Date;
+use noon::feast::{self, Rest};
 use noon::field::Go;
 use noon::ics::{Event, Reader, joinable};
 use noon::model::{Hud, Page, View};
@@ -22,7 +23,7 @@ use windows::core::HSTRING;
 /// What comes back from the side: the calendars were read, so many bytes; the weather; places with a name that was asked for.
 pub enum Mail { Read(usize, bool), Sky(Option<Sky>), Places(Option<Vec<Place>>) }
 /// Something to say once there is room for it.
-enum Say { Meet(Event), Mind(Task), Wet((i64, i64, f32)) }
+enum Say { Meet(Event), Mind(Task), Wet((i64, i64, f32)), Eve(Rest) }
 
 /// Meetings are kept from so many days ago until so many days ahead.
 const BACK: i64 = 62;
@@ -86,7 +87,7 @@ pub struct Day {
     busy: [bool; 3], next: [i64; 2], fails: [usize; 2], again: bool,
     /// All that is known of the calendars is in memory, not only the next days.
     whole: bool,
-    say: VecDeque<Say>, said: Vec<(i64, String)>, dry: i64,
+    say: VecDeque<Say>, said: Vec<(i64, String)>, dry: i64, eve: i64,
     /// The keyboard was taken at this time, by the shortcut or not, and half of a letter that needs two.
     took: Option<f64>, quick: bool, half: u16,
     /// Places to choose from, for the settings: none until somebody asked.
@@ -106,7 +107,19 @@ impl Day {
         // Not all at once with the start of Windows, when there may be no network yet.
         self.next = [d.now + 1; 2];
         self.load(n, false);
+        self.feasts(n, set);
         n.size_up();
+    }
+    /// What the Hebrew calendar says about the chosen day: the days of rest that come, and the next feast.
+    fn feasts(&self, n: &mut Notch, set: &Settings) {
+        let d = &mut n.d.kit.diary;
+        (d.heb, d.rests) = (set.heb, set.heb && set.rests);
+        d.feast = if d.heb { feast::next(d.day, true).map(|f| f.0) } else { None };
+        d.rest = d.place.as_ref().filter(|_| d.rests).and_then(|p| {
+            let of = |day| feast::rest(day, (p.lat, p.lon), &offset);
+            // One that is over makes room for the one after it.
+            of(d.day).and_then(|r| if d.day == d.today() && r.to <= d.now { of(r.last + 1) } else { Some(r) })
+        });
     }
     /// Takes the meetings from the disk: all of them for the page, or only those that can come up by themselves.
     fn load(&mut self, n: &mut Notch, whole: bool) {
@@ -154,6 +167,11 @@ impl Day {
                 self.dry = (at + b - there + 30).max(at + 120);
             }
         }
+        if new || self.shown == Some(Page::Cal) { self.feasts(n, set) }
+        let d = &n.d.kit.diary;
+        if set.cal && set.heb && set.eve && at >= self.eve && let Some(p) = &d.place && let Some(r) = feast::rest(d.today(), (p.lat, p.lon), &offset) {
+            if (1..=30).contains(&(r.from - at)) { self.say.push_back(Say::Eve(r)); self.eve = r.to } else { self.eve = if r.from > at { r.from - 30 } else { r.to } }
+        }
         self.fetch(n, set);
         if n.m.is_open() { n.size_up(); n.again() }
     }
@@ -168,6 +186,7 @@ impl Day {
             Say::Meet(e) if at > e.start + 5 => return,
             Say::Meet(e) => { d.meet = Some(e); Hud::Meet }
             Say::Mind(t) => { if !d.tasks.all.iter().any(|o| o.id == t.id && o.done.is_none()) { return } d.mind = Some(t); Hud::Mind }
+            Say::Eve(r) => { if at >= r.from { return } d.eve = Some(r); Hud::Eve }
             Say::Wet(w) => { if at > w.0 + 10 { return } d.wet = Some(w); Hud::Wet }
         };
         n.m.hud(h, t);
@@ -243,13 +262,13 @@ impl Day {
             Act::Wait => { if let Some(m) = d.mind.take() { d.tasks.later(m.id, d.now + 10); write(&d.tasks) } done(n) }
             Act::Attend => { let l = d.meet.take().and_then(|e| e.link); done(n); if let Some(l) = l { go(l) } }
             Act::Join(i) => { let l = if i == u16::MAX { d.book.soon(d.now) } else { d.book.on(d.day).get(i as usize).copied() }.and_then(|e| e.1.link.clone()); if let Some(l) = l { n.shut(); go(l) } }
-            Act::Day(day) => { d.go(day as i64); d.week = false; self.turned(n) }
-            Act::Month(0) => { d.go(d.today()); self.turned(n) }
+            Act::Day(day) => { d.go(day as i64); d.week = false; self.feasts(n, set); self.turned(n) }
+            Act::Month(0) => { d.go(d.today()); self.feasts(n, set); self.turned(n) }
             Act::Month(by) => { let (to, now) = (d.month.month(by as i32), Date::of(d.today())); let far = (to.y - now.y) * 12 + to.m as i32 - now.m as i32; if (-2..=6).contains(&far) { d.month = to; n.again() } }
-            Act::Week => { d.week = !d.week; d.turned = Some(d.week); d.go(d.today()); self.turned(n) }
+            Act::Week => { d.week = !d.week; d.turned = Some(d.week); d.go(d.today()); self.feasts(n, set); self.turned(n) }
             _ => {}
         }
-        let _ = (set, t);
+        let _ = t;
     }
     fn turned(&mut self, n: &mut Notch) { n.d.kit.scroll = Spring::new(0.0); n.size_up(); n.again() }
     fn count(&mut self, n: &mut Notch) { n.size_up(); let most = n.d.kit.limit(Page::Todo); if n.d.kit.scroll.t > most { n.d.kit.scroll.to(most) } n.again() }
@@ -260,7 +279,7 @@ impl Day {
         if open != self.shown {
             match self.shown {
                 Some(Page::Todo) => { if n.d.kit.diary.typing { (n.d.kit.diary.typing, n.m.held) = (false, false); n.unfocus(); } self.quick = false }
-                Some(Page::Cal) => { let d = &mut n.d.kit.diary; d.go(d.today()); d.week = set.week; self.load(n, false); n.size_up() }
+                Some(Page::Cal) => { let d = &mut n.d.kit.diary; d.go(d.today()); d.week = set.week; self.load(n, false); self.feasts(n, set); n.size_up() }
                 _ => {}
             }
             self.shown = open;
@@ -268,7 +287,7 @@ impl Day {
             let at = n.d.kit.diary.now;
             match open {
                 // Whoever looks wants it as it is now.
-                Some(Page::Cal) => { self.load(n, true); if n.d.kit.diary.book.cals.iter().any(|c| c.failed || c.ok < at - 5) { self.next[0] = at } self.fetch(n, set); n.size_up(); n.again() }
+                Some(Page::Cal) => { self.load(n, true); self.feasts(n, set); if n.d.kit.diary.book.cals.iter().any(|c| c.failed || c.ok < at - 5) { self.next[0] = at } self.fetch(n, set); n.size_up(); n.again() }
                 Some(Page::Sky) => { let there = n.d.kit.diary.there(); if n.d.kit.diary.sky.as_ref().is_none_or(|s| s.at < there - 20) { self.next[1] = at } self.fetch(n, set) }
                 _ => {}
             }
@@ -333,8 +352,9 @@ impl Day {
         keep("city.txt", &p.text());
         let _ = std::fs::remove_file(folder().join("weather.txt"));
         let d = &mut n.d.kit.diary;
-        (d.place, d.sky, self.dry) = (Some(p), None, 0);
+        (d.place, d.sky, self.dry, self.eve) = (Some(p), None, 0, 0);
         self.next[1] = d.now;
+        self.feasts(n, set);
         self.fetch(n, set);
         n.size_up();
     }
@@ -345,6 +365,7 @@ impl Day {
         d.keys = if set.cal { links().iter().map(|l| agenda::key(l)).collect() } else { vec![] };
         let whole = self.whole;
         self.load(n, whole);
+        self.feasts(n, set);
         self.fetch(n, set);
         n.size_up();
     }

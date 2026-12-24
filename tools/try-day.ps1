@@ -28,19 +28,21 @@ Point $mid 1; Start-Sleep 1; Shot 'g-home-empty'; Point $mid 700; Start-Sleep 1
 
 # Connecting: copy the link, press the button.
 Start-Process $noon; Start-Sleep 3; Page 'pages'; Shot 'g-pages'; Page 'day'; Shot 'g-day'
-[System.Windows.Forms.Clipboard]::SetText('https://noon.test:8443/private-try/basic.ics'); Pref 90 178; Await 'A calendar read after' 15 { (Size 'meetings.bin') -gt 500 }; Start-Sleep 1; Shot 'g-connected'
-$was = Size 'meetings.bin'; [System.Windows.Forms.Clipboard]::SetText('https://calendar.google.com/calendar/ical/en.usa%23holiday%40group.v.calendar.google.com/public/basic.ics'); Pref 90 234; Await 'A calendar of Google read after' 20 { (Size 'meetings.bin') -gt $was + 100 }; Start-Sleep 1; Shot 'g-both'
-[System.Windows.Forms.Clipboard]::SetText('no link at all'); Pref 90 290; Start-Sleep 1; Shot 'g-wrong'
+[System.Windows.Forms.Clipboard]::SetText('https://noon.test:8443/private-try/basic.ics'); Pref 90 160; Await 'A calendar read after' 15 { (Size 'meetings.bin') -gt 500 }; Start-Sleep 1; Shot 'g-connected'
+$was = Size 'meetings.bin'; [System.Windows.Forms.Clipboard]::SetText('https://calendar.google.com/calendar/ical/en.usa%23holiday%40group.v.calendar.google.com/public/basic.ics'); Pref 90 216; Await 'A calendar of Google read after' 20 { (Size 'meetings.bin') -gt $was + 100 }; Start-Sleep 1; Shot 'g-both'
+[System.Windows.Forms.Clipboard]::SetText('no link at all'); Pref 90 272; Start-Sleep 1; Shot 'g-wrong'
 foreach ($f in Get-ChildItem $data -File) { $raw = [IO.File]::ReadAllBytes($f.FullName); foreach ($e in [Text.Encoding]::UTF8, [Text.Encoding]::Unicode) { if ($e.GetString($raw) -match 'private-try|Design review') { $bad += "the calendar can be read in $($f.Name)" } } }
 # The city, by its name.
-Point ($mid - 60) 700; Down10; Pref 300 417; Say 'haifa'; Start-Sleep -Milliseconds 400; Keys 0x0D; Start-Sleep 4; Shot 'g-city'; Pref 300 473; Await 'The city chosen after' 5 { (Size 'city.txt') -gt 5 }; Await 'The weather read after' 20 { (Size 'weather.txt') -gt 100 }; Start-Sleep 1; Shot 'g-city-chosen'
+Page 'todo'; Pref 300 417; Say 'haifa'; Start-Sleep -Milliseconds 400; Keys 0x0D; Start-Sleep 4; Shot 'g-city'; Pref 300 473; Await 'The city chosen after' 5 { (Size 'city.txt') -gt 5 }; Await 'The weather read after' 20 { (Size 'weather.txt') -gt 100 }; Start-Sleep 1; Shot 'g-city-chosen'
+# The word before a day of rest is the last line of the calendar's page. Turning it on shows it.
+Page 'day'; Point ($mid - 60) 700; Down10; Shot 'g-rests'; Pref 63 578; Shot 'g-eve'; if (!(Select-String '^rest-word on$' "$data\settings.txt" -Quiet)) { $bad += 'the word before Shabbat was not turned on' }
 Note 'With the settings open' (Mem $run.Id); Keys 0x1B; Start-Sleep 1
 
 # The pages.
 Point $mid 1; Start-Sleep 2; Shot 'g-home'; At ($mid + 168) 25; Start-Sleep 2; Shot 'g-month'; Note 'With the calendar open' (Mem $run.Id)
-At ($mid - 314) 25; Start-Sleep 2; Shot 'g-week'
-# The month is narrower than the week: it stays, although the mouse is now beside it.
-At ($mid - 352) 25; Start-Sleep 4; if (!(Dark $mid 200)) { $bad += 'it closed when the month came back' }; At ($mid + 120) 25; Start-Sleep 2; Shot 'g-weather'
+# The next feast is a press away, and the week is of today again.
+At ($mid - 285) 310; Start-Sleep 2; Shot 'g-feast'; At ($mid - 340) 25; Start-Sleep 2; Shot 'g-week'
+At ($mid - 352) 25; Start-Sleep 4; if (!(Dark $mid 200)) { $bad += 'it closed when the month came back' }; At ($mid + 146) 25; Start-Sleep 2; Shot 'g-weather'
 Point $mid 700; Start-Sleep 1
 
 # A task from anywhere: the shortcut, free words, Enter, and the keyboard goes back.

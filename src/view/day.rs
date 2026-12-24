@@ -2,6 +2,7 @@
 use super::*;
 use noon::agenda::{Book, hours, until};
 use noon::dates::Date;
+use noon::feast::{self, Rest};
 use noon::field::Field;
 use noon::ics::Event;
 use noon::sky::{self, Look, Place, Sky};
@@ -21,15 +22,21 @@ pub struct Diary {
     pub day: i64, pub month: Date,
     pub tasks: Tasks, pub field: Field, pub typing: bool,
     pub place: Option<Place>, pub sky: Option<Sky>,
+    /// The Hebrew calendar too, and with days of rest: the next ones after the chosen day, and how many days are left from it until a feast.
+    pub heb: bool, pub rests: bool, pub rest: Option<Rest>, pub feast: Option<i64>, pub eve: Option<Rest>,
     /// What comes down by itself: a meeting, a thing to do, and rain with when it stops and how warm it is.
     pub meet: Option<Event>, pub mind: Option<Task>, pub wet: Option<(i64, i64, f32)>,
 }
-impl Default for Diary { fn default() -> Self { Self { now: 0, mine: 0, has: [true; 3], keys: vec![], book: Book::default(), week: false, turned: None, day: 0, month: Date { y: 2026, m: 1, d: 1 }, tasks: Tasks::default(), field: Field::default(), typing: false, place: None, sky: None, meet: None, mind: None, wet: None } } }
+impl Default for Diary { fn default() -> Self { Self { now: 0, mine: 0, has: [true; 3], keys: vec![], book: Book::default(), week: false, turned: None, day: 0, month: Date { y: 2026, m: 1, d: 1 }, tasks: Tasks::default(), field: Field::default(), typing: false, place: None, sky: None, heb: false, rests: false, rest: None, feast: None, eve: None, meet: None, mind: None, wet: None } } }
 /// Heights in the list of things to do and among the meetings of a day.
 const TASK: f32 = 40.0;
 const HEAD: f32 = 26.0;
 const MEET: f32 = 57.0;
 const DAY: f32 = 32.0;
+/// The same for a month with the Hebrew days in it, how wide one is, and what lies under the meetings then.
+const BOTH: f32 = 41.0;
+const WIDE: f32 = 42.0;
+const FOOT: f32 = 58.0;
 /// Below the line to write in.
 pub const UNDER: f32 = 104.0;
 
@@ -42,16 +49,20 @@ impl Diary {
     pub fn sizes(&self) -> [(f32, f32); 3] {
         let (l, n) = (self.tasks.all.len(), self.tasks.shown(self.now).1);
         let list = if l == 0 { 54.0 } else { l as f32 * TASK + ((n > 0) as u8 + (l > n) as u8) as f32 * HEAD };
-        [if self.week { (760.0, 326.0) } else { (690.0, 306.0) }, (600.0, (UNDER + list + 14.0).min(340.0)), if self.sky.is_some() && self.place.is_some() { (650.0, 308.0) } else { (520.0, 170.0) }]
+        [if self.week { (760.0, if self.heb { 342.0 } else { 326.0 }) } else if self.heb { (742.0, 342.0) } else { (690.0, 306.0) }, (600.0, (UNDER + list + 14.0).min(340.0)), if self.sky.is_some() && self.place.is_some() { (650.0, 308.0) } else { (520.0, 170.0) }]
     }
     /// How long what is on a page is, below its first line.
     pub fn long(&self, p: Page) -> f32 {
         match p {
-            Page::Cal if !self.week => 34.0 + self.book.on(self.day).len() as f32 * MEET - 7.0,
+            Page::Cal if !self.week => self.head() + self.book.on(self.day).len() as f32 * MEET - 7.0,
             Page::Todo => { let (l, n) = (self.tasks.all.len(), self.tasks.shown(self.now).1); l as f32 * TASK + ((n > 0) as u8 + (l > n) as u8) as f32 * HEAD }
             _ => 0.0,
         }
     }
+    /// How far below the name of the day its meetings begin.
+    fn head(&self) -> f32 { if self.heb { 54.0 } else { 34.0 } }
+    /// What stays at the bottom of a page while the rest of it moves.
+    pub fn foot(&self, p: Page) -> f32 { if p == Page::Cal && self.heb && !self.week { FOOT + 10.0 } else { 0.0 } }
     pub fn go(&mut self, day: i64) { self.day = day; self.month = Date::of(day).month(0) }
     /// What a tile can show: one that has nothing to tell yet gives way to another.
     fn tile(&self, t: Tile, all: &[Tile]) -> Tile {
@@ -299,10 +310,11 @@ impl Ctx<'_> {
     }
     fn month(&mut self) {
         let (rtl, k) = (self.m.rtl, &self.d.kit.diary);
-        let (first, one) = (k.month, 236.0 / 7.0);
+        let (first, heb) = (k.month, k.heb);
+        let (one, high) = if heb { (WIDE, BOTH) } else { (236.0 / 7.0, DAY) };
         let from = first.days() - first.weekday() as i64;
         let rows = (first.weekday() as u32 + first.length()).div_ceil(7);
-        let mid = self.x(18.0 + 118.0, 0.0);
+        let mid = self.x(18.0 + 3.5 * one, 0.0);
         self.piece(How::Rise, mid, 160.0, |c| {
             let k = &c.d.kit.diary;
             let names = if rtl { ["א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳"] } else { ["S", "M", "T", "W", "T", "F", "S"] };
@@ -310,11 +322,21 @@ impl Ctx<'_> {
             for i in 0..rows as i64 * 7 {
                 let (day, d) = (from + i, Date::of(from + i));
                 let x = c.x(18.0 + (i % 7) as f32 * one, one);
-                let (cx, cy, act) = (x + one / 2.0, TOP + 24.0 + (i / 7) as f32 * DAY + 15.5, Act::Day(day as i32));
+                let (cx, cy, act) = (x + one / 2.0, TOP + 24.0 + ((i / 7) as f32 + 0.5) * high - 0.5, Act::Day(day as i32));
                 let (on, today) = (day == k.day, day == k.today());
-                if on { c.g.bar(cx - 16.0, cy - 15.5, 32.0, 31.0, 15.5, WHITE) } else if c.d.hover == Some(act) { c.g.bar(cx - 16.0, cy - 15.5, 32.0, 31.0, 15.5, white(0.1)) }
+                let (w, h) = if heb { (one - 3.0, high - 2.0) } else { (32.0, 31.0) };
+                if on || c.d.hover == Some(act) { c.g.bar(cx - w / 2.0, cy - h / 2.0, w, h, if heb { 13.0 } else { 15.5 }, if on { WHITE } else { white(0.1) }) }
                 let ink = if on { DARK } else if today { c.d.hot.sun } else if d.m != first.m { hex(0x6d717d, 1.0) } else { INK };
                 let busy = k.book.busy(day);
+                if heb {
+                    // Under the number its Hebrew day, lit on a feast. Meetings are a dot in the corner.
+                    let small = if on { hex(0x4a4e59, 1.0) } else if d.holiday(true).is_some() { fade(c.d.hot.sun, if d.m != first.m { 0.55 } else { 1.0 }) } else { fade(MUTE, if d.m != first.m { 0.55 } else { 0.95 }) };
+                    c.g.text(&d.d.to_string(), cx, cy - 7.0, 14.0, if on || today { 700 } else { 500 }, ink, At::Mid, one);
+                    c.g.text(&d.small_hebrew(), cx, cy + 9.5, 12.0, 500, small, At::Mid, one);
+                    if busy { c.g.dot(cx + if rtl { -13.0 } else { 13.0 }, cy - 12.0, 2.2, if on { c.d.hot.deep } else { c.d.hot.sun }) }
+                    c.hit(x, cy - high / 2.0, one, high, act);
+                    continue;
+                }
                 c.g.text(&d.d.to_string(), cx, if busy { cy - 2.0 } else { cy }, 13.5, if on || today { 700 } else { 500 }, ink, At::Mid, 32.0);
                 if busy { c.g.dot(cx, cy + 9.5, 2.0, if on { c.d.hot.deep } else { c.d.hot.sun }) }
                 c.hit(x, cy - DAY / 2.0, one, DAY, act);
@@ -323,7 +345,8 @@ impl Ctx<'_> {
     }
     fn agenda(&mut self) {
         let (rtl, k) = (self.m.rtl, &self.d.kit.diary);
-        let (a, d) = (18.0 + 236.0 + 22.0, Date::of(k.day));
+        let heb = k.heb;
+        let (a, d) = (18.0 + if heb { 7.0 * WIDE } else { 236.0 } + 22.0, Date::of(k.day));
         let w = self.w - a - 18.0;
         let x = self.x(a, w);
         let name = match (k.day - k.today(), rtl) { (0, true) => "היום", (1, true) => "מחר", (-1, true) => "אתמול", (0, _) => "Today", (1, _) => "Tomorrow", (-1, _) => "Yesterday", _ => d.weekday_name(rtl) };
@@ -331,21 +354,76 @@ impl Ctx<'_> {
         self.moved(How::Rise, x, TOP, w, 26.0, |c, y| {
             let mut l = c.start(name, a, y + 12.0, 16.0, 700, INK, 120.0) + 10.0;
             l += c.start(&d.write(3, rtl), a + l, y + 13.0, 13.5, 500, MUTE, 120.0) + 6.0;
-            l += c.start("·", a + l, y + 13.0, 13.5, 500, MUTE, 10.0) + 6.0;
-            l += c.start(&d.hebrew(), a + l, y + 13.0, 13.5, 500, MUTE, 120.0);
+            if heb { c.start(&format!("{} {}", d.hebrew(), d.hebrew_year()), a, y + 34.0, 14.0, 500, SOFT_INK, 200.0); } else {
+                l += c.start("·", a + l, y + 13.0, 13.5, 500, MUTE, 10.0) + 6.0;
+                l += c.start(&d.hebrew(), a + l, y + 13.0, 13.5, 500, MUTE, 120.0);
+            }
             if let Some(h) = d.holiday(rtl) { let hw = c.g.width(h, 12.5, 600) + 18.0; if a + l + 10.0 + hw < c.w - 16.0 { let hx = c.x(a + l + 10.0, hw); c.g.bar(hx, y + 1.0, hw, 23.0, 11.5, fade(c.d.hot.sun, 0.2)); c.g.text(h, hx + hw / 2.0, y + 12.5, 12.5, 600, c.d.hot.pale, At::Mid, hw); } }
         });
+        if heb { self.rests(a, w) }
         if n == 0 {
             let mid = x + w / 2.0;
-            self.piece(How::Rise, mid, 170.0, |c| { c.g.icon("calendar-days", mid - 14.0, if none { 108.0 } else { 128.0 }, 28.0, white(0.4), false); c.g.text(match (none, rtl) { (true, true) => "כאן יופיעו הפגישות מהיומן שלך", (true, _) => "Meetings from your calendar show here", (_, true) => "אין פגישות ביום הזה", _ => "Nothing on this day" }, mid, if none { 158.0 } else { 178.0 }, 14.5, 500, MUTE, At::Mid, w); });
-            if none { let word = if rtl { "חיבור יומן" } else { "Connect a calendar" }; let pw = self.g.width(word, 14.0, 700) + 28.0; self.pill(None, word, 18.0 + (w - pw) / 2.0, 200.0, 36.0, true, Act::Connect(Page::Cal)); }
+            let low = if heb { 10.0 } else { 0.0 };
+            self.piece(How::Rise, mid, 170.0, |c| { c.g.icon("calendar-days", mid - 14.0, low + if none { 108.0 } else { 128.0 }, 28.0, white(0.4), false); c.g.text(match (none, rtl) { (true, true) => "כאן יופיעו הפגישות מהיומן שלך", (true, _) => "Meetings from your calendar show here", (_, true) => "אין פגישות ביום הזה", _ => "Nothing on this day" }, mid, low + if none { 152.0 } else { 172.0 }, 14.5, 500, MUTE, At::Mid, w); });
+            if none { let word = if rtl { "חיבור יומן" } else { "Connect a calendar" }; let pw = self.g.width(word, 14.0, 700) + 28.0; self.pill(None, word, 18.0 + (w - pw) / 2.0, if heb { 197.0 } else { 200.0 }, 36.0, true, Act::Connect(Page::Cal)); }
             return;
         }
         for i in 0..n { self.event(i, x, a, w) }
         self.slider(Page::Cal);
     }
+    /// Under the meetings: when days of rest come in and go out, and what the next feast is.
+    fn rests(&mut self, a: f32, w: f32) {
+        let (rtl, k, y) = (self.m.rtl, &self.d.kit.diary, self.m.size(self.v).1 - 14.0 - FOOT);
+        let away = k.rests && k.place.is_none();
+        let wide = if away || k.rest.is_some() { w - 8.0 - 136.0 } else { 0.0 };
+        if wide > 0.0 {
+            let x = self.x(a, wide);
+            self.piece(How::Rise, x + wide / 2.0, y + FOOT / 2.0, |c| {
+                let k = &c.d.kit.diary;
+                let act = Act::Connect(Page::Cal);
+                c.g.tile(x, y, wide, FOOT, 16.0, white(if away && c.d.hover == Some(act) { 0.12 } else { 0.07 }));
+                let Some(r) = k.rest.filter(|_| !away) else {
+                    c.hit(x, y, wide, FOOT, act);
+                    c.g.icon("flame", c.x(a + 13.0, 18.0), y + 20.0, 18.0, c.d.hot.sun, false);
+                    c.start(if rtl { "זמני שבת וחג" } else { "Times of Shabbat" }, a + 41.0, y + 20.0, 14.0, 600, INK, wide - 52.0);
+                    c.start(if rtl { "בוחרים עיר" } else { "Choose a city" }, a + 41.0, y + 39.0, 13.0, 500, MUTE, wide - 52.0);
+                    return;
+                };
+                let l = c.start(r.feast(rtl).unwrap_or(if rtl { "שבת" } else { "Shabbat" }), a + 14.0, y + 18.0, 14.0, 600, INK, 120.0) + 6.0;
+                let city = k.place.as_ref().map_or("", |p| &p.name);
+                let l = l + c.start("·", a + 14.0 + l, y + 18.0, 13.0, 500, MUTE, 10.0) + 6.0;
+                c.start(city, a + 14.0 + l, y + 18.0, 13.0, 500, MUTE, wide - 26.0 - l);
+                for (i, (icon, at)) in [("flame", r.from), ("moon", r.to)].into_iter().enumerate() {
+                    let b = a + 13.0 + i as f32 * (wide - 14.0) / 2.0;
+                    c.g.icon(icon, c.x(b, 15.0), y + 32.5, 15.0, if i == 0 { c.d.hot.sun } else { SOFT_INK }, false);
+                    let l = c.start(Date::of(at.div_euclid(1440)).letter(rtl), b + 21.0, y + 40.5, 13.0, 500, MUTE, 40.0) + 6.0;
+                    c.start(&clock(at), b + 21.0 + l, y + 40.0, 15.5, 700, INK, 60.0);
+                }
+            });
+        }
+        let Some(left) = self.d.kit.diary.feast else { return };
+        let (b, w) = if wide > 0.0 { (a + wide + 8.0, w - wide - 8.0) } else { (a, w) };
+        let x = self.x(b, w);
+        self.piece(How::Rise, x + w / 2.0, y + FOOT / 2.0, |c| {
+            let k = &c.d.kit.diary;
+            let (d, act) = (Date::of(k.day + left), Act::Day((k.day + left) as i32));
+            let today = k.day == k.today();
+            c.g.tile(x, y, w, FOOT, 16.0, white(if left > 0 && c.d.hover == Some(act) { 0.12 } else { 0.07 }));
+            if left > 0 { c.hit(x, y, w, FOOT, act) }
+            c.start(d.holiday(rtl).unwrap_or(""), b + 14.0, y + 18.0, 14.0, 600, c.d.hot.pale, w - 26.0);
+            let candle = feast::candle(k.day).filter(|_| left < 2);
+            let sub = match (candle, left, rtl) {
+                (Some(n), _, true) => format!("בערב נר {}", ["א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ז׳", "ח׳"][n as usize - 1]),
+                (Some(n), _, _) => format!("Candle {n} tonight"),
+                (_, 0, true) => if today { "היום".into() } else { "ביום הזה".into() }, (_, 0, _) => if today { "Today".into() } else { "On this day".into() },
+                _ if !today => d.write(3, rtl),
+                (_, 1, true) => "מחר".into(), (_, 1, _) => "Tomorrow".into(), (_, n, true) => format!("עוד {n} ימים"), (_, n, _) => format!("In {n} days"),
+            };
+            c.start(&sub, b + 14.0, y + 40.0, 13.0, 500, MUTE, w - 26.0);
+        });
+    }
     fn event(&mut self, i: usize, x: f32, a: f32, w: f32) {
-        self.moved(How::Rise, x, TOP + 34.0 + i as f32 * MEET, w, MEET - 7.0, |c, y| {
+        self.moved(How::Rise, x, TOP + self.d.kit.diary.head() + i as f32 * MEET, w, MEET - 7.0, |c, y| {
             let (k, rtl) = (&c.d.kit.diary, c.m.rtl);
             let on = k.book.on(k.day);
             let (key, e) = on[i];
@@ -387,10 +465,12 @@ impl Ctx<'_> {
                 c.g.tile(x, TOP, w, h, 16.0, white(if i == 0 { 0.13 } else if c.d.hover == Some(act) { 0.10 } else { 0.05 }));
                 let name = match (i, rtl) { (0, true) => "היום", (0, _) => "Today", (_, true) => d.weekday_name(true).trim_start_matches("יום "), _ => &d.weekday_name(false)[..3] };
                 c.start(name, a + 10.0, TOP + 20.0, 13.0, 500, MUTE, w - 40.0);
+                let feast = d.holiday(rtl).filter(|_| k.heb);
+                if k.heb { c.start(feast.unwrap_or(&d.hebrew()), a + 10.0, TOP + 39.0, 12.5, 500, if feast.is_some() { c.d.hot.sun } else { MUTE }, w - 16.0); }
                 c.g.text(&d.d.to_string(), c.x(a + w - 10.0, 0.0), TOP + 19.0, 20.0, 700, if i == 0 { c.d.hot.sun } else { INK }, if rtl { At::Left } else { At::Right }, 40.0);
                 c.hit(x, TOP, w, h, act);
                 let all = k.book.on(today + i);
-                let mut y = TOP + 38.0;
+                let mut y = TOP + if k.heb { 54.0 } else { 38.0 };
                 for (n, (key, e)) in all.iter().enumerate() {
                     let two = c.g.rows(&e.title, w - 28.0, 2, 13.0, 600) > 1;
                     let eh = if two { 60.0 } else { 44.0 };
@@ -566,6 +646,14 @@ impl Ctx<'_> {
         let sub = if rtl { "תזכורת" } else { "Reminder" };
         let at = t.at.map_or(String::new(), |a| label(a, t.whole, self.d.kit.diary.now, rtl));
         self.tell("bell", hex(0xffd56b, 1.0), 16.0 + a + 8.0 + b, &t.text, "", &[sub, &at]);
+    }
+    /// Half an hour before a day of rest.
+    pub(super) fn eve(&mut self) {
+        let (Some(r), rtl, k) = (self.d.kit.diary.eve, self.m.rtl, &self.d.kit.diary) else { return };
+        let more = match (r.from - k.now, rtl) { (..=1, true) => "עוד רגע".into(), (..=1, _) => "in a moment".into(), (n, true) => format!("בעוד {n} דקות"), (n, _) => format!("in {n} minutes") };
+        let at = if rtl { format!("הדלקת נרות ב-{}", clock(r.from)) } else { format!("Candles at {}", clock(r.from)) };
+        let city = k.place.as_ref().map_or(String::new(), |p| p.name.clone());
+        self.tell("flame", self.d.hot.sun, 8.0, r.feast(rtl).unwrap_or(if rtl { "שבת" } else { "Shabbat" }), &more, &[&at, &city]);
     }
     pub(super) fn wet(&mut self) {
         let (Some((from, to, t)), rtl, now) = (self.d.kit.diary.wet, self.m.rtl, self.d.kit.diary.now) else { return };

@@ -68,6 +68,8 @@ pub struct Settings { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub click: 
     pub shelf: bool, pub list: bool, pub peek: bool, pub turn: bool, pub phone: bool, pub clips: bool, pub clips_stay: bool, pub mixer: bool,
     /// The calendar, whether by the week, and a word before a meeting; things to do, their shortcut, and reminders; the weather, and a word before rain.
     pub cal: bool, pub week: bool, pub meet: bool, pub todo: bool, pub todo_key: bool, pub mind: bool, pub sky: bool, pub wet: bool,
+    /// The Hebrew calendar beside the other one, when days of rest come in and go out, and a word half an hour before.
+    pub heb: bool, pub rests: bool, pub eve: bool,
     /// The search, and what it looks for: programs, files, settings of Windows, sums, what Noon does.
     pub find: bool, pub seeks: [bool; 5],
     /// A colour from the screen.
@@ -78,7 +80,7 @@ pub struct Settings { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub click: 
     pub order: Order, pub tiles: Tiles, pub home: bool,
     /// The widgets on the desktop. What the colour of the wallpaper reaches: them and the island, only them, nothing; and whether the big clock too.
     pub wall: bool, pub hue: u8, pub hue_clock: bool }
-impl Default for Settings { fn default() -> Self { Self { rtl: true, pill: false, tuck: Tuck::Line, click: false, volume: true, lang: true, caps: true, num: true, power: true, song: true, stay: 1, game: true, desk: true, pic: Pic::Scene("dawn"), last: "dawn", follow: false, motion: false, auto: true, card: false, large: false, sight: 1, shots: true, shot_key: true, shot_file: false, toasts: true, veil: false, hush: false, blue: true, light: true, mic: true, uses: true, bars: 0, tape: false, many: true, alone: false, wheels: [0; 2], shelf: true, list: false, peek: true, turn: true, phone: true, clips: true, clips_stay: true, mixer: true, cal: true, week: false, meet: true, todo: true, todo_key: true, mind: true, sky: true, wet: true, find: true, seeks: [true; 5], hue_key: true, notes: true, note_key: true, order: Order::default(), tiles: Tiles::default(), home: false, wall: false, hue: 0, hue_clock: false } } }
+impl Default for Settings { fn default() -> Self { Self { rtl: true, pill: false, tuck: Tuck::Line, click: false, volume: true, lang: true, caps: true, num: true, power: true, song: true, stay: 1, game: true, desk: true, pic: Pic::Scene("dawn"), last: "dawn", follow: false, motion: false, auto: true, card: false, large: false, sight: 1, shots: true, shot_key: true, shot_file: false, toasts: true, veil: false, hush: false, blue: true, light: true, mic: true, uses: true, bars: 0, tape: false, many: true, alone: false, wheels: [0; 2], shelf: true, list: false, peek: true, turn: true, phone: true, clips: true, clips_stay: true, mixer: true, cal: true, week: false, meet: true, todo: true, todo_key: true, mind: true, sky: true, wet: true, heb: true, rests: true, eve: false, find: true, seeks: [true; 5], hue_key: true, notes: true, note_key: true, order: Order::default(), tiles: Tiles::default(), home: false, wall: false, hue: 0, hue_clock: false } } }
 /// The colour of Windows' own wallpaper: which picture it is of, whether to look which one shows now, and the one that is being read; and what was done with the colour last.
 #[derive(Default)]
 struct Dye { own: Option<Tone>, of: String, look: bool, minute: u16, asks: Option<std::sync::mpsc::Receiver<Tone>>, done: Option<(u8, bool, Option<Tone>)> }
@@ -91,7 +93,7 @@ const HUES: [&str; 3] = ["all", "widgets", "none"];
 const BARS: [&str; 4] = ["bars", "wave", "dots", "off"];
 impl Settings {
     fn read(text: &str) -> Self {
-        let mut s = Self::default();
+        let (mut s, mut heb) = (Self::default(), false);
         let size = |v: &str| SIZES.iter().position(|s| *s == v).unwrap_or(0) as u8;
         for l in text.lines() {
             let Some((k, v)) = l.split_once(' ') else { continue };
@@ -141,6 +143,9 @@ impl Settings {
                 "reminders" => s.mind = on,
                 "weather" => s.sky = on,
                 "rain" => s.wet = on,
+                "hebrew-calendar" => { s.heb = on; heb = true }
+                "rest-times" => s.rests = on,
+                "rest-word" => s.eve = v == "on",
                 "pick-colour" => s.hue_key = on,
                 "notes" => s.notes = on,
                 "note-key" => s.note_key = on,
@@ -165,6 +170,8 @@ impl Settings {
             }
         }
         if let Pic::Scene(id) = s.pic { s.last = id }
+        // Until it is chosen, it goes with the language.
+        if !heb { s.heb = s.rtl }
         s
     }
     fn text(&self) -> String {
@@ -173,7 +180,7 @@ impl Settings {
         [
             ("language", if self.rtl { "he" } else { "en" }), ("shape", if self.pill { "pill" } else { "attached" }), ("rest", match self.tuck { Tuck::Line => "line", Tuck::Gone => "hidden", Tuck::Full => "full" }), ("opens", if self.click { "click" } else { "hover" }),
             ("wheel", WHEELS[self.wheels[0].min(3) as usize]), ("ctrl-wheel", WHEELS[self.wheels[1].min(3) as usize]),
-            ("messages", on(self.toasts)), ("messages-hidden", on(self.veil)), ("messages-only-here", on(self.hush)), ("music-look", if self.tape { "cassette" } else { "cover" }), ("players", on(self.many)), ("players-alone", on(self.alone)), ("bluetooth", on(self.blue)), ("brightness", on(self.light)), ("microphone", on(self.mic)), ("camera", on(self.uses)), ("shelf", on(self.shelf)), ("shelf-look", if self.list { "list" } else { "cards" }), ("peek", on(self.peek)), ("convert", on(self.turn)), ("phone", on(self.phone)), ("copies", on(self.clips)), ("copies-stay", on(self.clips_stay)), ("program-sound", on(self.mixer)), ("calendar", on(self.cal)), ("calendar-look", if self.week { "week" } else { "month" }), ("meetings", on(self.meet)), ("tasks", on(self.todo)), ("task-key", on(self.todo_key)), ("reminders", on(self.mind)), ("weather", on(self.sky)), ("rain", on(self.wet)), ("search", on(self.find)), ("search-in", &seeks), ("pick-colour", on(self.hue_key)), ("notes", on(self.notes)), ("note-key", on(self.note_key)), ("pages", &order), ("home", &tiles), ("always-home", on(self.home)), ("music-bars", BARS[self.bars.min(3) as usize]),
+            ("messages", on(self.toasts)), ("messages-hidden", on(self.veil)), ("messages-only-here", on(self.hush)), ("music-look", if self.tape { "cassette" } else { "cover" }), ("players", on(self.many)), ("players-alone", on(self.alone)), ("bluetooth", on(self.blue)), ("brightness", on(self.light)), ("microphone", on(self.mic)), ("camera", on(self.uses)), ("shelf", on(self.shelf)), ("shelf-look", if self.list { "list" } else { "cards" }), ("peek", on(self.peek)), ("convert", on(self.turn)), ("phone", on(self.phone)), ("copies", on(self.clips)), ("copies-stay", on(self.clips_stay)), ("program-sound", on(self.mixer)), ("calendar", on(self.cal)), ("calendar-look", if self.week { "week" } else { "month" }), ("meetings", on(self.meet)), ("tasks", on(self.todo)), ("task-key", on(self.todo_key)), ("reminders", on(self.mind)), ("weather", on(self.sky)), ("rain", on(self.wet)), ("hebrew-calendar", on(self.heb)), ("rest-times", on(self.rests)), ("rest-word", on(self.eve)), ("search", on(self.find)), ("search-in", &seeks), ("pick-colour", on(self.hue_key)), ("notes", on(self.notes)), ("note-key", on(self.note_key)), ("pages", &order), ("home", &tiles), ("always-home", on(self.home)), ("music-bars", BARS[self.bars.min(3) as usize]),
             ("volume", on(self.volume)), ("keyboard", on(self.lang)), ("caps", on(self.caps)), ("num", on(self.num)), ("stay", ["short", "usual", "long"][self.stay as usize]), ("power", on(self.power)), ("song", on(self.song)), ("game", on(self.game)),
             ("widgets", on(self.wall)), ("colour", HUES[self.hue as usize]), ("colour-clock", on(self.hue_clock)), ("desk", on(self.desk)), ("picture", match self.pic { Pic::Scene(id) => id, Pic::Own => "own" }), ("background", self.last), ("into-windows", on(self.follow)), ("motion", on(self.motion)), ("updates", on(self.auto)), ("card", on(self.card)), ("large", on(self.large)), ("view-large", SIZES[self.sight.min(2) as usize]), ("shots", on(self.shots)), ("shot-key", on(self.shot_key)), ("shot-file", on(self.shot_file)),
         ].iter().map(|(k, v)| format!("{k} {v}\n")).collect()
@@ -608,6 +615,9 @@ impl App {
             Want::Mind => s.mind ^= true,
             Want::Sky => s.sky ^= true,
             Want::Wet => s.wet ^= true,
+            Want::Heb => s.heb ^= true,
+            Want::Rests => s.rests ^= true,
+            Want::Eve => s.eve ^= true,
             Want::HueKey => s.hue_key ^= true,
             Want::Notes => s.notes ^= true,
             Want::NoteKey => s.note_key ^= true,
@@ -671,13 +681,13 @@ impl App {
         if (set.wall, set.rtl) != (was.wall, was.rtl) { self.widgets(n) }
         n.listen(set.shots || set.clips, set.shot_key);
         if set.clips != was.clips { self.tools.begin(n, &set, false) }
-        if (set.cal, set.week, set.sky, set.todo) != (was.cal, was.week, was.sky, was.todo) { self.day.choose(n, &set) }
+        if (set.cal, set.week, set.sky, set.todo, set.heb, set.rests) != (was.cal, was.week, was.sky, was.todo, was.heb, was.rests) { self.day.choose(n, &set) }
         // A page that came opens for a moment.
-        let page = if set.shelf && (!was.shelf || set.list != was.list) { Some(Page::Shelf) } else if set.clips && !was.clips { Some(Page::Clips) } else if set.mixer && !was.mixer { Some(Page::Sound) } else if set.cal && (!was.cal || set.week != was.week) { Some(Page::Cal) } else if set.todo && !was.todo { Some(Page::Todo) } else if set.sky && !was.sky { Some(Page::Sky) } else if set.tiles != was.tiles { Some(Page::Home) } else { None };
+        let page = if set.shelf && (!was.shelf || set.list != was.list) { Some(Page::Shelf) } else if set.clips && !was.clips { Some(Page::Clips) } else if set.mixer && !was.mixer { Some(Page::Sound) } else if set.cal && (!was.cal || set.week != was.week || set.heb && (!was.heb || set.rests != was.rests)) { Some(Page::Cal) } else if set.todo && !was.todo { Some(Page::Todo) } else if set.sky && !was.sky { Some(Page::Sky) } else if set.tiles != was.tiles { Some(Page::Home) } else { None };
         if let Some(p) = page { n.size_up(); n.m.visit(p, false, now); n.m.leave(now + 3.2); n.again() }
         // Turning a moment on shows what it looks like, and where.
         let on = |a: bool, b: bool| a && !b;
-        let show = if on(set.meet, was.meet) { Some(Hud::Meet) } else if on(set.mind, was.mind) { Some(Hud::Mind) } else if on(set.wet, was.wet) { Some(Hud::Wet) } else if on(set.volume, was.volume) || set.stay != was.stay { Some(Hud::Volume) } else if on(set.toasts, was.toasts) || set.toasts && set.veil != was.veil { Some(Hud::Toast) } else if on(set.blue, was.blue) { Some(Hud::Blue) } else if on(set.light, was.light) { Some(Hud::Light) } else if on(set.mic, was.mic) { Some(Hud::Mic) } else if on(set.uses, was.uses) { Some(Hud::Using) } else if on(set.lang, was.lang) { Some(Hud::Lang) } else if on(set.caps, was.caps) { Some(Hud::Caps) } else if on(set.num, was.num) { Some(Hud::Num) } else if on(set.power, was.power) { Some(if n.d.battery.is_some_and(|b| b.1) { Hud::Charge } else { Hud::Unplugged }) } else { None };
+        let show = if on(set.meet, was.meet) { Some(Hud::Meet) } else if on(set.mind, was.mind) { Some(Hud::Mind) } else if on(set.wet, was.wet) { Some(Hud::Wet) } else if on(set.eve, was.eve) { Some(Hud::Eve) } else if on(set.volume, was.volume) || set.stay != was.stay { Some(Hud::Volume) } else if on(set.toasts, was.toasts) || set.toasts && set.veil != was.veil { Some(Hud::Toast) } else if on(set.blue, was.blue) { Some(Hud::Blue) } else if on(set.light, was.light) { Some(Hud::Light) } else if on(set.mic, was.mic) { Some(Hud::Mic) } else if on(set.uses, was.uses) { Some(Hud::Using) } else if on(set.lang, was.lang) { Some(Hud::Lang) } else if on(set.caps, was.caps) { Some(Hud::Caps) } else if on(set.num, was.num) { Some(Hud::Num) } else if on(set.power, was.power) { Some(if n.d.battery.is_some_and(|b| b.1) { Hud::Charge } else { Hud::Unplugged }) } else { None };
         if let Some(h) = show { n.example(h) }
         if set.card != was.card {
             CARD.store(set.card, std::sync::atomic::Ordering::Relaxed);
@@ -836,7 +846,7 @@ pub fn start() -> Result<()> {
                 match e {
                     Ev::Tray => { app.menu(n); again = Some(0.0) }
                     Ev::Settings => app.settings(None),
-                    Ev::Tool(crate::view::Act::Connect(_)) => { n.shut(); app.settings(Some(prefs::DAY)) }
+                    Ev::Tool(crate::view::Act::Connect(p)) => { n.shut(); app.settings(Some(if *p == Page::Cal { prefs::DAY } else { prefs::TODO })) }
                     Ev::Hotkey(win::KEY_EDIT) => app.edit(n, None),
                     Ev::Hotkey(win::KEY_GAME) => app.play(n, 0),
                     Ev::Update => if app.update(n) { win::note(Ev::Quit); again = Some(0.0) },

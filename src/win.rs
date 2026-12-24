@@ -812,6 +812,7 @@ impl Notch {
             Hud::Meet => self.d.kit.diary.meet = Some(noon::ics::Event { start: crate::day::minutes() + 5, end: 0, title: if he { "סקירת עיצוב" } else { "Design review" }.into(), place: "Google Meet".into(), link: Some(String::new()), whole: false }),
             Hud::Mind => self.d.kit.diary.mind = Some(noon::tasks::Task { text: if he { "להתקשר למוסך" } else { "Call the garage" }.into(), at: Some(crate::day::minutes()), ..Default::default() }),
             Hud::Wet => { let at = crate::day::minutes(); self.d.kit.diary.wet = Some((at + 20, at + 110, 13.0)) }
+            Hud::Eve => { let k = &mut self.d.kit.diary; let at = crate::day::minutes(); k.eve = Some(noon::feast::Rest { from: at + 30, ..k.rest.unwrap_or(noon::feast::Rest { first: 2, last: 2, from: 0, to: 0 }) }) }
             Hud::Mic => self.d.hushed = self.audio.as_ref().and_then(|a| a.hushed()).unwrap_or(false),
             _ => {}
         }

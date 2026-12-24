@@ -33,6 +33,8 @@ impl Date {
     pub fn weekday(self) -> usize { (self.days() + 4).rem_euclid(7) as usize }
     pub fn weekday_name(self, he: bool) -> &'static str { let n = DAYS[self.weekday()]; if he { n.0 } else { n.1 } }
     pub fn month_name(self, he: bool) -> &'static str { let n = MONTHS[(self.m as usize).clamp(1, 12) - 1]; if he { n.0 } else { n.1 } }
+    /// One letter for the day of the week, or three.
+    pub fn letter(self, he: bool) -> &'static str { if he { LETTERS[self.weekday()] } else { &self.weekday_name(false)[..3] } }
     /// The short form in the notch header.
     pub fn brief(self, he: bool) -> String { if he { format!("{} {}.{}", LETTERS[self.weekday()], self.d, self.m) } else { format!("{} {} {}", &self.weekday_name(false)[..3], self.d, &self.month_name(false)[..3]) } }
     /// Every way the desktop can write the date.
@@ -51,6 +53,12 @@ impl Date {
     }
     /// י״ג בטבת
     pub fn hebrew(self) -> String { let (_, m, d) = self.to_hebrew(); format!("{} ב{}", letters(d), m) }
+    /// Only its day, as small as under a number in a month. The first one is the name of its month.
+    pub fn small_hebrew(self) -> String { let (_, m, d) = self.to_hebrew(); if d == 1 { m.split(' ').next().unwrap_or(m).into() } else { letters(d) } }
+    /// The year without its thousands: תשפ״ז
+    pub fn hebrew_year(self) -> String { letters(self.to_hebrew().0.rem_euclid(1000) as u32) }
+    /// A feast on which no work is done, in Israel.
+    pub fn solemn(self) -> bool { let (_, m, d) = self.to_hebrew(); matches!((m, d), ("תשרי", 1 | 2 | 10 | 15 | 22) | ("ניסן", 15 | 21) | ("סיוון", 6)) }
     /// The feast or day of remembrance, as it is kept in Israel.
     pub fn holiday(self, he: bool) -> Option<&'static str> {
         let (_, m, d) = self.to_hebrew();
@@ -97,11 +105,15 @@ fn new_year(y: i64) -> i64 {
     let (a, b, c) = (delay(y - 1), delay(y), delay(y + 1));
     -1373428 + b + if c - b == 356 { 2 } else if b - a == 382 { 1 } else { 0 } + 1
 }
-/// Numbers up to 30 as Hebrew letters.
+/// Numbers below a thousand as Hebrew letters.
 fn letters(n: u32) -> String {
-    let one = |i: u32| ["", "א", "ב", "ג", "ד", "ה", "ו", "ז", "ח", "ט"][i as usize];
-    let ten = |i: u32| ["", "י", "כ", "ל"][i as usize];
-    match n { 15 => "ט״ו".into(), 16 => "ט״ז".into(), n if n % 10 == 0 => format!("{}׳", ten(n / 10)), n if n < 10 => format!("{}׳", one(n)), n => format!("{}״{}", ten(n / 10 % 4), one(n % 10)) }
+    let mut s = String::new();
+    let mut left = n;
+    for (v, c) in [(400, 'ת'), (300, 'ש'), (200, 'ר'), (100, 'ק'), (90, 'צ'), (80, 'פ'), (70, 'ע'), (60, 'ס'), (50, 'נ'), (40, 'מ'), (30, 'ל'), (20, 'כ')] { while left >= v { s.push(c); left -= v } }
+    // Two of them are never written the plain way.
+    match left { 15 => s.push_str("טו"), 16 => s.push_str("טז"), _ => { if left >= 10 { s.push('י'); left -= 10 } if left > 0 { s.push(['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז', 'ח', 'ט'][left as usize - 1]) } } }
+    let last = s.pop().map(String::from).unwrap_or_default();
+    if s.is_empty() { format!("{last}׳") } else { format!("{s}״{last}") }
 }
 
 #[cfg(test)]
@@ -114,6 +126,9 @@ mod tests {
         assert_eq!(d.write(4, true), "יום רביעי, י״ג בטבת");
         assert_eq!(d.brief(true), "ד׳ 23.12");
         assert_eq!(Date { y: 2023, m: 9, d: 16 }.hebrew(), "א׳ בתשרי");
+        assert_eq!((d.hebrew_year(), Date { y: 2030, m: 1, d: 1 }.hebrew_year(), Date { y: 2024, m: 10, d: 2 }.hebrew_year()), ("תשפ״ז".into(), "תש״צ".into(), "תשפ״ד".into()));
+        assert_eq!([(23, 12), (10, 12), (25, 12)].map(|(a, m)| Date { y: 2026, m, d: a }.small_hebrew()), ["י״ג", "ל׳", "ט״ו"]);
+        assert_eq!(Date { y: 2024, m: 3, d: 11 }.small_hebrew(), "אדר");
         assert_eq!(Date { y: 2024, m: 3, d: 24 }.hebrew(), "י״ד באדר ב׳");
     }
     #[test]

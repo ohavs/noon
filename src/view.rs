@@ -538,6 +538,7 @@ impl Ctx<'_> {
             Hud::Meet => self.meet(),
             Hud::Mind => self.mind(),
             Hud::Wet => self.wet(),
+            Hud::Eve => self.eve(),
             Hud::Aim => {
                 let (word, end) = if rtl { ("לוחצים על הצבע", "Esc לביטול") } else { ("Click the colour", "Esc to stop") };
                 let (a, b) = (self.g.width(word, 15.0, 600), self.g.width(end, 13.0, 500));

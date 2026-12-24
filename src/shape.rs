@@ -111,7 +111,7 @@ pub fn arc(from: P, seg: Seg) -> Vec<Seg> {
 pub fn svg(d: &str) -> Vec<Seg> {
     let b = d.as_bytes();
     let (mut i, mut out) = (0, Vec::new());
-    let (mut cur, mut start, mut ctl): (P, P, Option<P>) = ((0.0, 0.0), (0.0, 0.0), None);
+    let (mut cur, mut start, mut ctl, mut turn): (P, P, Option<P>, Option<P>) = ((0.0, 0.0), (0.0, 0.0), None, None);
     let mut cmd = b'M';
     let skip = |i: &mut usize| while *i < b.len() && (b[*i] == b' ' || b[*i] == b',') { *i += 1 };
     let num = |i: &mut usize| -> f32 {
@@ -140,7 +140,7 @@ pub fn svg(d: &str) -> Vec<Seg> {
         let rel = cmd.is_ascii_lowercase();
         let o = if rel { cur } else { (0.0, 0.0) };
         let pt = |i: &mut usize| { let x = num(i); (o.0 + x, o.1 + num(i)) };
-        let mut keep = None;
+        let (mut keep, mut bend) = (None, None);
         match cmd.to_ascii_uppercase() {
             b'M' => { cur = pt(&mut i); start = cur; out.push(M(cur)); cmd = if rel { b'l' } else { b'L' } }
             b'L' => { cur = pt(&mut i); out.push(L(cur)) }
@@ -148,12 +148,19 @@ pub fn svg(d: &str) -> Vec<Seg> {
             b'V' => { cur.1 = o.1 + num(&mut i); out.push(L(cur)) }
             b'C' => { let (a, c) = (pt(&mut i), pt(&mut i)); cur = pt(&mut i); out.push(C(a, c, cur)); keep = Some(c) }
             b'S' => { let a = ctl.map_or(cur, |k| (2.0 * cur.0 - k.0, 2.0 * cur.1 - k.1)); let c = pt(&mut i); cur = pt(&mut i); out.push(C(a, c, cur)); keep = Some(c) }
-            b'Q' => { let a = pt(&mut i); cur = pt(&mut i); out.push(Q(a, cur)) }
+            // Curves with one handle become ones with two: not everything that draws an outline knows them.
+            b'Q' | b'T' => {
+                let (from, a) = (cur, if cmd.eq_ignore_ascii_case(&b'Q') { pt(&mut i) } else { turn.map_or(cur, |k| (2.0 * cur.0 - k.0, 2.0 * cur.1 - k.1)) });
+                cur = pt(&mut i);
+                let near = |p: P| (p.0 + (a.0 - p.0) * 2.0 / 3.0, p.1 + (a.1 - p.1) * 2.0 / 3.0);
+                out.push(C(near(from), near(cur), cur));
+                bend = Some(a);
+            }
             b'A' => { let r = (num(&mut i), num(&mut i)); let rot = num(&mut i); let (lg, sw) = (flag(&mut i), flag(&mut i)); cur = pt(&mut i); out.push(A(r, rot, lg, sw, cur)) }
             b'Z' => { out.push(Z); cur = start }
             _ => break,
         }
-        ctl = keep;
+        (ctl, turn) = (keep, bend);
     }
     out
 }
@@ -198,10 +205,16 @@ mod tests {
         for (n, d) in crate::icons::ICONS {
             let s = svg(d);
             assert!(s.len() > 1, "{n}");
+            assert!(d.chars().all(|c| !c.is_ascii_alphabetic() || "MLHVCSQTAZ".contains(c.to_ascii_uppercase())), "{n} has a curve that is not known");
             for p in ends(&s) {
                 assert!((-0.5..=24.5).contains(&p.0) && (-0.5..=24.5).contains(&p.1), "{n}: {p:?}");
             }
         }
+    }
+    #[test]
+    fn a_smooth_curve_goes_on_from_the_one_before() {
+        let s = svg("M12 3q1 4 4 6.5t3 5.5");
+        assert!(matches!(s[2], C(a, b, p) if (a.0 - 18.0).abs() < 1e-4 && (b.1 - 13.0).abs() < 1e-4 && p == (19.0, 15.0)), "{:?}", ends(&s));
     }
     #[test]
     fn neck_breaks_when_the_drop_is_far() {

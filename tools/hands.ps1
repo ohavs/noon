@@ -39,9 +39,9 @@ function Mem($id) {
   '{0:N1} MB (all {1:N1} MB, with shared parts {2:N1} MB)' -f ($w / 1MB), ($p.PrivateMemorySize64 / 1MB), ($p.WorkingSet64 / 1MB)
 }
 # Where something in the settings window is on screen.
-function Pref($x, $y) { Point ([int]($mid - 405 + 40 + $x)) ([int]([U]::GetSystemMetrics(1) / 2 - 316 + 40 + $y)); Start-Sleep -Milliseconds 300; Click; Start-Sleep -Milliseconds 900 }
+function Pref($x, $y) { Point ([int]($mid - 405 + 40 + $x)) ([int]([U]::GetSystemMetrics(1) / 2 - 368 + 40 + $y)); Start-Sleep -Milliseconds 300; Click; Start-Sleep -Milliseconds 900 }
 # A page of the settings, by its line in the list.
-function Page($name) { Pref 640 (91.5 + 28 * [array]::IndexOf(@('general', 'island', 'pages', 'day', 'music', 'alerts', 'messages', 'shots', 'files', 'tools', 'search', 'desktop', 'widgets', 'game', 'about'), $name)) }
+function Page($name) { Pref 640 (91.5 + 28 * [array]::IndexOf(@('general', 'island', 'pages', 'day', 'todo', 'music', 'alerts', 'messages', 'shots', 'files', 'tools', 'search', 'desktop', 'widgets', 'game', 'about'), $name)) }
 # The background editor is as large as the screen.
 function Large($x, $y) { Point $x $y; Start-Sleep -Milliseconds 300; Click; Start-Sleep -Milliseconds 1500 }
 function Wide($class) { $r = New-Object U+R; [U]::GetWindowRect([U]::FindWindow($class, 'Noon'), [ref]$r) | Out-Null; ($r.r - $r.l) -ge [U]::GetSystemMetrics(0) - 4 }
