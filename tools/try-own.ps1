@@ -1,0 +1,69 @@
+# A picture of the user's own on a real Windows: chosen in the window for files, the slider, saving, and the clock inside Windows' own wallpaper.
+param([string]$Exe, [string]$Out)
+. "$PSScriptRoot/hands.ps1"
+$Out = (Resolve-Path $Out).Path
+Add-Type 'using System; using System.Runtime.InteropServices; using System.Text; public class W { [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool SystemParametersInfo(uint a, uint b, string c, uint d); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n); }'
+function Note($what, $value) { "${what}: $value" | Tee-Object "$Out/own.txt" -Append }
+function Await($what, $seconds, [scriptblock]$is) {
+  $t = [Diagnostics.Stopwatch]::StartNew(); while (!(& $is) -and $t.ElapsedMilliseconds -lt $seconds * 1000) { Start-Sleep -Milliseconds 100 }
+  Note $what ('{0:N1} s' -f ($t.ElapsedMilliseconds / 1000)); if ($t.ElapsedMilliseconds -ge $seconds * 1000) { $script:bad += "${what}: never" }
+}
+function Front { $s = [Text.StringBuilder]::new(99); [W]::GetClassName([U]::GetForegroundWindow(), $s, 99) | Out-Null; "$s" }
+function Log($what) { @(Select-String $what "$data\log.txt").Count }
+function Drag($x0, $x1, $y, [scriptblock]$meanwhile) {
+  Easel $x0 $y; [U]::mouse_event(2, 0, 0, 0, 0); foreach ($i in 0..40) { Easel2 ($x0 + ($x1 - $x0) * $i / 40) $y }
+  if ($meanwhile) { & $meanwhile }; [U]::mouse_event(4, 0, 0, 0, 0); Start-Sleep -Milliseconds 300
+}
+# Two photos in the public domain, as somebody would have them among their pictures.
+$mine = "$env:USERPROFILE\Pictures"; New-Item -ItemType Directory -Force $mine | Out-Null
+foreach ($n in 'mesa', 'wren', 'lake') {
+  $b = (Invoke-WebRequest "https://raw.githubusercontent.com/ohavs/noon/backgrounds/1/$n.pack").Content
+  $s = [BitConverter]::ToInt32($b, 6); [IO.File]::WriteAllBytes("$mine\$n.jpg", $b[18..(17 + $s)])
+}
+(Start-Process $Exe '--install', '--quiet' -PassThru -Wait).ExitCode | Out-Null
+$run = Start-Process $noon '--startup' -PassThru; Start-Sleep 14; Note 'Resting before' (Mem $run.Id)
+
+# The first one: what tells near from far has to be fetched too.
+Start-Process $noon; Start-Sleep 2; Pref 640 395; Pref 272 231; Start-Sleep 3
+Easel 1114 585; Click; Start-Sleep 1; Shot 'n-asks'
+Easel 761 376; Click; Await 'The window for files after' 15 { (Front) -eq '#32770' }; Start-Sleep 1
+[System.Windows.Forms.Clipboard]::SetText("$mine\mesa.jpg"); Keys 0x11, 0x56; Start-Sleep 1; Shot 'n-files'; Keys 0x0D
+$most = 0; $t = [Diagnostics.Stopwatch]::StartNew(); $seen = $false
+while (!(Test-Path "$data\pictures\my1.txt") -and $t.ElapsedMilliseconds -lt 90000) {
+  Get-Process Noon -ErrorAction SilentlyContinue | Where-Object Id -ne $run.Id | ForEach-Object { $most = [Math]::Max($most, $_.PeakPagedMemorySize64) }
+  if (!$seen -and $t.ElapsedMilliseconds -gt 1500) { $seen = $true; Shot 'n-coming' }; Start-Sleep -Milliseconds 100
+}
+Note 'The first picture ready after' ('{0:N1} s' -f ($t.ElapsedMilliseconds / 1000)); Note 'Memory of the short second one, at most' ('{0:N0} MB' -f ($most / 1MB))
+if (!(Test-Path "$data\pictures\my1.txt")) { $bad += 'the picture never came' }
+Start-Sleep 4; Shot 'n-here'; Note 'The editor with it' (Mem $run.Id)
+if (@(Get-Process Noon -ErrorAction SilentlyContinue).Count -ne 1) { $bad += 'the second one stayed' }
+
+# Where the clock stands, and mist.
+$cpu = (Get-Process -Id $run.Id).CPU
+Drag 110 62 150 { Shot 'n-inside-moving' }; Start-Sleep 3; Shot 'n-inside'
+Drag 62 300 150 { Shot 'n-front-moving' }; Start-Sleep 3; Shot 'n-front'
+Note 'Processor for both ways' ('{0:N1} s' -f ((Get-Process -Id $run.Id).CPU - $cpu))
+Drag 300 70 150; Start-Sleep 3; Drag 310 150 206; Start-Sleep 2; Shot 'n-mist'
+$was = Log 'desktop layer:'; Easel 267 34; Click; Await 'Cut again and on the desktop after' 40 { (Log 'my1: cut at') -ge 1 -and (Log 'desktop layer:') -gt $was }
+if (!(Select-String '^picture my1$' "$data\settings.txt" -Quiet)) { $bad += 'it was not saved' }
+Start-Sleep 2; Shot 'n-saved'; Easel 34 34; Click; Start-Sleep 3; Shot 'n-desktop'
+if ([U]::FindWindow('NoonBackgrounds', 'Noon') -ne [IntPtr]::Zero) { $bad += 'the background editor did not close' }
+Start-Sleep 26; Note 'Resting with it' (Mem $run.Id)
+
+# Windows' own wallpaper with the clock in it.
+[W]::SystemParametersInfo(20, 0, "$mine\wren.jpg", 3) | Out-Null; Start-Sleep 2
+Start-Process $noon; Start-Sleep 2; Pref 640 395; Pref 75 200; Start-Sleep 2; Shot 'n-windows-plain'; Pref 63 360; Start-Sleep 1; Shot 'n-switch'
+Await 'In the wallpaper after' 60 { Test-Path "$data\pictures\my.follow" }; Start-Sleep 5; Shot 'n-switched'; Keys 0x1B; Start-Sleep 2; Shot 'n-windows'
+Start-Sleep 26; Note 'Resting, in the wallpaper' (Mem $run.Id)
+# Windows shows another one while Noon is closed.
+[U]::PostMessage([U]::FindWindow('Noon', 'Noon input'), 0x10, 0, 0) | Out-Null; if (!$run.WaitForExit(5000)) { $bad += 'it did not close' }
+[W]::SystemParametersInfo(20, 0, "$mine\lake.jpg", 3) | Out-Null; Start-Sleep 1
+$run = Start-Process $noon '--startup' -PassThru; Await 'The new wallpaper after' 60 { (Get-Content "$data\pictures\my.follow" -Raw) -match 'lake\.jpg' }
+Start-Sleep 6; Shot 'n-windows-new'; if (Test-Path "$data\pictures\my2.pack") { $bad += 'the one before stayed' }
+Start-Sleep 24; Note 'Resting after a new start' (Mem $run.Id)
+if ($run.HasExited) { $bad += "it ended by itself, code $($run.ExitCode)" }
+Copy-Item "$data\log.txt" "$Out/own-log.txt"; Get-Content "$data\log.txt"
+Start-Process $noon '--uninstall', '--quiet' -Wait
+if (Test-Path "$data\pictures") { $bad += "pictures stayed after uninstalling: $(Get-ChildItem "$data\pictures" -Name)" }
+foreach ($n in 'mesa', 'wren', 'lake') { if (!(Test-Path "$mine\$n.jpg")) { $bad += "the user's own file $n is gone" } }
+if ($bad) { "FAILED: $($bad -join ', ')"; exit 1 } else { 'All good.' }

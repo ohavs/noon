@@ -853,7 +853,7 @@ impl Pen {
         let bx = if self.he { x + 13.0 } else { x + w - 13.0 - room };
         let (tx, at) = if self.he { (bx + room, At::Right) } else { (bx, At::Left) };
         if let Some(s) = noon::scene::scene(f.set.last) { g.text(self.t(s.he, s.en), tx, y + 25.0, 14.5, 600, INK, at, room); }
-        g.text(self.t("26 לבחירה, וגם תמונה שלך", "26 to choose from, or your own"), tx, y + 45.0, 12.5, 400, MUTE, at, room);
+        g.text(self.t("26 רקעים, או משלך", "26, or your own"), tx, y + 45.0, 12.5, 400, MUTE, at, room);
         let over = self.hover == Some(Want::Scenes);
         g.bar(bx, y + h - 13.0 - 36.0, room, 36.0, 14.0, if over { WHITE } else { hex(0xf0f1f4, 1.0) });
         g.text(self.t("בחירה ועריכה", "Choose and edit"), bx + room / 2.0, y + h - 31.0, 13.5, 600, DARK, At::Mid, room);

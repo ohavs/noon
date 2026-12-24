@@ -54,7 +54,7 @@ Start-Sleep 1; Shot '4-closed'
 Start-Process $noon; Start-Sleep 2; Pref 640 395; Pref 272 231; Start-Sleep 2; Shot '7-backgrounds'
 if ([U]::FindWindow('NoonBackgrounds', 'Noon') -eq [IntPtr]::Zero) { $bad += 'the background editor did not open' }
 Note 'Backgrounds open' (Mem $run.Id)
-Easel 688 585; Click; $t = [Diagnostics.Stopwatch]::StartNew()
+Easel 540 585; Click; $t = [Diagnostics.Stopwatch]::StartNew()
 # Save can be pressed as soon as the photo is there. Until then, and without it, the desktop stays.
 Start-Sleep -Milliseconds 1200; if (Select-String '^picture dolomites$' "$data\settings.txt" -Quiet) { $bad += 'a background went to the desktop without saving' }
 Easel 267 34; while (!(Select-String '^picture dolomites$' "$data\settings.txt" -Quiet) -and $t.ElapsedMilliseconds -lt 20000) { Click; Start-Sleep -Milliseconds 700 }
