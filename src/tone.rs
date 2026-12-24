@@ -5,10 +5,10 @@
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Tone { pub hue: f32, pub strong: bool }
 impl Tone {
-    /// Red, green and blue (0 to 1) of this hue at a lightness; `c` is how colourful, 0.1 is a lot. Never leaves what a screen can show.
-    pub fn at(&self, l: f32, c: f32) -> [f32; 3] {
-        let (s, k) = (self.hue.to_radians().sin_cos(), if self.strong { 1.0 } else { 0.12 });
-        let mut c = c * k;
+    /// Red, green and blue (0 to 1) of this hue at a lightness. How colourful: `part` of what the picture has, and `more`; 0.1 together is a lot. Never leaves what a screen can show.
+    pub fn at(&self, l: f32, part: f32, more: f32) -> [f32; 3] {
+        let s = self.hue.to_radians().sin_cos();
+        let mut c = part * if self.strong { 0.075 } else { 0.008 } + more;
         loop { let p = rgb(l, c * s.1, c * s.0); if c < 0.002 || p.iter().all(|v| (-0.001..=1.001).contains(v)) { return p.map(|v| v.clamp(0.0, 1.0)) } c *= 0.94 }
     }
     pub fn write(&self) -> String { format!("{} {}", self.hue.round(), self.strong as u8) }
@@ -57,12 +57,12 @@ mod tests {
     #[test]
     fn grey_stays_grey() {
         let t = of(&flat([120, 121, 122], 500)); assert!(!t.strong);
-        let c = t.at(0.4, 0.08); assert!(c.iter().fold(0f32, |a, b| a.max(*b)) - c.iter().fold(1f32, |a, b| a.min(*b)) < 0.06, "{c:?}");
+        let c = t.at(0.4, 1.0, 0.0); assert!(c.iter().fold(0f32, |a, b| a.max(*b)) - c.iter().fold(1f32, |a, b| a.min(*b)) < 0.06, "{c:?}");
         assert!(!of(&[]).strong);
     }
     #[test]
     fn every_hue_can_be_shown_and_read_back() {
-        for h in 0..36 { for l in [0.2, 0.5, 0.95] { let t = Tone { hue: h as f32 * 10.0, strong: true }; let c = t.at(l, 0.12); let [m, a, b] = lab(c[0], c[1], c[2]);
+        for h in 0..36 { for l in [0.2, 0.5, 0.95] { let t = Tone { hue: h as f32 * 10.0, strong: true }; let c = t.at(l, 1.0, 0.045); let [m, a, b] = lab(c[0], c[1], c[2]);
             assert!((m - l).abs() < 0.03, "{h} {l} {m}"); if a.hypot(b) > 0.03 { let d = (b.atan2(a).to_degrees() - t.hue).rem_euclid(360.0); assert!(d < 6.0 || d > 354.0, "{h} {l} {d}") } } }
         let t = Tone { hue: 211.0, strong: true }; assert_eq!(Tone::read(&t.write()), Some(t)); assert_eq!(Tone::read("x 1"), None); assert_eq!(Tone::read("400 1"), None);
     }

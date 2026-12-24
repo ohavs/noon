@@ -55,7 +55,16 @@ pub struct Data {
     pub blue: Option<crate::ears::Blue>, pub around: Vec<crate::ears::Near>, pub light: Spring, pub hushed: bool, pub uses: Vec<noon::gear::Use>, pub sample: bool,
     /// The pages that can be left out.
     pub kit: kit::Kit,
+    pub hot: Hot,
     pub hover: Option<Act>, pub down: Option<Act>,
+}
+/// What stands out in the island: orange, or the colour of the wallpaper. Then the words on a faint ground of it, and the dots on it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Hot { pub sun: Rgba, pub pale: Rgba, pub deep: Rgba, pub own: bool }
+impl Default for Hot { fn default() -> Self { Self { sun: hex(0xff9a62, 1.0), pale: hex(0xffc09b, 1.0), deep: hex(0xe06a2c, 1.0), own: false } } }
+impl Hot { pub fn of(t: &noon::tone::Tone) -> Self { let c = |[r, g, b]: [f32; 3]| [r, g, b, 1.0]; Self { sun: c(t.at(0.8, 1.0, 0.055)), pale: c(t.at(0.89, 1.0, 0.0)), deep: c(t.at(0.55, 1.0, 0.055)), own: true } }
+    /// What a tile or a chosen page lies on.
+    pub fn ground(&self, a: f32) -> Rgba { if self.own { let s = self.sun; [0.5 + s[0] * 0.5, 0.5 + s[1] * 0.5, 0.5 + s[2] * 0.5, a * 1.3] } else { white(a) } }
 }
 /// Green for the camera, orange for the microphone alone.
 pub fn lamp(uses: &[noon::gear::Use]) -> Rgba { if uses.iter().any(|u| u.cam) { GREEN } else { hex(0xffa042, 1.0) } }
@@ -71,13 +80,13 @@ impl Data {
             View::Page(Page::Focus) | View::Rest(Rest::Timer) | View::Hud(Hud::TimerDone) => TIMER,
             View::Hud(Hud::LowBattery) => RED,
             View::Hud(Hud::Light) => hex(0xffd38a, 1.0),
-            View::Page(Page::Cal) | View::Hud(Hud::Meet) => day::SUN,
+            View::Page(Page::Cal) | View::Hud(Hud::Meet) => self.hot.sun,
             View::Hud(Hud::Mind) => hex(0xffd56b, 1.0),
             View::Hud(Hud::Wet) | View::Page(Page::Sky) => hex(0x8fc3ff, 1.0),
             View::Page(Page::Todo) => GREEN,
-            View::Hud(Hud::Drop) | View::Page(Page::Shelf | Page::Clips) => hex(0x8fb4ff, 1.0),
+            View::Hud(Hud::Drop) | View::Page(Page::Shelf | Page::Clips) => if self.hot.own { self.hot.sun } else { hex(0x8fb4ff, 1.0) },
             View::Hud(_) => GREEN,
-            _ => self.media.as_ref().map_or(hex(0x8fb4ff, 1.0), |m| m.tint),
+            _ => self.media.as_ref().map_or(if self.hot.own { self.hot.sun } else { hex(0x8fb4ff, 1.0) }, |m| m.tint),
         }
     }
 }
@@ -190,7 +199,7 @@ impl Ctx<'_> {
             let x = self.x(a, w);
             let hot = self.d.hover == Some(Act::Go(p));
             let sky = self.v == View::Page(Page::Sky) && self.d.kit.diary.sky.is_some() && self.d.kit.diary.place.is_some();
-            self.g.bar(x, 11.0, w, 28.0, 14.0, if sky { hex(0x000000, 0.24 * on.clamp(0.0, 1.0)) } else { white(0.13 * on.clamp(0.0, 1.0)) });
+            self.g.bar(x, 11.0, w, 28.0, 14.0, if sky { hex(0x000000, 0.24 * on.clamp(0.0, 1.0)) } else if self.d.hot.own { fade(self.d.hot.sun, 0.36 * on.clamp(0.0, 1.0)) } else { white(0.13 * on.clamp(0.0, 1.0)) });
             let c = if on > 0.5 || hot { WHITE } else if sky { white(0.85) } else { MUTE };
             self.g.icon(icon, self.x(a + 8.5, 15.0), 17.5, 15.0, c, false);
             if on > 0.15 { self.start(label, a + 29.5, 25.0, 12.5, 600, fade(c, ((on - 0.15) / 0.85).clamp(0.0, 1.0)), tw * on.min(1.0) + 1.0); }
@@ -562,7 +571,7 @@ impl Ctx<'_> {
             }
             Hud::Count => {
                 let x = self.x(14.0, 30.0);
-                self.piece(How::Pop, x + 15.0, 26.0, |c| { c.g.ring(x, 11.0, 30.0, c.d.count / 3.0, 3.0, hex(0xff9a62, 1.0), white(0.18)); c.g.text(&format!("{:.0}", c.d.count.max(0.01).ceil()), x + 15.0, 26.0, 14.0, 700, INK, At::Mid, 30.0); });
+                self.piece(How::Pop, x + 15.0, 26.0, |c| { c.g.ring(x, 11.0, 30.0, c.d.count / 3.0, 3.0, c.d.hot.sun, white(0.18)); c.g.text(&format!("{:.0}", c.d.count.max(0.01).ceil()), x + 15.0, 26.0, 14.0, 700, INK, At::Mid, 30.0); });
                 self.piece(How::Rise, self.x(110.0, 0.0), 26.0, |c| { c.start(if rtl { "הצילום עוד רגע" } else { "Get ready" }, 56.0, 26.0, 14.5, 600, INK, 140.0); });
                 let x = self.x(self.w - 46.0, 36.0);
                 self.piece(How::Rise, x + 18.0, 26.0, |c| c.button("x", x + 18.0, 26.0, 34.0, 16.0, Act::Cancel));

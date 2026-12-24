@@ -370,7 +370,7 @@ impl Notch {
         let d = Data {
             clock: String::new(), date: String::new(), weekday: String::new(), day: String::new(), month: String::new(), hebrew: String::new(), battery, volume, shown_volume: Spring::new(volume), muted,
             lang: Default::default(), caps: locks.0, num: locks.1, game: false, media: None, timer: Timer { total: 600.0, left: 600.0, run: false, mode: 0 }, odo: [Spring::new(1.0), Spring::new(0.0), Spring::new(0.0), Spring::new(0.0)],
-            eq: [0.0; 5], update: None, note: ("check", String::new()), shots: vec![], way: 0, count: 0.0, done: (false, false), hover: None, down: None,
+            eq: [0.0; 5], update: None, note: ("check", String::new()), shots: vec![], way: 0, count: 0.0, done: (false, false), hot: Default::default(), hover: None, down: None,
             bars: [0.0; crate::listen::BARS], look: how.look, pile: Default::default(), sign: None, code: None, copied: false, veil: how.veil, blue: None, around: vec![], light: Spring::new(0.5), hushed: false, uses: vec![], sample: false, kit: Default::default(),
         };
         let mut n = Self {
@@ -420,6 +420,8 @@ impl Notch {
         self.dirty = true;
         self.touch();
     }
+    /// The colour of what stands out.
+    pub fn dye(&mut self, hot: crate::view::Hot) { if self.d.hot != hot { self.d.hot = hot; if !self.asleep() { self.again() } } }
     pub fn asleep(&self) -> bool { self.stage.is_none() }
     /// Something large was just closed: give its memory back soon.
     pub fn tidy(&mut self) { self.trim_at = Some(self.now() + 1.0) }

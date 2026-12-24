@@ -4,6 +4,7 @@ use crate::dates::Date;
 use crate::ics::Event;
 use crate::sky::{self, Sky};
 use crate::tasks::{Tasks, clock, label};
+use crate::tone::Tone;
 use crate::widget::{Box4, GAP, Kind, U};
 use std::f32::consts::TAU;
 
@@ -17,6 +18,12 @@ const LOW: Ink = hex(0xff8276, 1.0);
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Paint { pub card: Ink, pub soft: Ink, pub hot: Ink, pub dark: Ink }
 impl Default for Paint { fn default() -> Self { Self { card: hex(0x11141c, 0.92), soft: white(0.8), hot: hex(0xff9a62, 1.0), dark: hex(0x14100e, 1.0) } } }
+impl Paint {
+    /// The same in one colour of the wallpaper.
+    pub fn of(t: &Tone) -> Self { let c = |[r, g, b]: [f32; 3], a| [r, g, b, a]; Self { card: c(t.at(0.36, 1.0, 0.0), 0.94), soft: c(t.at(0.92, 0.35, 0.0), 0.88), hot: c(t.at(0.84, 1.0, 0.05), 1.0), dark: c(t.at(0.2, 0.4, 0.0), 1.0) } }
+    /// On the way from one to another.
+    pub fn toward(&self, to: &Self, p: f32) -> Self { let m = |a: Ink, b: Ink| std::array::from_fn(|i| a[i] + (b[i] - a[i]) * p); Self { card: m(self.card, to.card), soft: m(self.soft, to.soft), hot: m(self.hot, to.hot), dark: m(self.dark, to.dark) } }
+}
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Side { Left, Mid, Right }

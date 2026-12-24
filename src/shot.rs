@@ -32,7 +32,7 @@ pub fn sample(g: &Gfx, view: &str, he: bool) -> Data {
         media: music.then(|| Media { title: "אור ראשון".into(), artist: "להקת הבוקר".into(), pos: 74.0, dur: 214.0, playing: true, art: cover.as_ref().and_then(|c| g.bitmap(c).ok()), tint }),
         timer: Timer { total: 1500.0, left: if matches!(view, "line" | "l_music") { 1500.0 } else { 1104.0 }, run: !matches!(view, "line" | "l_music"), mode: 0 }, odo: [Spring::new(1.0), Spring::new(8.0), Spring::new(2.0), Spring::new(4.0)],
         eq: [0.5, 0.9, 0.6, 1.0, 0.4],
-        update: matches!(view, "h_update" | "focus").then(|| "0.2.0".into()), note: ("check", "עודכן לגרסה 0.2.0".into()), shots: shots(g, view), way: 0, count: 2.4, done: (true, view == "h_shots"), hover: None, down: None,
+        update: matches!(view, "h_update" | "focus").then(|| "0.2.0".into()), note: ("check", "עודכן לגרסה 0.2.0".into()), shots: shots(g, view), way: 0, count: 2.4, done: (true, view == "h_shots"), hover: None, down: None, hot: Default::default(),
         // A song in the middle of a loud moment.
         bars: std::array::from_fn(|i| { let p = i as f32 / 33.0; (0.95 - 0.55 * p) * (0.45 + 0.55 * (i as f32 * 1.9).sin().abs()) * if i < 5 { 1.0 } else { 0.8 } }),
         look: match view { "music_wave" | "r_wave" => 1, "music_dots" | "r_dots" => 2, _ => 0 }, pile: pile(view), sign: None, copied: view == "t_copied", veil: view == "t_veil",

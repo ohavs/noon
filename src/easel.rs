@@ -109,6 +109,8 @@ pub struct Easel {
     list: Vec<&'static Scene>, way: Option<(Receiver<Step>, Step)>, news: Option<(&'static str, f64)>,
     /// A front that is being cut finely, and whether the one that is seen is only about right.
     cutting: Option<Receiver<(f32, Sheet, Sheet)>>, coarse: bool,
+    /// White letters get the colour of the picture.
+    pub dye: bool,
     all: Vec<u8>, over: Vec<u8>, out: Vec<u8>, shot: Option<ID2D1Bitmap1>, was: Option<ID2D1Bitmap1>, turned: f64, begun: f64,
     hits: Vec<(Act, [f32; 4])>, hover: Option<Act>, down: Option<Act>, hold: Option<Hold>, at: (f32, f32), knobs: Vec<(Act, f32)>, view: [f32; 4], pressed: Option<(Instant, f32, f32, bool)>,
     word: Option<ID2D1Bitmap1>, small: Vec<Option<ID2D1Bitmap1>>, dots: Vec<(&'static str, ID2D1Bitmap1)>, faces: Vec<(usize, IDWriteTextLayout, [f32; 4])>,
@@ -134,10 +136,10 @@ impl Easel {
             let (w, h) = (r.right - r.left, r.bottom - r.top);
             let c = Canvas::new(&g, w as u32, h as u32, plain, |ex| CreateWindowExW(ex | WS_EX_APPWINDOW, w!("NoonBackgrounds"), w!("Noon"), WS_POPUP, r.left, r.top, w, h, None, None, Some(inst), None))?;
             let frame = Cut::frame(st.scene, (16.0, 9.0));
-            let plan = Plan { ty: g.dev.ty.clone(), doc: st.doc.clone(), frame, summit: 0.4, he, unit, time, date, tone: ([1.0; 3], 1.0), home: Desk::default() };
+            let plan = Plan { ty: g.dev.ty.clone(), doc: st.doc.clone(), frame, summit: 0.4, he, unit, time, date, tone: ([1.0; 3], 1.0), home: Desk::default(), tint: None };
             IN.with(|v| v.borrow_mut().clear());
             let mut e = Self {
-                c, g, he, t0: Instant::now(), last: 0.0, room, big, size, m: if big { 0.0 } else { M }, screen, unit, seen: vec![st.clone()], aside: vec![], kept: st.scene.id, asks: vec![], asking: None, list, way: None, news: None, cutting: None, coarse: false, st, past: vec![], clock: false, plan, cut: Cut::of(&frame), raw: None, half: vec![], load: None, failed: false,
+                c, g, he, t0: Instant::now(), last: 0.0, room, big, size, m: if big { 0.0 } else { M }, screen, unit, seen: vec![st.clone()], aside: vec![], kept: st.scene.id, asks: vec![], asking: None, list, way: None, news: None, cutting: None, coarse: false, dye: false, st, past: vec![], clock: false, plan, cut: Cut::of(&frame), raw: None, half: vec![], load: None, failed: false,
                 all: vec![], over: vec![], out: vec![], shot: None, was: None, turned: -1.0, begun: 0.0, hits: vec![], hover: None, down: None, hold: None, at: (-1.0, -1.0), knobs: vec![], view: [0.0; 4], pressed: None,
                 word: None, small: vec![], dots: vec![], faces: vec![], worn: vec![], scroll: 0.0, goal: 0.0, bake: false, write: false, rough: false, took: 0.0, busy: true, dirty: true, first: true, shown: Shown::Yes, seed: windows::Win32::System::SystemInformation::GetTickCount(), came: false,
             };
@@ -605,6 +607,7 @@ impl Easel {
     fn draw(&mut self) -> Result<()> {
         let (s, look, Some(raw)) = (self.st.scene, self.st.look, &self.raw) else { return Ok(()) };
         let ((l, t, w, h), full, x) = (self.cut.window(), self.cut.full(), self.place().0);
+        let fresh = self.bake || self.plan.tint.is_none();
         if self.bake {
             // While something moves under the hand, half as fine where that is needed to follow it.
             self.rough = self.hold.is_some() && self.took > 0.022;
@@ -623,6 +626,7 @@ impl Easel {
         self.out.copy_from_slice(&self.all);
         self.plan.doc = self.st.doc.clone();
         self.plan.tone = (scene::grade(&look), s.alpha());
+        if !self.dye { self.plan.tint = None } else if fresh { self.plan.tint = Some(crate::desk::dyed(&noon::tone::of(&self.all))) }
         self.plan.write(&mut self.out, &self.over)?;
         match &self.shot {
             Some(b) => unsafe { b.CopyFromMemory(None, self.out.as_ptr().cast(), w as u32 * 4)? },

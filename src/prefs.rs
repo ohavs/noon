@@ -48,7 +48,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
 
 /// What the user asked for by a press.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Want { Wall, Cell(u8), Tidy, Page(usize), Lang(bool), Startup, Auto, Check, Update, Install, Tuck(Tuck), Pill(bool), Click(bool), Volume, Keys, Caps, Num, Power, Song, Stay(u8), Game, Games, Said(bool), Shots, ShotKey, ShotFile, ShotNow, Desk, Pic(Pic), Scenes, Fresh, Follow, Motion, Card, Edit, Report, Remove, Quit, Large, Size(u8), Close,
+pub enum Want { Wall, Cell(u8), Tidy, Hue(u8), HueClock, Page(usize), Lang(bool), Startup, Auto, Check, Update, Install, Tuck(Tuck), Pill(bool), Click(bool), Volume, Keys, Caps, Num, Power, Song, Stay(u8), Game, Games, Said(bool), Shots, ShotKey, ShotFile, ShotNow, Desk, Pic(Pic), Scenes, Fresh, Follow, Motion, Card, Edit, Report, Remove, Quit, Large, Size(u8), Close,
     /// Messages: at all, only who wrote, only here, from one program, and the page of Windows that allows it. Then the other new ones.
     Toasts, Veil, Hush, Writer(u16), Allow, Blue, Light, Mic, Uses, Bars(u8),
     /// Files at hand, and as a list; what was copied, whether it stays, away with it; the sound of each program.
@@ -678,6 +678,11 @@ impl Pen {
         self.toggle(g, y, self.t("ווידג׳טים על שולחן העבודה", "Widgets on the desktop"), self.t("נעלמים במצב משחק ומחזירים את הזיכרון", "Gone in game mode, and their memory with them"), Want::Wall, s.wall);
         y += ROW + 28.0;
         self.head(g, y - 8.0, self.t("מה מופיע", "What shows"));
+        let (name, over) = (self.t("סדר מחדש", "Tidy up"), self.hover == Some(Want::Tidy));
+        let (w, x) = { let w = g.width(name, 12.5, 600) + 24.0; (w, self.end(0.0, w)) };
+        g.bar(x, y - 20.0, w, 25.0, 12.5, white(if over { 0.18 } else { 0.10 }));
+        g.text(name, x + w / 2.0, y - 7.5, 12.5, 600, INK, At::Mid, w);
+        self.hits.push((Want::Tidy, [x, y - 22.0, w, 29.0]));
         y += 8.0;
         let (w, h) = ((self.r - self.l - 30.0) / 4.0, 82.0);
         for (i, k) in noon::widget::KINDS.iter().enumerate() {
@@ -693,9 +698,10 @@ impl Pen {
             self.hits.push((want, [x, y, w, h]));
         }
         y += 2.0 * (h + 10.0) + 6.0;
-        self.group(g, y, 1);
-        self.words(g, y, self.t("סידור מחדש", "Tidy up"), self.t("כולם חוזרים לשורה בתחתית המסך", "All back in a row at the bottom of the screen"), 300.0);
-        self.button(g, y, self.t("סדר", "Tidy"), Want::Tidy, false);
+        self.group(g, y, 2);
+        self.pick(g, y, self.t("צבע מהרקע", "Wallpaper colour"), self.t("מתחלף לבד יחד איתו", "Changes along with it"), &[(self.t("ווידג׳טים והאי", "Widgets, island"), Want::Hue(0), s.hue == 0), (self.t("רק ווידג׳טים", "Widgets"), Want::Hue(1), s.hue == 1), (self.t("בלי", "Off"), Want::Hue(2), s.hue == 2)]);
+        y += ROW;
+        self.toggle(g, y, self.t("גם השעון הגדול מקבל גוון", "The big clock too"), self.t("בלי זה הוא נשאר לבן", "Otherwise it stays white"), Want::HueClock, s.hue_clock && s.hue < 2);
         y += ROW;
         self.small(g, y + 20.0, self.t("גוררים לכל מקום, והם נצמדים לשוליים ולשכנים. לחיצה משנה גודל.", "Drag them anywhere: they snap to edges and neighbours. A click changes the size."));
         y + 34.0

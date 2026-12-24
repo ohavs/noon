@@ -69,7 +69,7 @@ struct One { kind: Kind, h: HWND, to: Box4, from: Option<(Box4, f64)>, sheet: Sh
 struct Grip { kind: Kind, start: (i32, i32), at: Box4, place: (f32, f32), moved: bool, hit: Option<Hit> }
 /// All of them.
 pub struct Wall {
-    pub board: Board, on: bool, all: Vec<One>, owner: isize, area: RECT, k: f32, right: bool, he: bool, calm: bool, paint: Paint,
+    pub board: Board, on: bool, all: Vec<One>, owner: isize, area: RECT, k: f32, right: bool, he: bool, calm: bool, paint: Paint, to: Paint, dyed: Option<(Paint, f64)>,
     ty: Option<Type>, used: f64, cover: Option<(u64, u32, Pixels)>, grip: Option<Grip>, lines: Vec<(HWND, bool)>,
     /// The minute their places were last looked at, and when to look at what moves by itself.
     minute: i64, next: f64, power: Vec<Charge>,
@@ -78,7 +78,14 @@ pub struct Wall {
 pub enum Wish { Settings, Changed }
 impl Wall {
     pub fn new() -> Self {
-        Self { board: Board::read(&std::fs::read_to_string(app::folder().join("widgets.txt")).unwrap_or_default()), on: false, all: vec![], owner: 0, area: RECT::default(), k: 1.0, right: true, he: true, calm: false, paint: Paint::default(), ty: None, used: 0.0, cover: None, grip: None, lines: vec![], minute: 0, next: 0.0, power: vec![] }
+        Self { board: Board::read(&std::fs::read_to_string(app::folder().join("widgets.txt")).unwrap_or_default()), on: false, all: vec![], owner: 0, area: RECT::default(), k: 1.0, right: true, he: true, calm: false, paint: Paint::default(), to: Paint::default(), dyed: None, ty: None, used: 0.0, cover: None, grip: None, lines: vec![], minute: 0, next: 0.0, power: vec![] }
+    }
+    /// Other colours. They come softly.
+    pub fn dye(&mut self, to: Paint, now: f64) {
+        if to == self.to { return }
+        self.to = to;
+        if self.on && !self.calm { self.dyed = Some((self.paint, now)) } else { self.paint = to }
+        self.next = 0.0;
     }
     fn write(&self) { app::keep("widgets.txt", &self.board.text()) }
     /// Whether one of these is to be seen: then what it tells has to be known.
@@ -233,6 +240,11 @@ impl Wall {
     pub fn run(&mut self, n: &Notch) -> Option<f64> {
         if !self.on || self.all.is_empty() { return None }
         let now = n.now();
+        if let Some((from, at)) = self.dyed {
+            let p = ((now - at) / 0.5).clamp(0.0, 1.0) as f32;
+            self.paint = if p < 1.0 { from.toward(&self.to, p * p * (3.0 - 2.0 * p)) } else { self.dyed = None; self.to };
+            self.next = 0.0;
+        }
         let moves = self.all.iter().any(|o| o.from.is_some());
         if now >= self.next {
             self.power(&n.d);
@@ -252,6 +264,7 @@ impl Wall {
         }
         for i in 0..self.all.len() { if self.all[i].stale || self.all[i].from.is_some() { if let Err(e) = self.show(i, n, now) { app::log(&format!("widget {}: {e:?}", self.all[i].kind.id())) } } }
         if moves { return Some(0.010) }
+        if self.dyed.is_some() { return Some(0.04) }
         // The letters are kept as long as something may need them again right away.
         if self.ty.is_some() && now > self.used + 6.0 { (self.ty, self.cover) = (None, None); services::trim() }
         let ticks = n.d.timer.run && self.shows(true, Kind::Focus);

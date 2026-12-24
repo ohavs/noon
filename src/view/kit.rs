@@ -247,7 +247,7 @@ impl Ctx<'_> {
         let x = self.far(16.0, w);
         self.piece(How::Rise, x + w / 2.0, 25.0, |c| {
             c.g.bar(x, 10.0, w, 30.0, 15.0, white(if typing || c.d.hover == Some(Act::Find) { 0.15 } else { 0.09 }));
-            if typing { c.g.frame(x + 0.8, 10.8, w - 1.6, 28.4, 14.2, 1.6, hex(0xff9a62, 1.0)) }
+            if typing { c.g.frame(x + 0.8, 10.8, w - 1.6, 28.4, 14.2, 1.6, c.d.hot.sun) }
             c.g.icon("search", if w < 40.0 { x + 10.0 } else if rtl { x + w - 25.0 } else { x + 11.0 }, 18.0, 14.0, MUTE, false);
             if w < 40.0 { return c.hit(x - 3.0, 6.0, w + 6.0, 38.0, Act::Find) }
             let (tx, at, room) = (if rtl { x + w - 31.0 } else { x + 31.0 }, if rtl { At::Right } else { At::Left }, w - 44.0);
@@ -280,7 +280,7 @@ impl Ctx<'_> {
                 (Kind::Picture, _, Some(b)) => { c.g.photo(b, x, y, w, CARD, 17.0); c.g.tile(x, y, w, CARD, 17.0, [0.02, 0.025, 0.04, if over { 0.12 } else { 0.28 }]); sub = WHITE }
                 _ => c.g.tile(x, y, w, CARD, 17.0, white(if over { 0.14 } else { 0.085 })),
             }
-            if c.d.kit.typing && c.d.kit.sel == i { c.g.frame(x + 1.0, y + 1.0, w - 2.0, CARD - 2.0, 16.0, 2.0, hex(0xff9a62, 1.0)) }
+            if c.d.kit.typing && c.d.kit.sel == i { c.g.frame(x + 1.0, y + 1.0, w - 2.0, CARD - 2.0, 16.0, 2.0, c.d.hot.sun) }
             match o.c.kind {
                 Kind::Picture => {}
                 Kind::Files => {

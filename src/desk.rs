@@ -12,6 +12,7 @@ use noon::layout::{self, Desk, Element, Frame, Kind, Rect};
 use noon::raster::{Raster, lay};
 use noon::scene::{self, Look};
 use noon::shape::Seg;
+use noon::tone::{self, Tone};
 use std::ffi::c_void;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct2D::*;
@@ -61,8 +62,20 @@ pub fn wallpaper() -> String {
     String::from_utf16_lossy(&b[..b.iter().position(|c| *c == 0).unwrap_or(0)])
 }
 
+/// The one colour of Windows' own wallpaper. Without a picture, the plain colour that shows instead.
+pub fn hue() -> Tone {
+    match Pics::new().and_then(|d| d.decode_file(&wallpaper(), 160)) {
+        Ok(p) => tone::of(&p.data),
+        Err(_) => { let c = unsafe { GetSysColor(COLOR_BACKGROUND) }; tone::of(&[(c >> 16) as u8, (c >> 8) as u8, c as u8, 255]) }
+    }
+}
+/// White letters in that colour.
+pub fn dyed(t: &Tone) -> [f32; 3] { t.at(0.95, 0.7, 0.0) }
+
 /// What stands where, and in which words. Knows letters but no drawing.
-pub struct Plan { pub ty: Rc<Type>, pub doc: Desk, pub frame: Frame, pub summit: f32, pub he: bool, pub unit: f32, pub time: (u16, u16), pub date: Date, pub tone: ([f32; 3], f32), pub home: Desk }
+pub struct Plan { pub ty: Rc<Type>, pub doc: Desk, pub frame: Frame, pub summit: f32, pub he: bool, pub unit: f32, pub time: (u16, u16), pub date: Date, pub tone: ([f32; 3], f32), pub home: Desk,
+    /// White letters get this instead: the colour of the picture, when that is wanted.
+    pub tint: Option<[f32; 3]> }
 impl Plan {
     /// Fonts this arrangement needs.
     pub fn fonts(doc: &Desk) -> Vec<&'static str> { doc.els.iter().map(|e| e.font).collect() }
@@ -79,7 +92,7 @@ impl Plan {
         self.ty.face(if f.digits_only && e.kind != Kind::Clock { "gs" } else { f.id }, f.track, &self.words(e), px)
     }
     /// The colour letters really get: the light of the picture falls on them too, unless they lie above everything.
-    pub fn color(&self, e: &Element) -> Rgba { let c = hex(e.color, 1.0); if e.front { return c } let (t, a) = self.tone; [(c[0] * t[0]).min(1.0), (c[1] * t[1]).min(1.0), (c[2] * t[2]).min(1.0), a] }
+    pub fn color(&self, e: &Element) -> Rgba { let c = match self.tint { Some([r, g, b]) if e.color == 0xffffff => [r, g, b, 1.0], _ => hex(e.color, 1.0) }; if e.front { return c } let (t, a) = self.tone; [(c[0] * t[0]).min(1.0), (c[1] * t[1]).min(1.0), (c[2] * t[2]).min(1.0), a] }
     /// Writes everything on a finished picture in memory, as wide and high as the screen this plan is for. `over`: what stands in front of letters.
     pub fn write(&self, out: &mut [u8], over: &[u8]) -> Result<()> {
         let (w, h) = (self.frame.sw as usize, self.frame.sh as usize);
@@ -118,7 +131,7 @@ impl Plan {
 }
 
 /// Paints the desktop with the graphics card: for the edit screen, for the moving layer and for pictures.
-pub struct Painter { pub g: Gfx, pub back: ID2D1Bitmap1, pub front: Option<ID2D1Bitmap1>, mask: Option<(Vec<u8>, usize, usize)>, pub plan: Plan }
+pub struct Painter { pub hue: Tone, pub g: Gfx, pub back: ID2D1Bitmap1, pub front: Option<ID2D1Bitmap1>, mask: Option<(Vec<u8>, usize, usize)>, pub plan: Plan }
 impl std::ops::Deref for Painter { type Target = Plan; fn deref(&self) -> &Plan { &self.plan } }
 impl std::ops::DerefMut for Painter { fn deref_mut(&mut self) -> &mut Plan { &mut self.plan } }
 impl Painter {
@@ -128,7 +141,7 @@ impl Painter {
         let back = g.bitmap(&scene.back)?;
         let front = match &scene.front { Some(f) => Some(g.bitmap(f)?), None => None };
         let frame = Frame::cover((scene.back.w as f32, scene.back.h as f32), size, scene.focus);
-        Ok(Self { g, back, front, mask: scene.mask, plan: Plan { ty, doc, frame, summit: scene.summit, he, unit, time: (10, 42), date: Date { y: 2026, m: 12, d: 23 }, tone: scene.tone, home: scene.home } })
+        Ok(Self { hue: tone::of(&scene.back.data), g, back, front, mask: scene.mask, plan: Plan { ty, doc, frame, summit: scene.summit, he, unit, time: (10, 42), date: Date { y: 2026, m: 12, d: 23 }, tone: scene.tone, home: scene.home, tint: None } })
     }
     pub fn text(&self, front: bool) {
         for e in self.doc.els.iter().filter(|e| e.on && e.front == front) {
@@ -421,9 +434,9 @@ impl Room {
 // ---------- still ----------
 /// One element of the desktop in a window of its own, no larger than itself.
 struct Part { id: u32, hwnd: HWND, r: (i32, i32, i32, i32), said: String }
-struct Still { plan: Plan, ready: Option<Ready>, room: Room, base: Option<HWND>, parts: Vec<Part>, drawn: Desk, he: bool }
+struct Still { hue: Option<Tone>, plan: Plan, ready: Option<Ready>, room: Room, base: Option<HWND>, parts: Vec<Part>, drawn: Desk, he: bool }
 impl Still {
-    fn new(room: Room, ready: Option<(&'static scene::Scene, Look, Ready)>, size: (f32, f32), unit: f32, doc: Desk, he: bool, time: (u16, u16), date: Date, expect: &mut Vec<(POINT, u32)>) -> Result<Self> {
+    fn new(room: Room, ready: Option<(&'static scene::Scene, Look, Ready)>, size: (f32, f32), unit: f32, doc: Desk, he: bool, time: (u16, u16), date: Date, dye: (bool, Option<Tone>), expect: &mut Vec<(POINT, u32)>) -> Result<Self> {
         let (frame, summit, tone) = match &ready {
             Some((s, l, r)) => (Cut::frame(s, size), r.summit, (scene::grade(l), s.alpha())),
             // Over the user's own wallpaper: only its proportions matter. A plain colour has none.
@@ -431,20 +444,24 @@ impl Still {
         };
         let ty = Rc::new(Type::new(Need::Only(&Plan::fonts(&doc)))?);
         let home = ready.as_ref().map_or(Desk { els: vec![], next: 0 }, |r| r.0.desk());
-        let plan = Plan { ty, frame, doc, summit, he, unit, time, date, tone, home };
-        let mut s = Self { plan, ready: ready.map(|r| r.2), room, base: None, parts: vec![], drawn: Desk { els: vec![], next: 0 }, he };
+        let plan = Plan { ty, frame, doc, summit, he, unit, time, date, tone, home, tint: None };
+        let mut s = Self { hue: None, plan, ready: ready.map(|r| r.2), room, base: None, parts: vec![], drawn: Desk { els: vec![], next: 0 }, he };
         if let Some(r) = &s.ready {
             let (w, h) = (size.0 as i32, size.1 as i32);
             let hwnd = s.room.leaf((0, 0, w, h))?;
             s.base = Some(hwnd);
             let o = s.room.origin;
+            let mut hue = None;
             // Windows keeps the finished picture; nothing of it stays with us.
             s.room.put(hwnd, true, (w, h), |out| {
                 r.all(out).map_err(|e| windows::core::Error::new(E_FAIL, e))?;
+                hue = Some(tone::of(out));
                 for i in 0..19 * 11 { let (x, y) = ((i % 19 * 2 + 1) * w / 38, (i / 19 * 2 + 1) * h / 22); let p = ((y * w + x) * 4) as usize; expect.push((POINT { x: o.x + x, y: o.y + y }, u32::from_le_bytes([out[p + 2], out[p + 1], out[p], 0]))) }
                 Ok(())
             })?;
+            s.hue = hue;
         }
+        if dye.0 { s.plan.tint = s.hue.or(dye.1).as_ref().map(dyed) }
         s.refresh(Some(expect))?;
         Ok(s)
     }
@@ -468,7 +485,7 @@ impl Still {
     }
     fn draw(&self, p: &mut Part, expect: Option<&mut Vec<(POINT, u32)>>) -> Result<()> {
         let Some(e) = self.plan.doc.get(p.id) else { return Ok(()) };
-        let said = self.plan.words(e);
+        let said = format!("{}{:?}", self.plan.words(e), self.plan.tint);
         if said == p.said && !p.hwnd.is_invalid() { return Ok(()) }
         let (x, y, px) = self.plan.spot(e);
         let Some((l, ink)) = self.plan.ink(e, px) else { return Ok(()) };
@@ -678,10 +695,10 @@ impl Moving {
 }
 
 impl Layer {
-    pub fn still(ready: Option<(&'static scene::Scene, Look, Ready)>, size: (f32, f32), unit: f32, doc: Desk, he: bool, time: (u16, u16), date: Date, now: f64) -> Result<Self> {
+    pub fn still(ready: Option<(&'static scene::Scene, Look, Ready)>, size: (f32, f32), unit: f32, doc: Desk, he: bool, time: (u16, u16), date: Date, dye: (bool, Option<Tone>), now: f64) -> Result<Self> {
         let _ours = Ours::new();
         let mut expect = vec![];
-        let s = Still::new(Room::find()?, ready, size, unit, doc, he, time, date, &mut expect)?;
+        let s = Still::new(Room::find()?, ready, size, unit, doc, he, time, date, dye, &mut expect)?;
         let place = s.room.place.clone();
         Ok(Self { way: Way::Still, origin: s.room.origin, place, body: Body::Still(s), verdict: None, check_at: now + 1.2, tries: 0, looks: 0, expect, replaced: false })
     }
@@ -693,6 +710,8 @@ impl Layer {
     }
     /// Goes away under the one that took its place, without a glimpse of the wallpaper in between.
     pub fn leave(mut self, new: &Layer) { let _ours = Ours::new(); self.replaced = true; drop(self); for h in new.windows() { unsafe { let _ = ValidateRect(Some(h), None); } } }
+    /// The one colour of the picture, when it is known here: over Windows' own wallpaper only its proportions are.
+    pub fn hue(&self) -> Option<Tone> { match &self.body { Body::Still(s) => s.hue, Body::Moving(m) => Some(m.p.hue) } }
     pub fn plan(&mut self) -> &mut Plan { match &mut self.body { Body::Still(s) => &mut s.plan, Body::Moving(m) => &mut m.p.plan } }
     /// After the time, the date, the language or the arrangement changed.
     pub fn refresh(&mut self) -> Result<()> {

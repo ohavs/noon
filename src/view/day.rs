@@ -9,7 +9,6 @@ use noon::tasks::{Again, Task, Tasks, clock, label, read};
 
 /// Each calendar has a colour, in the order they were added.
 pub const COLOURS: [u32; 6] = [0x6aa8ff, 0xff9a62, 0xff86b4, 0x5fd08a, 0xb79bff, 0xffd56b];
-pub const SUN: Rgba = hex(0xff9a62, 1.0);
 const DARK: Rgba = hex(0x0c0d11, 1.0);
 const SOFT_INK: Rgba = hex(0xc3c6cf, 1.0);
 
@@ -177,7 +176,7 @@ impl Ctx<'_> {
             let go = match t { Tile::Song => Some(Page::Music), Tile::Todo => Some(Page::Todo), Tile::Sky => Some(Page::Sky), Tile::Volume => Some(Page::Sound), _ => Some(Page::Cal) }.filter(|p| match p.tool() { Some(i @ 3..) => self.d.kit.diary.has[i - 3], Some(2) => self.d.kit.mixer, _ => true });
             self.piece(How::Rise, x + w / 2.0, 131.0, |c| {
                 let over = go.is_some() && c.d.hover == go.map(Act::Tile);
-                if t != Tile::Sky || c.d.kit.diary.sky.is_none() || c.d.kit.diary.place.is_none() { c.g.tile(x, 54.0, w, 154.0, 20.0, white(if over { 0.12 } else { 0.07 })) }
+                if t != Tile::Sky || c.d.kit.diary.sky.is_none() || c.d.kit.diary.place.is_none() { c.g.tile(x, 54.0, w, 154.0, 20.0, c.d.hot.ground(if over { 0.12 } else { 0.07 })) }
                 if let Some(p) = go { c.hit(x, 54.0, w, 154.0, Act::Tile(p)) }
                 match t { Tile::Song => c.song(a, w), Tile::Date => c.date(a, w), Tile::Next => c.next(a, w), Tile::Todo => c.todo(a, w), Tile::Sky => c.weather(x, a, w, over), Tile::Volume => c.level(x, w) }
             });
@@ -202,7 +201,7 @@ impl Ctx<'_> {
     }
     fn date(&mut self, a: f32, w: f32) {
         let (d, room) = (self.d, w - 28.0);
-        self.start(&d.weekday, a + 14.0, 77.0, 14.0, 600, SUN, room);
+        self.start(&d.weekday, a + 14.0, 77.0, 14.0, 600, self.d.hot.sun, room);
         self.start(&d.day, a + 13.0, 119.0, 42.0, 700, INK, room);
         self.start(&d.month, a + 14.0, 167.0, 14.5, 600, INK, room);
         let k = &d.kit.diary;
@@ -228,8 +227,8 @@ impl Ctx<'_> {
             let pw = self.g.width(word, 13.0, 600) + 44.0;
             let x = self.x(a + 14.0, pw);
             let over = self.d.hover == Some(act);
-            self.g.bar(x, 168.0, pw, 28.0, 14.0, if over { hex(0xffc09b, 1.0) } else { fade(SUN, 0.2) });
-            let ink = if over { hex(0x23110a, 1.0) } else { hex(0xffc09b, 1.0) };
+            self.g.bar(x, 168.0, pw, 28.0, 14.0, if over { self.d.hot.pale } else { fade(self.d.hot.sun, 0.2) });
+            let ink = if over { hex(0x23110a, 1.0) } else { self.d.hot.pale };
             self.g.icon("video", if rtl { x + pw - 12.0 - 14.0 } else { x + 12.0 }, 175.0, 14.0, ink, false);
             self.g.text(word, if rtl { x + pw - 32.0 } else { x + 32.0 }, 182.0, 13.0, 600, ink, if rtl { At::Right } else { At::Left }, 100.0);
             self.hit(x - 4.0, 162.0, pw + 8.0, 40.0, act);
@@ -314,10 +313,10 @@ impl Ctx<'_> {
                 let (cx, cy, act) = (x + one / 2.0, TOP + 24.0 + (i / 7) as f32 * DAY + 15.5, Act::Day(day as i32));
                 let (on, today) = (day == k.day, day == k.today());
                 if on { c.g.bar(cx - 16.0, cy - 15.5, 32.0, 31.0, 15.5, WHITE) } else if c.d.hover == Some(act) { c.g.bar(cx - 16.0, cy - 15.5, 32.0, 31.0, 15.5, white(0.1)) }
-                let ink = if on { DARK } else if today { SUN } else if d.m != first.m { hex(0x6d717d, 1.0) } else { INK };
+                let ink = if on { DARK } else if today { c.d.hot.sun } else if d.m != first.m { hex(0x6d717d, 1.0) } else { INK };
                 let busy = k.book.busy(day);
                 c.g.text(&d.d.to_string(), cx, if busy { cy - 2.0 } else { cy }, 13.5, if on || today { 700 } else { 500 }, ink, At::Mid, 32.0);
-                if busy { c.g.dot(cx, cy + 9.5, 2.0, if on { hex(0xe06a2c, 1.0) } else { SUN }) }
+                if busy { c.g.dot(cx, cy + 9.5, 2.0, if on { c.d.hot.deep } else { c.d.hot.sun }) }
                 c.hit(x, cy - DAY / 2.0, one, DAY, act);
             }
         });
@@ -334,7 +333,7 @@ impl Ctx<'_> {
             l += c.start(&d.write(3, rtl), a + l, y + 13.0, 13.5, 500, MUTE, 120.0) + 6.0;
             l += c.start("·", a + l, y + 13.0, 13.5, 500, MUTE, 10.0) + 6.0;
             l += c.start(&d.hebrew(), a + l, y + 13.0, 13.5, 500, MUTE, 120.0);
-            if let Some(h) = d.holiday(rtl) { let hw = c.g.width(h, 12.5, 600) + 18.0; if a + l + 10.0 + hw < c.w - 16.0 { let hx = c.x(a + l + 10.0, hw); c.g.bar(hx, y + 1.0, hw, 23.0, 11.5, fade(SUN, 0.2)); c.g.text(h, hx + hw / 2.0, y + 12.5, 12.5, 600, hex(0xffc09b, 1.0), At::Mid, hw); } }
+            if let Some(h) = d.holiday(rtl) { let hw = c.g.width(h, 12.5, 600) + 18.0; if a + l + 10.0 + hw < c.w - 16.0 { let hx = c.x(a + l + 10.0, hw); c.g.bar(hx, y + 1.0, hw, 23.0, 11.5, fade(c.d.hot.sun, 0.2)); c.g.text(h, hx + hw / 2.0, y + 12.5, 12.5, 600, c.d.hot.pale, At::Mid, hw); } }
         });
         if n == 0 {
             let mid = x + w / 2.0;
@@ -388,7 +387,7 @@ impl Ctx<'_> {
                 c.g.tile(x, TOP, w, h, 16.0, white(if i == 0 { 0.13 } else if c.d.hover == Some(act) { 0.10 } else { 0.05 }));
                 let name = match (i, rtl) { (0, true) => "היום", (0, _) => "Today", (_, true) => d.weekday_name(true).trim_start_matches("יום "), _ => &d.weekday_name(false)[..3] };
                 c.start(name, a + 10.0, TOP + 20.0, 13.0, 500, MUTE, w - 40.0);
-                c.g.text(&d.d.to_string(), c.x(a + w - 10.0, 0.0), TOP + 19.0, 20.0, 700, if i == 0 { SUN } else { INK }, if rtl { At::Left } else { At::Right }, 40.0);
+                c.g.text(&d.d.to_string(), c.x(a + w - 10.0, 0.0), TOP + 19.0, 20.0, 700, if i == 0 { c.d.hot.sun } else { INK }, if rtl { At::Left } else { At::Right }, 40.0);
                 c.hit(x, TOP, w, h, act);
                 let all = k.book.on(today + i);
                 let mut y = TOP + 38.0;
@@ -416,13 +415,13 @@ impl Ctx<'_> {
         self.piece(How::Rise, self.w / 2.0, 75.0, |c| {
             let (k, over) = (&c.d.kit.diary, c.d.hover == Some(Act::Write));
             c.g.bar(x, TOP, w, 42.0, 18.0, white(if over || k.typing { 0.13 } else { 0.1 }));
-            if k.typing { c.g.frame(x + 1.0, TOP + 1.0, w - 2.0, 40.0, 17.0, 2.0, SUN) }
+            if k.typing { c.g.frame(x + 1.0, TOP + 1.0, w - 2.0, 40.0, 17.0, 2.0, c.d.hot.sun) }
             c.hit(x, TOP, w, 42.0, Act::Write);
             c.g.icon("plus", c.x(32.0, 20.0), 65.0, 20.0, MUTE, false);
             // What was understood of it shows at once.
             let r = read(&k.field.text, k.now);
             let mut room = w - 62.0;
-            if let Some((icon, s)) = tag(r.at, r.whole, r.again, k.now, rtl) { room -= c.chip(icon, &s, 32.0, 75.0, (fade(SUN, 0.2), hex(0xffc09b, 1.0))) + 12.0 } else if k.typing && !k.field.text.is_empty() { room -= c.chip("check", "Enter", 32.0, 75.0, (white(0.1), SOFT_INK)) + 12.0 }
+            if let Some((icon, s)) = tag(r.at, r.whole, r.again, k.now, rtl) { room -= c.chip(icon, &s, 32.0, 75.0, (fade(c.d.hot.sun, 0.2), c.d.hot.pale)) + 12.0 } else if k.typing && !k.field.text.is_empty() { room -= c.chip("check", "Enter", 32.0, 75.0, (white(0.1), SOFT_INK)) + 12.0 }
             let tx = c.x(62.0, room);
             c.line(&k.field, tx, 75.0, room, 16.0, k.typing, if rtl { "משימה חדשה, למשל: מחר ב-9 לקנות חלב" } else { "A new task, like: buy milk tomorrow at 9" });
         });
@@ -457,7 +456,7 @@ impl Ctx<'_> {
             let mut room = w - 40.0 - 40.0;
             if let Some((icon, s)) = tag(t.at, t.whole, t.again, k.now, rtl) {
                 let late = !ok && t.at.is_some_and(|a| a < k.now && !(t.whole && a.div_euclid(1440) == k.today()));
-                room -= c.chip(icon, &s, 18.0 + 38.0, cy, if ok || later { (white(0.1), SOFT_INK) } else if late { (fade(RED, 0.22), hex(0xffb1a5, 1.0)) } else { (fade(SUN, 0.2), hex(0xffc09b, 1.0)) }) + 12.0;
+                room -= c.chip(icon, &s, 18.0 + 38.0, cy, if ok || later { (white(0.1), SOFT_INK) } else if late { (fade(RED, 0.22), hex(0xffb1a5, 1.0)) } else { (fade(c.d.hot.sun, 0.2), c.d.hot.pale) }) + 12.0;
             }
             let l = c.start(&t.text, 62.0, cy, 15.0, 600, if ok { MUTE } else { INK }, room);
             if ok { c.g.bar(c.x(62.0, l), cy + 0.5, l, 1.5, 0.7, MUTE) }
@@ -549,7 +548,7 @@ impl Ctx<'_> {
             // Of two parts the second always shows whole: it is why this is said.
             let m = if more.is_empty() { 0.0 } else { c.g.width(more, 16.0, 700) + 6.0 };
             let l = c.start(title, 76.0, 31.0, 16.0, 700, INK, room - m);
-            if m > 0.0 { c.start(more, 76.0 + l + 6.0, 31.0, 16.0, 700, SUN, room); }
+            if m > 0.0 { c.start(more, 76.0 + l + 6.0, 31.0, 16.0, 700, c.d.hot.sun, room); }
             let mut l = 0.0;
             for (i, s) in sub.iter().filter(|s| !s.is_empty()).enumerate() { if i > 0 { l += c.start("·", 76.0 + l + 5.0, 53.0, 14.0, 500, MUTE, 10.0) + 10.0 } l += c.start(s, 76.0 + l, 53.0, 14.0, 500, MUTE, (room - l).max(1.0)) }
         });
@@ -558,7 +557,7 @@ impl Ctx<'_> {
         let (Some(e), rtl, now) = (self.d.kit.diary.meet.clone(), self.m.rtl, self.d.kit.diary.now) else { return };
         let end = if e.link.is_some() { 16.0 + self.pill(Some("video"), if rtl { "הצטרף" } else { "Join" }, 16.0, 41.0, 36.0, true, Act::Attend) } else { 8.0 };
         let more = until(e.start, now, rtl);
-        self.tell("video", SUN, end, &e.title, &if rtl { more } else { more.to_lowercase() }, &[&clock(e.start), &e.place]);
+        self.tell("video", self.d.hot.sun, end, &e.title, &if rtl { more } else { more.to_lowercase() }, &[&clock(e.start), &e.place]);
     }
     pub(super) fn mind(&mut self) {
         let (Some(t), rtl) = (self.d.kit.diary.mind.clone(), self.m.rtl) else { return };

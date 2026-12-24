@@ -9,13 +9,14 @@ public class W {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint how);
-  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out U.R r);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);
+  [StructLayout(LayoutKind.Sequential)] struct R { public int l, t, r, b; }
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int n);
   static string Name(IntPtr h) { var s = new StringBuilder(99); GetClassName(h, s, 99); return s.ToString(); }
   // Everyone that shows, from the right to the left: left, top, width, height.
   public static List<int[]> All() {
     var o = new List<int[]>(); IntPtr h = IntPtr.Zero;
-    while ((h = FindWindowEx(IntPtr.Zero, h, "NoonWidget", null)) != IntPtr.Zero) { int gone; DwmGetWindowAttribute(h, 14, out gone, 4); U.R r; GetWindowRect(h, out r); if (IsWindowVisible(h) && gone == 0) o.Add(new[] { r.l, r.t, r.r - r.l, r.b - r.t }); }
+    while ((h = FindWindowEx(IntPtr.Zero, h, "NoonWidget", null)) != IntPtr.Zero) { int gone; DwmGetWindowAttribute(h, 14, out gone, 4); R r; GetWindowRect(h, out r); if (IsWindowVisible(h) && gone == 0) o.Add(new[] { r.l, r.t, r.r - r.l, r.b - r.t }); }
     o.Sort((a, b) => (b[0] + b[2]).CompareTo(a[0] + a[2])); return o;
   }
   // What shows between the lowest widget and the desktop, and what lies below the highest one.
@@ -74,8 +75,21 @@ $cpu = (Get-Process -Id $run.Id).CPU; foreach ($i in 1..250) { Point ([int](1300
 Note 'Processor while the mouse goes over them' ('{0:N2} s in 4 s' -f ((Get-Process -Id $run.Id).CPU - $cpu)); Point $mid 500
 
 # The timer, running, from the settings on.
-Start-Process $noon; Start-Sleep 2; Page 'widgets'; Pref 212 320; Start-Sleep 1; Keys 0x1B; Start-Sleep 1; Where-They 'With the timer:'
+Start-Process $noon; Start-Sleep 2; Page 'widgets'; Pref 211 302; Start-Sleep 1; Keys 0x1B; Start-Sleep 1; Where-They 'With the timer:'
 $f = [W]::All()[-1]; At ($f[0] + 75) ($f[1] + 121); Start-Sleep 2; Shot 'w-timer'; Start-Sleep 16; Shot 'w-timer-later'; Note 'While the timer runs' (Mem $run.Id); Cpu 'Processor while the timer runs' 6; At ($f[0] + 75) ($f[1] + 121)
+
+# The colour of the wallpaper: Windows' own, another one, and none.
+Add-Type 'using System; using System.Runtime.InteropServices; public class P { [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool SystemParametersInfo(uint a, uint b, string c, uint d); }'
+function Card { $d = [W]::All()[0]; $i = New-Object System.Drawing.Bitmap 1, 1; $g = [System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($d[0] + 12, $d[1] + 75, 0, 0, $i.Size); $c = $i.GetPixel(0, 0); $g.Dispose(); $i.Dispose(); $c }
+function Paper($name, $r, $g, $b) {
+  $i = New-Object System.Drawing.Bitmap 1920, 1080; $p = [System.Drawing.Graphics]::FromImage($i); $p.Clear([System.Drawing.Color]::FromArgb($r, $g, $b)); $p.Dispose(); $i.Save("$env:TEMP\$name.png"); $i.Dispose()
+  [P]::SystemParametersInfo(20, 0, "$env:TEMP\$name.png", 3) | Out-Null
+}
+Note 'The card on our background' (Card)
+Paper 'red' 190 50 40; Start-Process $noon; Start-Sleep 2; Page 'desktop'; Pref 75 200; Await 'Red after' 10 { $c = Card; $c.R -gt $c.B + 25 -and $c.R -gt $c.G + 25 }; Page 'widgets'; Pref 63 444; Start-Sleep 1; Keys 0x1B; Start-Sleep 1; Note 'The card on red' (Card); Shot 'w-red'
+Point $mid 1; Start-Sleep 2; Shot 'w-red-island'; Point $mid 500
+Paper 'green' 40 150 60; Await 'Green after' 70 { $c = Card; $c.G -gt $c.R + 15 -and $c.G -gt $c.B + 15 }; Start-Sleep 1; Note 'The card on green' (Card); Shot 'w-green'
+Start-Process $noon; Start-Sleep 2; Page 'widgets'; Pref 63 388; Start-Sleep 1; Keys 0x1B; Start-Sleep 1; $c = Card; Note 'The card without colour' $c; if ([Math]::Abs($c.R - $c.G) -gt 20) { $bad += 'the colour stayed' }
 
 # Explorer starts again.
 $n = Count; Get-Process explorer | Stop-Process -Force; Start-Sleep 1; if (!(Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }

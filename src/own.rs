@@ -274,7 +274,7 @@ fn portrait(s: &'static Scene, base: &Sheet, plate: Sheet, mask: Sheet, he: bool
     let ty = Type::new(Need::Only(&["poster", "gs"])).map_err(said)?;
     let mut doc = s.desk();
     doc.els.retain(|e| e.kind == noon::layout::Kind::Clock);
-    let plan = Plan { ty: Rc::new(ty), doc, frame: Cut::frame(s, (w as f32, h as f32)), summit: 0.4, he, unit: w as f32 / 1920.0, time: (10, 42), date: noon::dates::Date { y: 2026, m: 1, d: 1 }, tone: ([1.0; 3], 1.0), home: Desk::default() };
+    let plan = Plan { ty: Rc::new(ty), doc, frame: Cut::frame(s, (w as f32, h as f32)), summit: 0.4, he, unit: w as f32 / 1920.0, time: (10, 42), date: noon::dates::Date { y: 2026, m: 1, d: 1 }, tone: ([1.0; 3], 1.0), home: Desk::default(), tint: None };
     plan.write(&mut all, &over).map_err(said)?;
     Ok(Pixels { w: w as u32, h: h as u32, data: all })
 }
