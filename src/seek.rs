@@ -8,7 +8,8 @@ use noon::field::Go;
 use noon::find;
 use noon::model::{Page, View};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
-use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow, GetForegroundWindow, SetForegroundWindow};
 
 /// What a line does.
 #[derive(Clone)]
@@ -23,6 +24,8 @@ pub struct Seek {
     question: u32, at: Option<f64>, answered: bool, files: Vec<(String, bool)>,
     /// Something was opened, so the keyboard belongs to it. Should it not come, whoever had it before gets it back at this time.
     left: Option<f64>,
+    /// The windows there were before that, and when to look for a new one.
+    seen: Vec<isize>, look: f64,
 }
 impl Seek {
     pub fn on(&mut self, n: &mut Notch, set: &Settings, e: &Ev) {
@@ -123,12 +126,23 @@ impl Seek {
         for i in show { if !self.wanted.contains(&i) { self.wanted.push(i); s.sign(i) } }
     }
     fn take(&mut self, n: &mut Notch, set: &Settings, i: usize) { if let Some(d) = self.does.get(i).cloned() { self.act(n, set, d) } }
+    /// Something is being opened. Only the one in front may bring a window to the front, so we stay it until the new one is there.
+    fn lead(&mut self, n: &Notch) {
+        (self.left, self.seen, self.look) = (Some(n.now() + 4.0), crate::win::windows(), 0.0);
+        unsafe { let _ = AllowSetForegroundWindow(ASFW_ANY); }
+    }
+    /// Whether that is over: it came to the front by itself, or we brought it there.
+    fn led(&mut self, n: &mut Notch) -> bool {
+        if unsafe { GetForegroundWindow() } != n.feel() { return true }
+        let Some(h) = crate::win::windows().into_iter().find(|h| !self.seen.contains(h)) else { return false };
+        unsafe { SetForegroundWindow(HWND(h as _)).as_bool() }
+    }
     fn act(&mut self, n: &mut Notch, set: &Settings, d: Do) {
         let he = set.rtl;
         match d {
             // Started while the keyboard is still ours, so that Windows lets it come to the front.
-            Do::Program(k) => { crate::ears::open(k); self.left = Some(n.now() + 2.5); n.shut() }
-            Do::Open(p) => { scout::open(p); self.left = Some(n.now() + 2.5); n.shut() }
+            Do::Program(k) => { self.lead(n); crate::ears::open(k); n.shut() }
+            Do::Open(p) => { self.lead(n); scout::open(p); n.shut() }
             Do::Copy(s) => { let ok = crate::services::copy(n.feel(), &s, false); n.shut(); if ok { n.say("copy", if he { "הועתק".into() } else { "Copied".into() }) } }
             Do::Timer(m) => { n.d.timer = noon::model::Timer { total: m as f32 * 60.0, left: m as f32 * 60.0, run: true, mode: 0 }; n.shut(); n.say("timer", match (he, m) { (true, 1) => "הטיימר רץ, דקה".into(), (true, m) => format!("הטיימר רץ, {m} דקות"), (_, 1) => "The timer runs, one minute".into(), (_, m) => format!("The timer runs, {m} minutes") }) }
             Do::Hue => { n.shut(); crate::win::note(Ev::Tool(Act::Aim)) }
@@ -153,9 +167,12 @@ impl Seek {
                 n.tidy();
             }
         }
-        if self.left.is_some_and(|l| t >= l) { self.left = None; if unsafe { GetForegroundWindow() } == n.feel() { n.unfocus(); } }
+        if let Some(l) = self.left && t >= self.look {
+            self.look = t + 0.06;
+            if self.led(n) { (self.left, self.seen) = (None, vec![]) } else if t >= l { (self.left, self.seen) = (None, vec![]); n.unfocus(); }
+        }
         if self.at.is_some_and(|a| t >= a) { self.at = None; if let Some(s) = &mut self.scout { s.files(self.question, n.d.kit.ask.field.text.trim()) } else { self.answered = true } }
-        [self.at, self.left].into_iter().flatten().map(|a| (a - t).max(0.0)).reduce(f64::min)
+        [self.at, self.left.map(|_| self.look)].into_iter().flatten().map(|a| (a - t).max(0.0)).reduce(f64::min)
     }
     fn mail(&mut self, n: &mut Notch, set: &Settings, m: Mail) {
         let now = self.scout.as_ref().map(|s| s.id);

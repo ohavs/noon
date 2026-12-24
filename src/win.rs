@@ -1135,6 +1135,21 @@ pub fn room(h: HWND) -> RECT {
 }
 /// A film, a game or a presentation covers the main screen. The desktop itself does not count.
 fn fullscreen(h: HWND) -> bool { unsafe { covers(h) && MonitorFromWindow(h, MONITOR_DEFAULTTONULL) == MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) } }
+/// The windows of programs that can be seen now, the front one first.
+pub fn windows() -> Vec<isize> {
+    unsafe extern "system" fn each(h: HWND, p: LPARAM) -> windows::core::BOOL {
+        unsafe {
+            let (mut hidden, mut r, ex) = (0u32, RECT::default(), GetWindowLongW(h, GWL_EXSTYLE) as u32);
+            if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() || ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0 || GetWindowRect(h, &mut r).is_err() || r.right - r.left < 60 || r.bottom - r.top < 40 { return true.into() }
+            let _ = windows::Win32::Graphics::Dwm::DwmGetWindowAttribute(h, windows::Win32::Graphics::Dwm::DWMWA_CLOAKED, (&raw mut hidden).cast(), 4);
+            if hidden == 0 && !matches!(class_of(h).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Noon") { (*(p.0 as *mut Vec<isize>)).push(h.0 as isize) }
+            true.into()
+        }
+    }
+    let mut all: Vec<isize> = vec![];
+    let _ = unsafe { EnumWindows(Some(each), LPARAM(&raw mut all as isize)) };
+    all
+}
 /// The same on any screen.
 pub fn covers(h: HWND) -> bool {
     unsafe {
