@@ -279,7 +279,7 @@ jobs:
   release:
     # A new version number in Cargo.toml, once it ran well on Windows, becomes a release. Installed copies then offer it.
     needs: [build, windows, game, shots, told, tools, day, own, widgets, find, notes, files, players, mouse]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/0.9') && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -321,7 +321,7 @@ jobs:
   pictures:
     # What the real Windows showed, on a branch of its own that always holds only the last run.
     needs: [windows, game, shots, told, tools, day, own, widgets, find, notes, files, players, update]
-    if: always() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/next' || github.ref == 'refs/heads/hand') && github.event_name != 'pull_request'
+    if: always() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/next' || github.ref == 'refs/heads/hand' || github.ref == 'refs/heads/0.9') && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

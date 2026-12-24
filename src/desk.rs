@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use noon::dates::Date;
-use noon::editor::{Spot, pin};
+use noon::editor::Spot;
 use noon::layout::{self, Desk, Element, Frame, Kind, Rect};
 use noon::raster::{Raster, lay};
 use noon::scene::{self, Look};
@@ -31,26 +31,29 @@ use windows_numerics::Vector2;
 /// The user's own wallpaper, or one of our backgrounds.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Pic { Own, Scene(&'static str) }
-impl Pic { pub fn scene(self) -> Option<&'static scene::Scene> { match self { Self::Own => None, Self::Scene(id) => scene::scene(id) } } }
+impl Pic {
+    pub fn scene(self) -> Option<&'static scene::Scene> { match self { Self::Own => None, Self::Scene(id) => scene::scene(id) } }
+    /// The same, with the user's own wallpaper as one of them.
+    pub fn any(self) -> &'static scene::Scene { self.scene().unwrap_or(&scene::WINDOWS) }
+    pub fn of(s: &'static scene::Scene) -> Self { if s.is_windows() { Self::Own } else { Self::Scene(s.id) } }
+}
 /// Still: a few plain windows, no graphics card, almost no memory. Moving: near and far things follow the mouse, at the price of keeping the card awake.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Way { Still, Moving }
 
 /// The picture taken apart: what is behind the clock and what stands in front of it. And how light and warmth change the colour of letters.
-pub struct Apart { pub back: Pixels, pub front: Option<Pixels>, pub mask: Option<(Vec<u8>, usize, usize)>, pub summit: f32, pub focus: (f32, f32), pub tone: ([f32; 3], f32), pub home: Desk }
+pub struct Apart { pub back: Pixels, pub front: Option<Pixels>, pub summit: f32, pub focus: (f32, f32), pub tone: ([f32; 3], f32), pub home: Desk }
 
 impl Apart {
     pub fn load(dev: &Pics, pic: Pic, look: &Look, doc: &Desk, max: u32) -> Result<Self> {
-        let Some(s) = pic.scene() else { return Ok(Self { back: dev.decode_file(&wallpaper(), max)?, front: None, mask: None, summit: 0.4, focus: (0.5, 0.5), tone: ([1.0; 3], 1.0), home: Desk::default() }) };
+        let Some(s) = pic.scene() else { return Ok(Self { back: dev.decode_file(&wallpaper(), max)?, front: None, summit: 0.4, focus: (0.5, 0.5), tone: ([1.0; 3], 1.0), home: Desk::default() }) };
         let (all, over, c) = picture::apart(dev, s, look, clock_x(doc), max).map_err(|e| windows::core::Error::new(E_FAIL, e))?;
         let (w, h) = c.full();
         let back = scene::behind(&all, &over, w, h);
         drop(all);
         let front = scene::Sheet { w, h, n: 4, data: over };
-        // A small copy answers "how much is hidden" quickly.
-        let small = front.small(320, 180).data.chunks_exact(4).map(|p| p[3]).collect();
         let px = |data| Pixels { w: w as u32, h: h as u32, data };
-        Ok(Self { back: px(back), summit: scene::summit(&front.data, w), front: Some(px(front.data)), mask: Some((small, 320, 180)), focus: s.focus(), tone: (scene::grade(look), s.alpha()), home: picture::home(s, doc) })
+        Ok(Self { back: px(back), summit: scene::summit(&front.data, w), front: Some(px(front.data)), focus: s.focus(), tone: (scene::grade(look), s.alpha()), home: picture::home(s, doc) })
     }
 }
 /// Where the clock stands across the picture.
@@ -131,7 +134,7 @@ impl Plan {
 }
 
 /// Paints the desktop with the graphics card: for the edit screen, for the moving layer and for pictures.
-pub struct Painter { pub hue: Tone, pub g: Gfx, pub back: ID2D1Bitmap1, pub front: Option<ID2D1Bitmap1>, mask: Option<(Vec<u8>, usize, usize)>, pub plan: Plan }
+pub struct Painter { pub hue: Tone, pub g: Gfx, pub back: ID2D1Bitmap1, pub front: Option<ID2D1Bitmap1>, pub plan: Plan }
 impl std::ops::Deref for Painter { type Target = Plan; fn deref(&self) -> &Plan { &self.plan } }
 impl std::ops::DerefMut for Painter { fn deref_mut(&mut self) -> &mut Plan { &mut self.plan } }
 impl Painter {
@@ -141,7 +144,7 @@ impl Painter {
         let back = g.bitmap(&scene.back)?;
         let front = match &scene.front { Some(f) => Some(g.bitmap(f)?), None => None };
         let frame = Frame::cover((scene.back.w as f32, scene.back.h as f32), size, scene.focus);
-        Ok(Self { hue: tone::of(&scene.back.data), g, back, front, mask: scene.mask, plan: Plan { ty, doc, frame, summit: scene.summit, he, unit, time: (10, 42), date: Date { y: 2026, m: 12, d: 23 }, tone: scene.tone, home: scene.home, tint: None } })
+        Ok(Self { hue: tone::of(&scene.back.data), g, back, front, plan: Plan { ty, doc, frame, summit: scene.summit, he, unit, time: (10, 42), date: Date { y: 2026, m: 12, d: 23 }, tone: scene.tone, home: scene.home, tint: None } })
     }
     pub fn text(&self, front: bool) {
         for e in self.doc.els.iter().filter(|e| e.on && e.front == front) {
@@ -150,62 +153,6 @@ impl Painter {
         }
     }
     pub fn picture(&self, b: &ID2D1Bitmap1) { let f = &self.frame; self.g.image(b, f.x, f.y, f.w, f.h) }
-    /// Picture layers at screen size, so moving things around stays quick.
-    pub fn layers(&mut self) -> Result<(ID2D1Bitmap1, Option<ID2D1Bitmap1>)> {
-        let f = self.plan.frame;
-        let g = &mut self.g;
-        let mut one = |b: &ID2D1Bitmap1| -> Result<ID2D1Bitmap1> {
-            let t = g.target(f.sw as u32, f.sh as u32)?;
-            unsafe { g.dc.SetTarget(&t); g.dc.BeginDraw(); g.set(shift(0.0, 0.0)); g.dc.Clear(None); g.image(b, f.x, f.y, f.w, f.h); g.dc.EndDraw(None, None)?; g.dc.SetTarget(None); }
-            Ok(t)
-        };
-        let (b, f) = (self.back.clone(), self.front.clone());
-        Ok((one(&b)?, match f { Some(f) => Some(one(&f)?), None => None }))
-    }
-    /// The element's own shape, as small as the small mask: coverage, width, and its left edge there.
-    fn small(&mut self, e: &Element) -> Option<(Vec<u8>, usize, i32, f32)> {
-        let (_, mw, _) = self.mask.as_ref()?;
-        let k = *mw as f32 / self.frame.w;
-        let (x, _, px) = self.spot(e);
-        let (l, i) = self.ink(e, px)?;
-        let (w, h) = (((i[2] * k).ceil() as u32 + 2).min(2000), ((i[3] * k).ceil() as u32 + 2).min(2000));
-        let t = self.g.target(w, h).ok()?;
-        unsafe {
-            self.g.dc.SetTarget(&t);
-            self.g.dc.BeginDraw();
-            self.g.dc.Clear(None);
-            self.g.set(m(k, 0.0, 0.0, k, 1.0, 1.0));
-            self.g.face_at(&l, -i[0], -i[1], WHITE);
-            self.g.dc.EndDraw(None, None).ok()?;
-            self.g.dc.SetTarget(None);
-        }
-        let v = self.read(&t, w, h).ok()?.chunks_exact(4).map(|c| c[3]).collect();
-        Some((v, w as usize, ((x - i[2] / 2.0 - self.frame.x) * k) as i32 - 1, i[3]))
-    }
-    /// How much of an element the front object hides, 0..1. None when nothing stands in front.
-    pub fn hidden(&mut self, id: u32) -> Option<f32> {
-        let e = self.doc.get(id)?.clone();
-        if e.front { return None }
-        let (ink, w, x, h) = self.small(&e)?;
-        let (mask, mw, mh) = self.mask.as_ref()?;
-        let y = ((self.spot(&e).1 - h / 2.0 - self.frame.y) * *mw as f32 / self.frame.w) as i32 - 1;
-        Some(layout::hidden(&ink, w, x, y, mask, *mw, *mh))
-    }
-    /// Moves an element up or down until the front object hides this much of it.
-    pub fn hide(&mut self, id: u32, want: f32) {
-        let Some(e) = self.doc.get(id).cloned() else { return };
-        let Some((ink, w, x, h)) = self.small(&e) else { return };
-        let Some((mask, mw, mh)) = self.mask.as_ref() else { return };
-        let (cx, _, px) = self.spot(&e);
-        let (f, k) = (self.frame, *mw as f32 / self.frame.w);
-        let mut best = (f32::MAX, 0.0);
-        for i in 0..=180 {
-            let cy = f.sh * (0.06 + i as f32 * 0.005);
-            let d = (layout::hidden(&ink, w, x, ((cy - h / 2.0 - f.y) * k) as i32 - 1, mask, *mw, *mh) - want).abs();
-            if d < best.0 - 0.002 { best = (d, cy) }
-        }
-        if let Some(e) = self.doc.get_mut(id) { e.at = Some(pin(&f, cx, best.1, px)) }
-    }
     /// Everything in one picture, `k` times the real size.
     pub fn flat(&mut self, k: f32) -> Result<(ID2D1Bitmap1, u32, u32)> {
         let (w, h) = (((self.frame.sw * k) as u32).max(1), ((self.frame.sh * k) as u32).max(1));

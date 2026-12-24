@@ -319,6 +319,8 @@ impl Stage {
 pub struct Manner { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub by_click: bool, pub volume: bool, pub lang: bool, pub caps: bool, pub num: bool, pub power: bool, pub song: bool, pub stay: f32,
     /// Messages of other programs, and whether only the program is told; Bluetooth; the brightness; the microphone; who uses the camera; how the bars look.
     pub toasts: bool, pub veil: bool, pub blue: bool, pub light: bool, pub mic: bool, pub uses: bool, pub look: u8,
+    /// What the wheel does over the island, alone and with Ctrl: the volume, the brightness, another song, or nothing.
+    pub wheels: [u8; 2],
     /// Which of the pages that can be left out are there: files, copies, sound, calendar, tasks, weather, search. Files as a list instead of cards, and a shortcut for a new task.
     pub tools: [bool; 7], pub list: bool, pub phone: bool,
     /// What plays as a cassette; more than one that plays, and whether one that begins stops the others.
@@ -342,7 +344,7 @@ pub struct Notch {
     /// What listens to Windows, to the music and to the screens, and only when there is a reason to; whose messages stay away; and the programs that wrote just now.
     hears: Ears, sound: Option<Listen>, deaf: f64, unseen: f64, lights: Light, pub choice: noon::toast::Choice, pub wrote: Vec<String>, pub turned: bool, pressed: Option<(POINT, bool)>,
     /// A message that waits for its turn; when a copied code may go; since when Windows tells the brightness, and what it said last; the shortcut of the microphone.
-    waits: bool, copied_at: Option<f64>, told: Option<windows::Win32::System::Power::HPOWERNOTIFY>, bright: Option<u32>, calm_until: f64, key_mic: bool, pub mic_free: bool,
+    waits: bool, copied_at: Option<f64>, songs: f64, told: Option<windows::Win32::System::Power::HPOWERNOTIFY>, bright: Option<u32>, calm_until: f64, key_mic: bool, pub mic_free: bool,
     lent: bool, ears: bool, key: bool, pub free: bool, pub mail: Vec<crate::snap::Mail>,
     /// What came back for the pages that can be left out; files can be dropped here; something is being dragged now; the shortcut of the copies; Escape is ours for now; who had the keyboard before us.
     pub kits: Vec<crate::tools::Mail>, pub days: Vec<crate::day::Mail>, pub finds: Vec<crate::scout::Mail>, pub peers: Vec<crate::peer::Mail>, near: Option<bool>, again: Option<(POINT, f64)>, takes: bool, strip: bool, key_clips: bool, pub clips_free: bool, key_task: bool, pub task_free: bool, keys: [bool; KEYS.len()], pub keys_free: [bool; KEYS.len()], esc: bool, before: isize,
@@ -379,12 +381,12 @@ impl Notch {
             clock: String::new(), date: String::new(), weekday: String::new(), day: String::new(), month: String::new(), hebrew: String::new(), battery, volume, shown_volume: Spring::new(volume), muted,
             lang: Default::default(), caps: locks.0, num: locks.1, game: false, media: None, timer: Timer { total: 600.0, left: 600.0, run: false, mode: 0 }, odo: [Spring::new(1.0), Spring::new(0.0), Spring::new(0.0), Spring::new(0.0)],
             eq: [0.0; 5], update: None, note: ("check", String::new()), shots: vec![], way: 0, count: 0.0, done: (false, false), hot: Default::default(), hover: None, down: None,
-            bars: [0.0; crate::listen::BARS], look: how.look, bands: vec![], who: 0, tape: how.tape, pile: Default::default(), sign: None, code: None, copied: false, veil: how.veil, blue: None, around: vec![], light: Spring::new(0.5), hushed: false, uses: vec![], sample: false, kit: Default::default(),
+            bars: [0.0; crate::listen::BARS], look: how.look, bands: vec![], who: 0, tape: how.tape, pile: Default::default(), sign: None, code: None, copied: false, veil: how.veil, blue: None, around: vec![], light: Spring::new(0.5), turned: None, hushed: false, uses: vec![], sample: false, kit: Default::default(),
         };
         let mut n = Self {
             stage: None, line, line_on: false, feel, felt: RECT::default(), cut: false, plain, sharp: false, how, m, d, hits: vec![], at: (0.0, -99.0), last_move: None, scale, mid, top, t0: Instant::now(), last: 0.0, minute: (99, 99), art: None, cover: 0, tint: hex(0x8fb4ff, 1.0), tag: 0.0, looks: 0, shown: true,
             audio, orders: services::music(post.clone()), post, news, lang: services::keyboard().unwrap_or(0), plugged: battery, dirty: true, front: 0, seen: false, beat: 0.0, level: 0.0, quiet: None, gap: None,
-            hears: Ears::default(), sound: None, deaf: 0.0, unseen: 0.0, lights: Light::default(), choice: Default::default(), wrote: vec![], turned: false, pressed: None, waits: false, copied_at: None, told: None, bright: None, calm_until: 0.0, key_mic: false, mic_free: true,
+            hears: Ears::default(), sound: None, deaf: 0.0, unseen: 0.0, lights: Light::default(), choice: Default::default(), wrote: vec![], turned: false, pressed: None, waits: false, copied_at: None, songs: 0.0, told: None, bright: None, calm_until: 0.0, key_mic: false, mic_free: true,
             lent: false, ears: false, key: false, free: true, mail: vec![],
             kits: vec![], days: vec![], finds: vec![], peers: vec![], near: None, again: None, takes: false, strip: false, key_clips: false, clips_free: true, key_task: false, task_free: true, keys: [false; KEYS.len()], keys_free: [true; KEYS.len()], esc: false, before: 0,
             rest_at: None, trim_at: Some(3.0), card: String::new(), lamps: 0.0, above: 0.0, woke: vec![], drew: vec![],
@@ -713,7 +715,8 @@ impl Notch {
                 self.alive();
                 self.dirty = true;
             }
-            Ev::Wheel(n, true) | Ev::Wheel(n, _) if self.m.view == View::Hud(Hud::Light) || matches!(e, Ev::Wheel(_, true)) => if self.how.light { self.lights.ask(Do::Add(n * 0.05), &self.post) },
+            Ev::Wheel(n, _) if self.m.view == View::Hud(Hud::Light) => self.lights.ask(Do::Add(n * 0.05), &self.post),
+            Ev::Wheel(n, true) => self.wheel(self.how.wheels[1], n),
             Ev::Wheel(n, _) => if self.m.is_open() {
                 let pages: Vec<Page> = self.m.pages().collect();
                 let i = pages.iter().position(|p| *p == self.m.page).unwrap_or(0) as i32 - n.signum() as i32;
@@ -722,7 +725,7 @@ impl Notch {
                 else if self.spot(Act::Paper).is_some_and(|p| p.0 >= 0.0 && p.1 >= 0.0 && p.0 < 400.0) { self.d.kit.pad.wheel(n); self.dirty = true }
                 else if self.at.1 > 46.0 && self.d.kit.limit(self.m.page) > 0.5 { self.d.kit.wheel(self.m.page, n); self.dirty = true }
                 else if now - self.m.born > 0.25 && let Some(p) = pages.get(i as usize) { self.m.open(*p, false, now) }
-            } else if let Some(a) = &self.audio { a.set(self.d.volume + n * 0.04) },
+            } else { self.wheel(self.how.wheels[0], n) },
             Ev::Hotkey(KEY_OPEN) => if self.how.tools[6] {} else if self.m.is_open() { self.shut() } else { self.m.open(self.m.page, true, now); self.escape(true) },
             Ev::Hotkey(KEY_ESC) => self.shut(),
             Ev::Hotkey(KEY_MIC) => self.hush(),
@@ -758,6 +761,22 @@ impl Notch {
         }
         self.dirty = true;
     }
+    /// The wheel over the island does what was chosen for it.
+    fn wheel(&mut self, what: u8, n: f32) {
+        let now = self.now();
+        match what {
+            0 => if let Some(a) = self.audio.as_ref().filter(|a| a.level().is_some()) { a.set(self.d.volume + n * 0.04); self.turn(false) },
+            1 => self.lights.ask(Do::Add(n * 0.05), &self.post),
+            // One song for a turn, not one for every notch of it.
+            2 => if n != 0.0 && now - self.songs > 0.5 { let _ = self.orders.send(if n < 0.0 { Order::Next } else { Order::Prev }); self.songs = now },
+            _ => return,
+        }
+    }
+    /// Over an open page there is no moment of its own to show it, so a small bar comes over the page.
+    fn turn(&mut self, light: bool) {
+        let now = self.now();
+        if self.m.is_open() { self.d.turned = Some((light, self.d.turned.filter(|t| t.0 == light).map_or(now, |t| t.1), now)); self.dirty = true }
+    }
     /// Shows how bright it is now.
     fn shine(&mut self, v: f32) {
         let now = self.now();
@@ -765,6 +784,7 @@ impl Notch {
         self.d.light.tune(0.22, 1.0);
         self.d.light.to(v);
         self.m.hud(Hud::Light, now);
+        self.turn(true);
         self.dirty = true;
     }
     /// Shows the messages at hand: now, or when what is on is over.
@@ -1104,6 +1124,7 @@ impl Notch {
         self.d.shown_volume.step(step);
         if self.d.shown_volume.rest(0.002) { self.d.shown_volume.snap() } else { moving = true }
         if self.waits && matches!(self.m.view, View::Rest(_)) && !self.m.hidden { self.ring() }
+        if let Some((.., last)) = self.d.turned { if now > last + view::TURNED { self.d.turned = None } moving = true }
         self.d.light.step(step);
         if self.d.light.rest(0.002) { self.d.light.snap() } else { moving = true }
         self.d.kit.scroll.step(step);

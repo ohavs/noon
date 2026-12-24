@@ -44,7 +44,7 @@ pub fn sample(g: &Gfx, view: &str, he: bool) -> Data {
         around: vec![("WH-1000XM5".into(), Kind::Ears, 64), ("MX Master 3S".into(), Kind::Mouse, 91), ("Keys".into(), Kind::Keys, 38)], blue: match view {
             "b_on" => Some(("האוזניות שלי", Kind::Ears, Some(86), Told::On)), "b_low" => Some(("MX Master 3S", Kind::Mouse, Some(12), Told::Low)), "b_off" => Some(("האוזניות שלי", Kind::Ears, None, Told::Off)), "b_plain" => Some(("Galaxy S24 Ultra של הבית", Kind::Phone, None, Told::On)), _ => None,
         }.map(|(name, kind, battery, told)| Blue { name: name.into(), kind, battery, told }),
-        kit: { let mut k = kit(g, view); k.diary = diary(view, he); k.mixer = true; k.ask = ask(g, view, he); if view.starts_with("n_") { k.pad = pad(view, he) } if view.starts_with("v_") { k.peek = peek(g, view) } if view.starts_with("u_") { k.tone = view::ask::Tone { now: 0xff9a62, was: noon::hue::Hues(vec![0xff9a62, 0x1d2a36, 0x5fd08a, 0x07080b, 0x8fc3ff, 0xf4e9d8, 0xc2571d]), copied: (view == "u_copied").then_some((0, 99.0)) } } k }, light: Spring::new(0.7), hushed: view == "h_hushed", sample: false,
+        kit: { let mut k = kit(g, view); k.diary = diary(view, he); k.mixer = true; k.ask = ask(g, view, he); if view.starts_with("n_") { k.pad = pad(view, he) } if view.starts_with("v_") { k.peek = peek(g, view) } if view.starts_with("u_") { k.tone = view::ask::Tone { now: 0xff9a62, was: noon::hue::Hues(vec![0xff9a62, 0x1d2a36, 0x5fd08a, 0x07080b, 0x8fc3ff, 0xf4e9d8, 0xc2571d]), copied: (view == "u_copied").then_some((0, 99.0)) } } k }, light: Spring::new(0.7), turned: match view { "w_volume" => Some((false, 0.0, 1e6)), "w_light" => Some((true, 0.0, 1e6)), _ => None }, hushed: view == "h_hushed", sample: false,
         uses: match view { "h_cam" | "l_cam" | "r_cam" | "g_cam" => noon::gear::uses(vec!["Zoom".into()], vec!["Zoom".into()]), "h_using" | "l_using" => noon::gear::uses(vec![], vec!["Discord".into()]), _ => vec![] },
     }
 }
@@ -188,7 +188,7 @@ fn pile(view: &str) -> noon::toast::Pile {
 }
 /// Screenshots to show, made of our own small backgrounds.
 fn shots(g: &Gfx, view: &str) -> Vec<crate::snap::Shot> {
-    let of: &[&str] = match view { "h_shot" | "home" => &["dawn"], "h_shots" => &["dune", "night", "dawn"], _ => &[] };
+    let of: &[&str] = match view { "h_shot" | "home" | "w_light" => &["dawn"], "h_shots" => &["dune", "night", "dawn"], _ => &[] };
     of.iter().enumerate().filter_map(|(i, id)| { let thumb = g.dev.pics.decode(&crate::picture::small(id), 260).ok()?; Some(crate::snap::Shot { id: i as u32, file: Default::default(), made: None, size: (1920, 1080), art: g.bitmap(&thumb).ok(), thumb, sheet: None, k: 1.0, at: 0.0, ready: true }) }).collect()
 }
 
@@ -203,7 +203,7 @@ pub fn run(dir: &str, scale: f32, after: Option<f64>, only: &str) -> Result<()> 
         "c_tape", "c_row", "c_two", "c_four", "c_long", "c_stop", "c_none", "e_c_row", "e_c_two", "music_wave", "music_dots", "r_wave", "r_dots", "t_long", "t_mixed", "t_short", "t_many", "t_veil", "t_code", "t_copied", "b_on", "b_low", "b_off", "b_plain", "h_light", "h_mic", "h_hushed", "h_cam", "h_using", "l_cam", "l_using", "r_cam", "g_cam",
         "k_drop", "k_over", "k_none", "k_shelf", "k_many", "k_list", "k_list_many", "k_clip", "k_clip_find", "k_clip_none", "k_clip_few", "k_clip_kind", "k_mix", "k_mix_long", "k_mix_none", "k_music", "e_k_drop", "e_k_shelf", "e_k_list", "e_k_clip", "e_k_mix",
         "home_sky", "home_none", "home_two", "home_one", "d_cal", "d_cal_other", "d_cal_empty", "d_cal_many", "d_cal_none", "d_week", "d_todo", "d_todo_type", "d_todo_none", "d_sky", "d_sky_rain", "d_sky_night", "d_sky_clouds", "d_sky_some", "d_sky_snow", "d_sky_storm", "d_sky_fog", "d_sky_none", "h_meet", "h_mind", "h_wet",
-        "f_empty", "f_word", "f_sum", "f_timer", "f_file", "f_none", "f_long", "u_hue", "u_copied", "u_aim", "e_u_hue", "e_u_aim", "n_notes", "n_write", "n_new", "n_gone", "v_pic", "v_tall", "v_pdf", "v_text", "v_sound", "v_play", "v_film", "v_zip", "v_none", "v_turn", "v_png", "v_busy", "v_fault", "v_phone", "v_there", "v_net", "e_v_pic", "e_v_sound", "e_v_turn", "e_v_phone", "e_v_pdf", "e_n_notes", "e_f_empty", "e_f_word", "e_f_sum", "e_home", "e_home_sky", "e_d_cal", "e_d_week", "e_d_todo_type", "e_d_sky", "e_d_sky_none", "e_d_cal_none", "e_h_meet", "e_h_mind", "e_h_wet", "e_t_mixed", "e_t_many", "e_t_code", "e_b_on", "e_b_off", "e_h_light", "e_h_mic", "e_h_using", "e_l_cam", "e_music"] {
+        "f_empty", "f_word", "f_sum", "f_timer", "f_file", "f_none", "f_long", "u_hue", "u_copied", "u_aim", "e_u_hue", "e_u_aim", "n_notes", "n_write", "n_new", "n_gone", "v_pic", "v_tall", "v_pdf", "v_text", "v_sound", "v_play", "v_film", "v_zip", "v_none", "v_turn", "v_png", "v_busy", "v_fault", "v_phone", "v_there", "v_net", "e_v_pic", "e_v_sound", "e_v_turn", "e_v_phone", "e_v_pdf", "e_n_notes", "e_f_empty", "e_f_word", "e_f_sum", "e_home", "e_home_sky", "e_d_cal", "e_d_week", "e_d_todo_type", "e_d_sky", "e_d_sky_none", "e_d_cal_none", "e_h_meet", "e_h_mind", "e_h_wet", "e_t_mixed", "e_t_many", "e_t_code", "e_b_on", "e_b_off", "e_h_light", "e_h_mic", "e_h_using", "e_l_cam", "e_music", "e_h_shot", "w_volume", "w_light", "e_w_volume"] {
         // The same in English, from left to right.
         let (file, name) = (name, name.strip_prefix("e_").unwrap_or(name));
         if !file.starts_with(only) { continue }
@@ -233,14 +233,14 @@ pub fn run(dir: &str, scale: f32, after: Option<f64>, only: &str) -> Result<()> 
             n if n.starts_with("n_") => m.open(Page::Notes, true, now),
             n if n.starts_with("f_") => m.open(Page::Find, true, now),
             n if n.starts_with("k_") => m.open(Page::Shelf, true, now),
-            "home" | "home_sky" | "home_none" | "home_two" | "home_one" | "quiet" => m.open(Page::Home, true, now),
+            "home" | "home_sky" | "home_none" | "home_two" | "home_one" | "quiet" | "w_light" => m.open(Page::Home, true, now),
             n if n.starts_with("d_cal") || n == "d_week" => m.open(Page::Cal, true, now),
             n if n.starts_with("d_todo") => m.open(Page::Todo, true, now),
             n if n.starts_with("d_sky") => m.open(Page::Sky, true, now),
             "h_meet" => m.hud(Hud::Meet, now), "h_mind" => m.hud(Hud::Mind, now), "h_wet" => m.hud(Hud::Wet, now),
             "t_long" | "t_mixed" | "t_short" | "t_many" | "t_veil" | "t_code" | "t_copied" => m.hud(Hud::Toast, now), "b_on" | "b_low" | "b_off" | "b_plain" => m.hud(Hud::Blue, now),
             "h_light" => m.hud(Hud::Light, now), "h_mic" | "h_hushed" => m.hud(Hud::Mic, now), "h_cam" | "h_using" => m.hud(Hud::Using, now),
-            "music" | "music_wave" | "music_dots" | "c_tape" | "c_row" | "c_two" | "c_four" | "c_long" | "c_stop" | "c_none" => m.open(Page::Music, true, now),
+            "music" | "music_wave" | "music_dots" | "c_tape" | "c_row" | "c_two" | "c_four" | "c_long" | "c_stop" | "c_none" | "w_volume" => m.open(Page::Music, true, now),
             "focus" => { m.open(Page::Music, true, now); let n = go(&mut m, 2.0); m.open(Page::Focus, true, n) }
             "h_vol" => m.hud(Hud::Volume, now), "h_chg" => m.hud(Hud::Charge, now), "h_low" => m.hud(Hud::LowBattery, now), "h_lang" => m.hud(Hud::Lang, now), "h_caps" => m.hud(Hud::Caps, now), "h_num" => m.hud(Hud::Num, now), "h_game" => m.hud(Hud::Game, now), "h_done" => m.hud(Hud::TimerDone, now), "h_update" => m.hud(Hud::Update, now), "h_note" => m.hud(Hud::Note, now), "h_shot" | "h_shots" => { m.shots = view::shots(&d); m.hud(Hud::Shot, now) } "h_pick" => m.hud(Hud::Pick, now), "h_count" => m.hud(Hud::Count, now),
             _ => {}

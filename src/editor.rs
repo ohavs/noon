@@ -6,18 +6,16 @@ use crate::layout::*;
 pub struct Spot { pub id: u32, pub r: Rect, pub px: f32 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Grip { Move, Size }
-struct Drag { spot: Spot, grip: Grip, from: (f32, f32), reach: f32, moved: bool, held: [Option<Snap>; 2], lines: [Vec<Line>; 2], before: Desk }
+struct Drag { spot: Spot, grip: Grip, from: (f32, f32), reach: f32, moved: bool, held: [Option<Snap>; 2], lines: [Vec<Line>; 2] }
 
 #[derive(Default)]
-pub struct Editor { pub sel: u32, undo: Vec<Desk>, drag: Option<Drag>, pub guides: [Option<f32>; 2] }
+pub struct Editor { pub sel: u32, drag: Option<Drag>, pub guides: [Option<f32>; 2] }
 
 /// Smallest and largest letters, relative to the picture's height.
 pub fn limits(k: Kind) -> (f32, f32) { if k == Kind::Clock { (0.06, 1.0) } else { (0.012, 0.4) } }
 
 impl Editor {
-    pub fn mark(&mut self, doc: &Desk) { if self.undo.last() != Some(doc) { self.undo.push(doc.clone()); if self.undo.len() > 80 { self.undo.remove(0); } } }
-    pub fn can_undo(&self) -> bool { !self.undo.is_empty() }
-    pub fn undo(&mut self, doc: &mut Desk) { if let Some(d) = self.undo.pop() { *doc = d; if doc.get(self.sel).is_none() { self.sel = doc.els.first().map_or(0, |e| e.id) } } }
+    pub fn of(sel: u32) -> Self { Self { sel, ..Self::default() } }
     pub fn dragging(&self) -> bool { self.drag.is_some() }
 
     /// What is under the pointer. Corners of the chosen element come first, then the smallest element.
@@ -29,15 +27,16 @@ impl Editor {
         }
         spots.iter().filter(|s| s.r.has(x, y, 10.0 * unit)).min_by(|a, b| (a.r.w() * a.r.h()).total_cmp(&(b.r.w() * b.r.h()))).map(|s| (s.id, Grip::Move))
     }
-    pub fn down(&mut self, doc: &Desk, spots: &[Spot], screen: (f32, f32), x: f32, y: f32, unit: f32) -> bool {
+    /// `small`: how much smaller the picture is shown than it will be. Distances between things are those of the desktop, the reach of the hand is that of the window.
+    pub fn down(&mut self, doc: &Desk, spots: &[Spot], screen: (f32, f32), x: f32, y: f32, unit: f32, small: f32) -> bool {
         let Some((id, grip)) = self.find(spots, x, y, unit) else { return false };
         let spot = *spots.iter().find(|s| s.id == id).unwrap();
         self.sel = id;
         // A date that still follows the clock moves with it, so it is nothing to line up with.
         let clock = doc.get(id).is_some_and(|e| e.kind == Kind::Clock);
         let rest: Vec<&Spot> = spots.iter().filter(|s| s.id != id && !(clock && doc.get(s.id).is_some_and(|e| e.kind == Kind::Date && e.at.is_none()))).collect();
-        let lines = [lines(screen.0, unit, &rest.iter().map(|s| (s.r.l, s.r.r)).collect::<Vec<_>>()), lines(screen.1, unit, &rest.iter().map(|s| (s.r.t, s.r.b)).collect::<Vec<_>>())];
-        self.drag = Some(Drag { spot, grip, from: (x, y), reach: (x - spot.r.cx()).hypot(y - spot.r.cy()).max(1.0), moved: false, held: [None; 2], lines, before: doc.clone() });
+        let lines = [lines(screen.0, small, &rest.iter().map(|s| (s.r.l, s.r.r)).collect::<Vec<_>>()), lines(screen.1, small, &rest.iter().map(|s| (s.r.t, s.r.b)).collect::<Vec<_>>())];
+        self.drag = Some(Drag { spot, grip, from: (x, y), reach: (x - spot.r.cx()).hypot(y - spot.r.cy()).max(1.0), moved: false, held: [None; 2], lines });
         true
     }
     /// `free` turns the magnet off.
@@ -68,17 +67,15 @@ impl Editor {
         }
         self.guides = [d.held[0].map(|s| s.v), d.held[1].map(|s| s.v)];
     }
-    pub fn up(&mut self) { self.guides = [None; 2]; if let Some(d) = self.drag.take() && d.moved { self.mark(&d.before) } }
-    pub fn nudge(&mut self, doc: &mut Desk, f: &Frame, spots: &[Spot], dx: f32, dy: f32) {
+    pub fn up(&mut self) { (self.guides, self.drag) = ([None; 2], None) }
+    pub fn nudge(&self, doc: &mut Desk, f: &Frame, spots: &[Spot], dx: f32, dy: f32) {
         let Some(s) = spots.iter().find(|s| s.id == self.sel) else { return };
-        self.mark(doc);
         if let Some(e) = doc.get_mut(self.sel) { e.at = Some(pin(f, (s.r.cx() + dx).clamp(0.0, f.sw), (s.r.cy() + dy).clamp(0.0, f.sh), s.px)) }
     }
     /// Text goes away; the date only hides; the clock stays.
     pub fn remove(&mut self, doc: &mut Desk) {
         let Some(k) = doc.get(self.sel).map(|e| e.kind) else { return };
         if k == Kind::Clock { return }
-        self.mark(doc);
         if k == Kind::Date { doc.get_mut(self.sel).unwrap().on = false } else { doc.els.retain(|e| e.id != self.sel); self.sel = doc.els.iter().find(|e| e.kind == Kind::Clock).map_or(0, |e| e.id) }
     }
 }
@@ -97,11 +94,10 @@ mod tests {
         d.els.iter().filter(|e| e.on).map(|e| { let (x, y, s) = e.at.map_or(if e.kind == Kind::Clock { (800.0, 300.0, 400.0) } else { (800.0, 100.0, 30.0) }, |p| (F.x + p.0 * F.w, F.y + p.1 * F.h, p.2 * F.h)); Spot { id: e.id, r: Rect::around(x, y, s * 1.5, s * 0.7), px: s } }).collect()
     }
     #[test]
-    fn drag_sticks_to_the_middle_and_undo_brings_back() {
+    fn drag_sticks_to_the_middle() {
         let (mut d, mut e) = (Desk::default(), Editor::default());
-        let first = d.clone();
         let s = spots(&d);
-        assert!(e.down(&d, &s, (1600.0, 900.0), 700.0, 300.0, 1.0));
+        assert!(e.down(&d, &s, (1600.0, 900.0), 700.0, 300.0, 1.0, 1.0));
         e.drag(&mut d, &F, 705.0, 380.0, false, 1.0);
         let c = spots(&d)[0].r;
         assert!((c.cx() - 800.0).abs() < 0.01 && e.guides[0] == Some(800.0));
@@ -109,18 +105,16 @@ mod tests {
         e.drag(&mut d, &F, 705.0, 380.0, true, 1.0);
         assert!((spots(&d)[0].r.cx() - 805.0).abs() < 0.01, "free movement ignores the magnet");
         e.up();
-        assert!(e.guides == [None; 2] && e.can_undo());
-        e.undo(&mut d);
-        assert_eq!(d, first);
+        assert!(e.guides == [None; 2] && !e.dragging());
     }
     #[test]
     fn a_click_changes_nothing() {
         let (mut d, mut e) = (Desk::default(), Editor::default());
         let first = d.clone();
-        e.down(&d, &spots(&d), (1600.0, 900.0), 700.0, 300.0, 1.0);
+        e.down(&d, &spots(&d), (1600.0, 900.0), 700.0, 300.0, 1.0, 1.0);
         e.drag(&mut d, &F, 701.0, 301.0, false, 1.0);
         e.up();
-        assert!(d == first && !e.can_undo());
+        assert!(d == first);
     }
     #[test]
     fn corner_resizes_around_the_middle_within_limits() {
@@ -128,7 +122,7 @@ mod tests {
         let s = spots(&d);
         let r = s[0].r;
         assert_eq!(e.find(&s, r.r + 9.0, r.b + 9.0, 1.0), Some((0, Grip::Size)));
-        e.down(&d, &s, (1600.0, 900.0), r.r + 9.0, r.b + 9.0, 1.0);
+        e.down(&d, &s, (1600.0, 900.0), r.r + 9.0, r.b + 9.0, 1.0, 1.0);
         e.drag(&mut d, &F, r.r + 150.0, r.b + 70.0, true, 1.0);
         let n = spots(&d)[0];
         assert!(n.px > 500.0 && (n.r.cx() - r.cx()).abs() < 0.01 && (n.r.cy() - r.cy()).abs() < 0.01);

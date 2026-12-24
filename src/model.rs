@@ -109,6 +109,8 @@ pub struct Sq { pub x: f32, pub y: f32, pub s: f32 }
 
 pub struct Timer { pub total: f32, pub left: f32, pub run: bool, pub mode: u8 }
 
+/// How long a screenshot waits for a mouse that rests on it, in seconds.
+const HELD: f64 = 6.0;
 /// How long the word about game mode stays, in seconds.
 pub const GAME_SAYS: f64 = 2.2;
 
@@ -146,7 +148,7 @@ pub struct Model {
     pub fly: [Option<Sq>; 2],
     pub page: Page, pub prev_page: Option<Page>, pub rest: Rest, pub split: bool,
     pub pill: bool, pub rtl: bool, pub hidden: bool, pub calm: bool,
-    pub inside: bool, pub drag: bool, pub turned: f64,
+    pub inside: bool, pub drag: bool, pub turned: f64, last: Option<(f32, f32)>,
     pub tuck: Tuck,
     /// Opens only by a click; the mouse alone just brings it down.
     pub by_click: bool,
@@ -179,7 +181,7 @@ impl Model {
             w: Spring::new(184.0), h: Spring::new(0.0), r: Spring::new(10.0), e: Spring::new(10.0), y: Spring::new(0.0), b: Spring::new(0.0), o: Spring::new(0.0),
             view: View::Rest(Rest::Idle), born: -9.0, dir: 0.0, from_rest: false, old: None, fly: [None; 2],
             page: Page::Home, prev_page: None, rest: Rest::Idle, split: false, pill: false, rtl, hidden: false, calm: false,
-            inside: false, drag: false, turned: -9.0, tuck: Tuck::Full, by_click: false, stay: 1.0, shots: 470.0, toast: (470.0, 88.0), blue: (360.0, 82.0), using: 340.0, band: 0.0, tape: false, players: 0, dot: false, p: Spring::new(0.0), row: vec![Page::Home, Page::Music, Page::Focus], tiles: Tiles::default(), grown: [(620.0, 176.0); GROWS], held: false, home: false, back: None, up: None, pinned: false, open_at: None, close_at: None, hud_until: None,
+            inside: false, drag: false, turned: -9.0, last: None, tuck: Tuck::Full, by_click: false, stay: 1.0, shots: 470.0, toast: (470.0, 88.0), blue: (360.0, 82.0), using: 340.0, band: 0.0, tape: false, players: 0, dot: false, p: Spring::new(0.0), row: vec![Page::Home, Page::Music, Page::Focus], tiles: Tiles::default(), grown: [(620.0, 176.0); GROWS], held: false, home: false, back: None, up: None, pinned: false, open_at: None, close_at: None, hud_until: None,
         };
         m.aim();
         m
@@ -335,7 +337,7 @@ impl Model {
         // Nor does one that the mouse is on give way to one that comes by itself.
         if self.inside && self.view.asks() && View::Hud(h) != self.view && matches!(h, Hud::Toast | Hud::Blue | Hud::Using | Hud::Meet | Hud::Mind | Hud::Wet) { return }
         if shot { (self.open_at, self.close_at, self.pinned) = (None, None, false) }
-        self.hud_until = Some(now + match h { h if self.inside && View::Hud(h).asks() && h != Hud::Update => 1e9, Hud::Toast => 6.0 * self.stay.max(1.0) as f64, Hud::Meet | Hud::Mind => 12.0 * self.stay.max(1.0) as f64, Hud::Wet => 7.0 * self.stay.max(1.0) as f64, Hud::Blue => 4.0 * self.stay.max(1.0) as f64, Hud::Using => 3.2, Hud::Mic => 2.2, Hud::Shot => 6.5 * self.stay.max(1.0) as f64, Hud::Pick | Hud::Count | Hud::Drop | Hud::Aim => 1e9, Hud::TimerDone => 6.0, Hud::Update => 9.0, Hud::Note => 3.2, Hud::Game => GAME_SAYS, Hud::Lang | Hud::Caps | Hud::Num => 1.4 * self.stay as f64, Hud::Volume => 1.7 * self.stay as f64, _ => 2.6 * self.stay as f64 });
+        self.hud_until = Some(now + match h { Hud::Shot if self.inside => HELD, h if self.inside && View::Hud(h).asks() && h != Hud::Update => 1e9, Hud::Toast => 6.0 * self.stay.max(1.0) as f64, Hud::Meet | Hud::Mind => 12.0 * self.stay.max(1.0) as f64, Hud::Wet => 7.0 * self.stay.max(1.0) as f64, Hud::Blue => 4.0 * self.stay.max(1.0) as f64, Hud::Using => 3.2, Hud::Mic => 2.2, Hud::Shot => 4.0 * self.stay.max(0.75) as f64, Hud::Pick | Hud::Count | Hud::Drop | Hud::Aim => 1e9, Hud::TimerDone => 6.0, Hud::Update => 9.0, Hud::Note => 3.2, Hud::Game => GAME_SAYS, Hud::Lang | Hud::Caps | Hud::Num => 1.4 * self.stay as f64, Hud::Volume => 1.7 * self.stay as f64, _ => 2.6 * self.stay as f64 });
         self.show(View::Hud(h), now);
     }
     /// Picks what the closed notch shows from what is really going on.
@@ -369,13 +371,17 @@ impl Model {
         if self.drag { return }
         let m = if self.is_open() { 16.0 } else { 5.0 };
         let over = at.is_some_and(|(x, y)| x.abs() < self.w.t / 2.0 + m && y < self.y.t + self.h.t + m);
+        // A screenshot stays for a mouse that does something there, not for one that was left on it.
+        let moved = at != self.last;
+        self.last = at;
+        if over && moved && self.view == View::Hud(Hud::Shot) { self.hud_until = Some(now + HELD) }
         if over == self.inside { return }
         let low = self.low();
         self.inside = over;
         if over {
             self.close_at = None;
             // This one has a button of its own: it waits for the mouse instead of opening a page.
-            if self.view.asks() { self.hud_until = None; return }
+            if self.view.asks() { if self.view != View::Hud(Hud::Shot) { self.hud_until = None } return }
             if self.is_open() { self.pinned = false; return }
             // From the line it takes a moment longer, so a mouse on its way to a window's edge opens nothing.
             self.open_at = (!self.by_click).then_some(now + if low { 0.28 } else { 0.19 });
@@ -389,7 +395,7 @@ impl Model {
             }
         } else {
             self.open_at = None;
-            if self.view.asks() { self.hud_until = match self.view { View::Hud(Hud::Pick | Hud::Count | Hud::Drop) => None, View::Hud(Hud::Using) => Some(now + 0.35), View::Hud(Hud::Light | Hud::Mic) => Some(now + 1.2), _ => Some(now + 2.5) }; return }
+            if self.view.asks() { self.hud_until = match self.view { View::Hud(Hud::Pick | Hud::Count | Hud::Drop) => None, View::Hud(Hud::Using) => Some(now + 0.35), View::Hud(Hud::Light | Hud::Mic | Hud::Shot) => Some(now + 1.2), _ => Some(now + 2.5) }; return }
             if self.is_open() { if !self.pinned && !self.held { self.close_at = Some(now + if now - self.turned < 1.2 { 2.4 } else { 0.26 }) } } else { self.aim() }
         }
     }
@@ -569,18 +575,22 @@ mod tests {
         assert_eq!((m.view, m.h.v), (View::Hud(Hud::Shot), 104.0));
         m.hud(Hud::Lang, t);
         assert_eq!(m.view, View::Hud(Hud::Shot), "a word about the keyboard does not push it away");
-        m.pointer(Some((0.0, 40.0)), t);
-        run(&mut m, &mut t, 30.0);
+        for i in 0..8 { m.pointer(Some((i as f32, 40.0)), t); run(&mut m, &mut t, 4.0) }
         assert_eq!(m.view, View::Hud(Hud::Shot));
         // Another one is taken meanwhile: still under the mouse.
         m.hud(Hud::Shot, t);
-        run(&mut m, &mut t, 30.0);
+        run(&mut m, &mut t, 5.0);
         assert_eq!(m.view, View::Hud(Hud::Shot));
         m.pointer(None, t);
-        run(&mut m, &mut t, 4.0);
+        run(&mut m, &mut t, 2.0);
         assert_eq!(m.view, View::Rest(Rest::Idle));
         m.hud(Hud::Shot, t);
-        run(&mut m, &mut t, 8.0);
+        run(&mut m, &mut t, 5.0);
+        assert_eq!(m.view, View::Rest(Rest::Idle), "it leaves by itself, and soon");
+        // A mouse that was only left there does not keep it.
+        m.hud(Hud::Shot, t);
+        m.pointer(Some((3.0, 40.0)), t);
+        for _ in 0..8 { m.pointer(Some((3.0, 40.0)), t); run(&mut m, &mut t, 1.0) }
         assert_eq!(m.view, View::Rest(Rest::Idle));
     }
     #[test]

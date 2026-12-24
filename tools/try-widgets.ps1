@@ -86,7 +86,7 @@ function Paper($name, $r, $g, $b) {
   [P]::SystemParametersInfo(20, 0, "$env:TEMP\$name.png", 3) | Out-Null
 }
 Note 'The card on our background' (Card)
-Paper 'red' 190 50 40; Start-Process $noon; Start-Sleep 2; Page 'desktop'; Pref 75 200; Await 'Red after' 10 { $c = Card; $c.R -gt $c.B + 25 -and $c.R -gt $c.G + 25 }; Page 'widgets'; Pref 63 444; Start-Sleep 1; Keys 0x1B; Start-Sleep 1; Note 'The card on red' (Card); Shot 'w-red'
+Paper 'red' 190 50 40; Start-Process $noon; Start-Sleep 2; Page 'desktop'; Pref 445 162; Await 'Red after' 10 { $c = Card; $c.R -gt $c.B + 25 -and $c.R -gt $c.G + 25 }; Page 'widgets'; Pref 63 444; Start-Sleep 1; Keys 0x1B; Start-Sleep 1; Note 'The card on red' (Card); Shot 'w-red'
 Point $mid 1; Start-Sleep 2; Shot 'w-red-island'; Point $mid 500
 Paper 'green' 40 150 60; Await 'Green after' 70 { $c = Card; $c.G -gt $c.R + 15 -and $c.G -gt $c.B + 15 }; Start-Sleep 1; Note 'The card on green' (Card); Shot 'w-green'
 Start-Process $noon; Start-Sleep 2; Page 'widgets'; Pref 63 388; Start-Sleep 1; Keys 0x1B; Start-Sleep 1; $c = Card; Note 'The card without colour' $c; if ([Math]::Abs($c.R - $c.G) -gt 20) { $bad += 'the colour stayed' }
