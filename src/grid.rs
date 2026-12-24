@@ -7,11 +7,13 @@ pub const GAP: f32 = 20.0;
 pub const NEAR: f32 = 14.0;
 /// Between small pictures.
 const BIT: f32 = 10.0;
+/// In a line that moves sideways: the first small one and the air behind it.
+pub const FIRST: f32 = 132.0 + 16.0;
 
 /// The ways to look at the backgrounds.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Shape {
-    /// The picture, and one line of small ones that moves sideways.
+    /// The picture, and one line of small ones that moves sideways. The first of them stays where it is.
     Strip,
     /// The picture as large as it can be, and every background under it at once. Clocks and controls in two columns.
     Lines,
@@ -57,7 +59,7 @@ pub fn small(size: u8, s: f32) -> Room {
     let ((w, h), pad, wide) = (SMALL, 308.0, 828.0);
     let high = h - TOP - PAD;
     let shape = if size == 0 { Shape::Strip } else { Shape::Wall };
-    let (cols, tile, wall) = match size { 0 => (1, (132.0, 74.0), [PAD, h - PAD - 84.0, wide, 74.0]), n => (if n == 1 { 4 } else { 2 }, (0.0, 0.0), [PAD, TOP, wide, high]) };
+    let (cols, tile, wall) = match size { 0 => (1, (132.0, 74.0), [PAD + FIRST, h - PAD - 84.0, wide - FIRST, 74.0]), n => (if n == 1 { 4 } else { 2 }, (0.0, 0.0), [PAD, TOP, wide, high]) };
     let tile = if size == 0 { tile } else { let t = (wide - BIT * (cols as f32 - 1.0)) / cols as f32; (t, t * 9.0 / 16.0) };
     Room { shape, s, w, h, left: PAD, view: [PAD, TOP, wide, 466.0], wall, cols, tile, faces: [0.0; 4], pads: vec![w - PAD - pad], pad, both: false }
 }

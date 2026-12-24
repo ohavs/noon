@@ -57,6 +57,8 @@ pub fn mine(s: &Scene) -> bool { s.group == scene::Group::Mine }
 /// How near the front is that lies in the file.
 pub fn cut(s: &Scene) -> f32 { Note::read(s.id).map_or(f32::NAN, |n| n.cut) }
 pub fn fits(s: &Scene, near: f32) -> bool { (cut(s) - near).abs() < 0.0006 && at(s.id, "pack").exists() }
+/// Whether what tells near from far is on this computer already.
+pub fn met() -> bool { std::fs::metadata(home().join("depth.bin")).is_ok_and(|m| m.len() == SIZE as u64) }
 pub fn small(id: &str) -> Option<Vec<u8>> { std::fs::read(at(id, "jpg")).ok() }
 /// How near everything is in it.
 pub fn deep(id: &str) -> Told<Deep> {
@@ -73,15 +75,26 @@ pub fn remove(p: &Path) {
     for (d, ends) in [("pictures", &["pack", "deep", "jpg", "txt", "new"][..]), ("desks", &["txt", "new"])] {
         for f in std::fs::read_dir(p.join(d)).into_iter().flatten().flatten() { let n = f.file_name(); let n = n.to_string_lossy(); if n.strip_prefix("my").and_then(|n| n.split_once('.')).is_some_and(|(n, e)| n.parse::<u32>().is_ok() && ends.contains(&e)) { let _ = std::fs::remove_file(f.path()); } }
     }
-    for f in ["depth.bin", "depth.new", "my.count"] { let _ = std::fs::remove_file(p.join("pictures").join(f)); }
+    for f in ["depth.bin", "depth.new", "my.count", "my.follow", "my.new"] { let _ = std::fs::remove_file(p.join("pictures").join(f)); }
 }
+
+/// Which picture Windows shows now. Its place alone is not enough: when Windows changes it by itself, the next one often lies in the same file.
+pub fn shown() -> String {
+    let p = wallpaper();
+    let m = std::fs::metadata(&p).ok();
+    format!("{p}|{}|{}", m.as_ref().map_or(0, |m| m.len()), m.and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis()))
+}
+/// The one that was made of Windows' own wallpaper by itself, and of which picture.
+pub fn followed() -> Option<(&'static Scene, String)> { let t = std::fs::read_to_string(home().join("my.follow")).ok()?; let (id, of) = t.split_once('\n')?; Some((scene::scene(id).filter(|s| mine(s))?, of.to_string())) }
+pub fn follow(s: &Scene, of: &str) { let _ = whole(&home().join("my.follow"), format!("{}\n{of}", s.id).as_bytes()); }
 
 // ---------- asking the second one ----------
 #[derive(Clone, PartialEq)]
 pub enum Step { Choosing, Fetching(u8), Looking, Done(&'static Scene), Nothing, Bad(String) }
 /// What to make a background of.
 #[derive(Clone, Copy, PartialEq)]
-pub enum Take { Ask, Desktop }
+pub enum Take { Ask, Desktop, /// The wallpaper of Windows once more, because it changed. Goes even when there are many already.
+    Follow }
 fn second(a: &[&str]) -> Told<std::process::Child> {
     let c = Command::new(std::env::current_exe().map_err(said)?).arg("--own").args(a).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(said)?;
     // Its window for choosing a file may come to the front.
@@ -94,7 +107,7 @@ pub fn add(t: Take) -> Receiver<Step> {
     std::thread::spawn(move || {
         let mut last = Step::Bad("it stopped".into());
         let r = (|| -> Told<()> {
-            let mut c = second(&["new", match t { Take::Ask => "ask", Take::Desktop => "desktop" }])?;
+            let mut c = second(match t { Take::Ask => &["new", "ask"], Take::Desktop => &["new", "desktop"], Take::Follow => &["new", "desktop", "one-more"] })?;
             for l in BufReader::new(c.stdout.take().ok_or("no output")?).lines().map_while(|l| l.ok()) {
                 let (k, v) = l.split_once(' ').unwrap_or((&l, ""));
                 let step = match k {
@@ -130,13 +143,16 @@ fn say(s: &str) { let mut o = std::io::stdout(); let _ = writeln!(o, "{s}"); let
 pub fn work(a: &[String], he: bool) {
     let word = |i: usize| a.get(i).map_or("", |s| s.as_str());
     let r = match word(0) {
-        "new" => (|| { let Some(p) = (match word(1) { "ask" => { say("choosing"); ask(he)? } "desktop" => Some(wallpaper()).filter(|p| !p.is_empty()), p => Some(p.to_string()) }) else { return Ok("nothing".to_string()) }; make(&p, he).map(|n| format!("done {n}")) })(),
+        "new" => (|| { let Some(p) = (match word(1) { "ask" => { say("choosing"); ask(he)? } "desktop" => Some(wallpaper()).filter(|p| !p.is_empty()), p => Some(p.to_string()) }) else { return Ok("nothing".to_string()) }; make(&p, he, word(2) == "one-more").map(|n| format!("done {n}")) })(),
         "cut" => match (word(1).parse(), word(2).parse()) { (Ok(n), Ok(c)) => recut(n, c).map(|_| format!("done {n}")), _ => Err("not a number".into()) },
         _ => Err("nothing to do".into()),
     };
     say(&r.unwrap_or_else(|e| { log(&format!("own picture: {e}")); format!("bad {}", e.replace(['\n', '\r'], " ")) }));
 }
 fn ask(he: bool) -> Told<Option<String>> {
+    // For tries without anyone at the window.
+    #[cfg(debug_assertions)]
+    if let Ok(p) = std::env::var("NOON_OWN") { return Ok(Some(p).filter(|p| !p.is_empty())) }
     unsafe {
         let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).map_err(said)?;
         let kinds = [COMDLG_FILTERSPEC { pszName: if he { w!("תמונות") } else { w!("Pictures") }, pszSpec: w!("*.jpg;*.jpeg;*.jfif;*.png;*.webp;*.heic;*.heif;*.avif;*.bmp;*.tif;*.tiff") }];
@@ -173,10 +189,10 @@ fn sheet(p: Pixels) -> Sheet { Sheet { w: p.w as usize, h: p.h as usize, n: 4, d
 /// How wide the front is cut: fine enough for a very large screen, when the picture itself is.
 fn width(pic: u32) -> u32 { if pic >= 2400 { 2400 } else { 1600 } }
 
-fn make(path: &str, he: bool) -> Told<u32> {
+fn make(path: &str, he: bool, more: bool) -> Told<u32> {
     std::fs::create_dir_all(home()).map_err(said)?;
     let pics = Pics::new().map_err(said)?;
-    if scene::mine().len() >= MOST { return Err("there are enough of them already".into()) }
+    if !more && scene::mine().len() >= MOST { return Err("there are enough of them already".into()) }
     // First whether it is a picture at all: before anything large is fetched for it.
     let mut from = (0, 0);
     let pic = pics.upright(path, |w, h| {

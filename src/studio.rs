@@ -1,4 +1,5 @@
 //! The edit screen: the desktop as it will be, with handles, magnet lines and one panel. It asks before work that is not saved gets lost.
+use crate::easel::{SAVING, STAYS};
 use crate::desk::Painter;
 use crate::gfx::*;
 use crate::prefs::question;
@@ -271,7 +272,7 @@ impl Studio {
                 self.p.g.bar(0.0, 0.0, w, h, 0.0, [0.02, 0.024, 0.032, 0.5]);
                 let of = [Do::Done, Do::Drop, Do::Stay];
                 let which = |a: Option<Do>| of.iter().position(|o| a == Some(*o));
-                let at = question(&self.p.g, he, (w, h), 1.0, if he { "לשמור את השינויים?" } else { "Save the changes?" }, which(self.hover), which(self.down));
+                let at = question(&self.p.g, he, (w, h), 1.0, if he { "לשמור את השינויים?" } else { "Save the changes?" }, if he { STAYS.0 } else { STAYS.1 }, &if he { SAVING.0 } else { SAVING.1 }, which(self.hover), which(self.down));
                 self.hits = of.into_iter().zip(at).map(|(act, [x, y, w, h])| Spotted { x, y, w, h, act }).collect();
             }
         })? }

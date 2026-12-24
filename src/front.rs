@@ -141,7 +141,7 @@ impl Cutter {
     /// With a map that was drawn to the edges before.
     pub fn again(pic: &Sheet, near: Deep) -> Self { let (w, h) = (pic.w, pic.h); Self { w, h, rgb: planes(pic), z: stretch(&near, w, h), band: (w / 110).max(3), near, step: vec![] } }
     /// About the front, at once, for while the hand is still moving.
-    pub fn quick(&self, cut: f32) -> Sheet { Sheet { w: self.w, h: self.h, n: 1, data: self.z.iter().map(|z| (smooth((z - cut) / 0.03 + 0.5) * 255.0) as u8).collect() } }
+    pub fn quick(&self, cut: f32) -> Sheet { Sheet { w: self.w, h: self.h, n: 1, data: self.z.iter().map(|z| (smooth((z - cut) / 0.012 + 0.5) * 255.0) as u8).collect() } }
     /// What stands in front of a clock that is `cut` near (0 the furthest, 1 the nearest).
     pub fn front(&self, cut: f32) -> Sheet {
         let (w, h, n) = (self.w, self.h, self.w * self.h);
@@ -212,10 +212,10 @@ impl Cutter {
         for c in 1..40 { let cut = c as f32 / 50.0; for s in [0.54, 0.48, 0.42, 0.36] { for y in 0..14 { let y = 0.22 + y as f32 * 0.025; for x in [0.5, 0.42, 0.58, 0.34, 0.66] {
             let (x0, y0, x1, y1) = (x - s * 0.5, y - s * 0.36, x + s * 0.5, y + s * 0.36);
             if x0 < 0.03 || x1 > 0.97 || y0 < 0.06 { continue }
-            let (mut hid, mut all, mut line, mut cost, mut lit, mut free, mut top, mut torn) = ([0f32; 4], [0f32; 4], 0f32, 0f32, 0f32, 0f32, 0f32, 0f32);
+            let (mut hid, mut all, mut line, mut cost, mut lit, mut free, mut top, mut torn, mut covers) = ([0f32; 4], [0f32; 4], 0f32, 0f32, 0f32, 0f32, 0f32, 0f32, 0f32);
             for v in (y0 * H as f32) as usize..=((y1 * H as f32) as usize).min(H - 2) { for u in (x0 * W as f32) as usize..=((x1 * W as f32) as usize).min(W - 2) {
                 let i = v * W + u; let at = ((u as f32 + 0.5) / W as f32 - x0) / s; let k = match at { a if a < 0.23 => 0, a if a < 0.46 => 1, a if a < 0.54 => continue, a if a < 0.77 => 2, _ => 3 };
-                let front = z[i] > cut; all[k] += 1.0; if front { hid[k] += 1.0; if (v as f32 / H as f32) < y0 + s * 0.2 { top += 1.0 } } else { lit += l[i]; free += 1.0 }
+                let front = z[i] > cut; all[k] += 1.0; if front { hid[k] += 1.0; if (v as f32 / H as f32) < y0 + s * 0.2 { top += 1.0 } } else { lit += l[i]; free += 1.0; covers += (z[i] / 0.08).min(1.0) }
                 // What is about as near as the clock would be torn in two.
                 torn += (1.0 - (z[i] - cut).abs() / 0.09).max(0.0);
                 for j in [i + 1, i + W] { if (z[j] > cut) != front { line += 1.0; cost += g[i].min(g[j]) } }
@@ -223,6 +223,8 @@ impl Cutter {
             let n: f32 = all.iter().sum(); let share: f32 = hid.iter().sum::<f32>() / n; let worst = (0..4).map(|k| hid[k] / all[k].max(1.0)).fold(0.0, f32::max);
             // About a fifth hidden is the most beautiful; a digit that is half gone cannot be read.
             let mut p = -(share - 0.2).abs() * 2.2 - (worst - 0.45).max(0.0) * 6.0 - top / n * 3.0 - (x - 0.5).abs() * 0.7 + s * 0.9 - (y - 0.36).abs() * 0.5;
+            // Better before the sky than before things that are worth seeing.
+            p -= covers / n * 0.5;
             if line > 0.0 { p -= cost / line * 1.6 + torn / n * 2.0 + cut * 0.35 } else { p -= 0.5 }
             if p > best.0 { best = (p, Place { x, y, s, cut: if share == 0.0 { 1.0 } else { cut }, light: if free > 0.0 { lit / free } else { 0.5 } }) }
         } } } }

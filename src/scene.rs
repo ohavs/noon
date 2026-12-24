@@ -247,6 +247,8 @@ impl Photo {
         let c = if n > 0.0 { mul3(c, 1.0 / n) } else { [0.75; 3] };
         Self { deep: Some((deep, [0.27 + c[0] * 0.72, 0.29 + c[1] * 0.72, 0.31 + c[2] * 0.72])), ..Self::new(plate, mask) }
     }
+    /// Another front of the same picture. Without a plate the old one serves a little longer.
+    pub fn wear(&mut self, mask: Sheet, plate: Option<Sheet>) { self.near = mask.small(72, 41); self.mask = mask; if let Some(p) = plate { self.plate = p } }
 }
 
 /// A background about to be drawn. The whole picture is `size`; only `window` of it (left, top, width, height) is wanted.

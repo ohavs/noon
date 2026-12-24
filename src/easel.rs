@@ -3,12 +3,13 @@
 //! It draws at the size of the window only, and everything goes with the window. The desktop changes only when the user saves.
 use crate::desk::Plan;
 use crate::gfx::*;
+use crate::own::{self, Step, Take};
 use crate::picture::{self, Cut, Raw};
-use crate::prefs::{full, question, sheet, sizes};
+use crate::prefs::{full, plus, question, sheet, sizes};
 use crate::win::{self, Canvas};
 use noon::dates::Date;
 use noon::editor::pin;
-use noon::grid::{self, PAD, Room, SMALL, Shape, TOP};
+use noon::grid::{self, FIRST, PAD, Room, SMALL, Shape, TOP};
 use noon::layout::{Desk, Element, FACES, Kind, face};
 use noon::motion::{SOFT, progress};
 use noon::scene::{self, Bake, Look, Paint, SCENES, Scene, Sheet, sky};
@@ -58,19 +59,23 @@ const SUN: Rgba = hex(0xff9a62, 1.0);
 const GREEN: Rgba = hex(0x5fd08a, 1.0);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Dial { Size, Sunk, Haze, A, B, D, Moon, Stars, Warm, Light }
+enum Dial { Near, Size, Sunk, Haze, A, B, D, Moon, Stars, Warm, Light }
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Act { Close, Large, Size(u8), Bar, Save, Yes, No, Stay, Luck, Undo, Reset, Tab(bool), Sky(&'static str), Moon, Depth(u8), Slide(Dial), Seed, Font(bool), Face(usize), Ink(u32), Date, Studio, Open(usize), Strip(f32), View }
+enum Act { Close, Large, Size(u8), Bar, Save, Yes, No, Stay, Luck, Undo, Reset, Tab(bool), Sky(&'static str), Moon, Depth(u8), Slide(Dial), Seed, Font(bool), Face(usize), Ink(u32), Date, Studio, New, Open(usize), Drop(usize), Strip(f32), View }
 impl Act {
     /// What can be done before the background itself is here.
-    fn early(self) -> bool { matches!(self, Self::Close | Self::Large | Self::Size(_) | Self::Yes | Self::No | Self::Stay | Self::Open(_) | Self::Strip(_) | Self::Tab(_) | Self::Undo) }
+    fn early(self) -> bool { matches!(self, Self::Close | Self::Large | Self::Size(_) | Self::Yes | Self::No | Self::Stay | Self::New | Self::Open(_) | Self::Drop(_) | Self::Strip(_) | Self::Tab(_) | Self::Undo) }
 }
 /// What is being held with the mouse. The two numbers: from the mouse to the middle of the thing.
 #[derive(Clone, Copy, PartialEq)]
 enum Hold { Slide(Dial), Clock(f32, f32), Moon(f32, f32), Bar(f32) }
 /// What the app is asked for.
 #[derive(Clone, Copy, PartialEq)]
-pub enum Ask { Save, Large, Size(u8), Close, Studio }
+pub enum Ask { Save, Large, Size(u8), Close, Studio, /// One of the user's own pictures goes away.
+    Drop(&'static Scene) }
+/// What the window asks in its middle.
+#[derive(Clone, Copy, PartialEq)]
+enum Card { Leave(Ask), New, Drop(&'static Scene) }
 /// Whether the desktop shows what the window shows.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Shown { Yes, Soon, No }
@@ -80,11 +85,11 @@ pub enum Shown { Yes, Soon, No }
 pub struct State { pub scene: &'static Scene, pub look: Look, pub doc: Desk }
 
 /// Where everything stands in the window, and where the window is.
-fn room(big: bool, size: u8, he: bool, h: HWND, screen: (f32, f32)) -> (Room, RECT) {
+fn room(big: bool, size: u8, he: bool, h: HWND, screen: (f32, f32), n: usize) -> (Room, RECT) {
     let dpi = unsafe { GetDpiForSystem() } as f32 / 96.0;
     let (r, at) = if big {
         let at = win::room(h);
-        (grid::large(size, ((at.right - at.left) as f32, (at.bottom - at.top) as f32), dpi, screen.1 / screen.0, SCENES.len()), at)
+        (grid::large(size, ((at.right - at.left) as f32, (at.bottom - at.top) as f32), dpi, screen.1 / screen.0, n), at)
     } else {
         let (sw, sh) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
         let s = dpi.min(sh as f32 / (SMALL.1 + 2.0 * M)).min(sw as f32 / (SMALL.0 + 2.0 * M));
@@ -99,7 +104,11 @@ pub struct Easel {
     c: Canvas, g: Gfx, he: bool, t0: Instant, last: f64, room: Room, big: bool, size: u8, m: f32, screen: (f32, f32), unit: f32,
     st: State, past: Vec<State>, clock: bool, plan: Plan, cut: Cut, raw: Option<Raw>, half: Vec<u8>, load: Option<(Receiver<std::result::Result<Raw, String>>, f64)>, failed: bool,
     /// Every background looked at, the way it is kept; those changed and left aside; and the one that was here at the start or was saved last.
-    seen: Vec<State>, aside: Vec<State>, kept: &'static str, asks: Vec<Ask>, asking: Option<Ask>,
+    seen: Vec<State>, aside: Vec<State>, kept: &'static str, asks: Vec<Ask>, asking: Option<Card>,
+    /// The backgrounds in the order they are shown: the user's own first. A picture that is on its way to them, and what there is to say about it, until when.
+    list: Vec<&'static Scene>, way: Option<(Receiver<Step>, Step)>, news: Option<(&'static str, f64)>,
+    /// A front that is being cut finely, and whether the one that is seen is only about right.
+    cutting: Option<Receiver<(f32, Sheet, Sheet)>>, coarse: bool,
     all: Vec<u8>, over: Vec<u8>, out: Vec<u8>, shot: Option<ID2D1Bitmap1>, was: Option<ID2D1Bitmap1>, turned: f64, begun: f64,
     hits: Vec<(Act, [f32; 4])>, hover: Option<Act>, down: Option<Act>, hold: Option<Hold>, at: (f32, f32), knobs: Vec<(Act, f32)>, view: [f32; 4], pressed: Option<(Instant, f32, f32, bool)>,
     word: Option<ID2D1Bitmap1>, small: Vec<Option<ID2D1Bitmap1>>, dots: Vec<(&'static str, ID2D1Bitmap1)>, faces: Vec<(usize, IDWriteTextLayout, [f32; 4])>,
@@ -109,9 +118,8 @@ pub struct Easel {
     bake: bool, write: bool, rough: bool, took: f32, busy: bool, dirty: bool, first: bool, shown: Shown, seed: u32, came: bool,
 }
 
-/// Where a small picture stands in the strip, from its start. A little more air between the groups.
-fn slot(i: usize) -> f32 { (0..i).map(|k| 132.0 + if SCENES[k].group != SCENES[k + 1].group { 26.0 } else { 10.0 }).sum() }
-fn strip() -> f32 { slot(SCENES.len() - 1) + 132.0 }
+/// Every background there is, the user's own first.
+fn list() -> Vec<&'static Scene> { scene::mine().into_iter().chain(SCENES).collect() }
 fn clocks() -> Vec<usize> { (0..FACES.len()).filter(|i| !matches!(FACES[*i].id, "gs" | "playpen")).collect() }
 
 impl Easel {
@@ -121,14 +129,15 @@ impl Easel {
             let inst = HINSTANCE(GetModuleHandleW(None)?.0);
             let icon = LoadIconW(Some(inst), PCWSTR(1 as _)).unwrap_or_default();
             RegisterClassExW(&WNDCLASSEXW { cbSize: size_of::<WNDCLASSEXW>() as u32, lpfnWndProc: Some(proc), hInstance: inst, hCursor: LoadCursorW(None, IDC_ARROW)?, hIcon: icon, lpszClassName: w!("NoonBackgrounds"), ..Default::default() });
-            let (room, r) = room(big, size, he, HWND::default(), screen);
+            let list = list();
+            let (room, r) = room(big, size, he, HWND::default(), screen, list.len() + 1);
             let (w, h) = (r.right - r.left, r.bottom - r.top);
             let c = Canvas::new(&g, w as u32, h as u32, plain, |ex| CreateWindowExW(ex | WS_EX_APPWINDOW, w!("NoonBackgrounds"), w!("Noon"), WS_POPUP, r.left, r.top, w, h, None, None, Some(inst), None))?;
             let frame = Cut::frame(st.scene, (16.0, 9.0));
             let plan = Plan { ty: g.dev.ty.clone(), doc: st.doc.clone(), frame, summit: 0.4, he, unit, time, date, tone: ([1.0; 3], 1.0), home: Desk::default() };
             IN.with(|v| v.borrow_mut().clear());
             let mut e = Self {
-                c, g, he, t0: Instant::now(), last: 0.0, room, big, size, m: if big { 0.0 } else { M }, screen, unit, seen: vec![st.clone()], aside: vec![], kept: st.scene.id, asks: vec![], asking: None, st, past: vec![], clock: false, plan, cut: Cut::of(&frame), raw: None, half: vec![], load: None, failed: false,
+                c, g, he, t0: Instant::now(), last: 0.0, room, big, size, m: if big { 0.0 } else { M }, screen, unit, seen: vec![st.clone()], aside: vec![], kept: st.scene.id, asks: vec![], asking: None, list, way: None, news: None, cutting: None, coarse: false, st, past: vec![], clock: false, plan, cut: Cut::of(&frame), raw: None, half: vec![], load: None, failed: false,
                 all: vec![], over: vec![], out: vec![], shot: None, was: None, turned: -1.0, begun: 0.0, hits: vec![], hover: None, down: None, hold: None, at: (-1.0, -1.0), knobs: vec![], view: [0.0; 4], pressed: None,
                 word: None, small: vec![], dots: vec![], faces: vec![], worn: vec![], scroll: 0.0, goal: 0.0, bake: false, write: false, rough: false, took: 0.0, busy: true, dirty: true, first: true, shown: Shown::Yes, seed: windows::Win32::System::SystemInformation::GetTickCount(), came: false,
             };
@@ -139,7 +148,7 @@ impl Easel {
     /// Small or as large as the screen, whatever the screen is now, and the way to look at the backgrounds.
     pub fn fit(&mut self, (big, size): (bool, u8), screen: (f32, f32), unit: f32) -> Result<()> {
         (self.screen, self.unit) = (screen, unit);
-        let (room, r) = room(big, size, self.he, self.c.hwnd, self.screen);
+        let (room, r) = room(big, size, self.he, self.c.hwnd, self.screen, self.list.len() + 1);
         // The small window stays where the user moved it.
         if big || self.big { self.c.fit(&self.g, r)? }
         (self.room, self.big, self.size, self.m) = (room, big, size, if big { 0.0 } else { M });
@@ -153,6 +162,14 @@ impl Easel {
         (self.begun, self.dirty, self.busy) = (self.now(), true, true);
         Ok(())
     }
+    /// After a picture of the user's own came or went.
+    fn relist(&mut self) -> Result<()> { self.list = list(); self.fit((self.big, self.size), self.screen, self.unit) }
+    /// Where a small picture stands in the strip, from its start. A little more air between the groups. The one for a new picture is not in it.
+    fn slot(&self, i: usize) -> f32 { let of = |k: usize| self.list[k - 1].group; (1..i).map(|k| 132.0 + if of(k) != of(k + 1) { 26.0 } else { 10.0 }).sum() }
+    fn strip(&self) -> f32 { self.slot(self.list.len()) + 132.0 }
+    /// Asks which picture to take. Also from the settings.
+    pub fn fresh(&mut self) { if self.way.is_none() && self.asking.is_none() { self.card(Card::New) } }
+    fn card(&mut self, c: Card) { (self.asking, self.hold, self.down, self.dirty) = (Some(c), None, None, true); self.knobs.retain(|k| k.0 != Act::Stay); self.knobs.push((Act::Stay, 0.0)) }
     /// Everything that depends on the size of the window.
     fn settle(&mut self) -> Result<()> {
         let (r, m, he, screen) = (self.room.clone(), self.m, self.he, self.screen);
@@ -166,7 +183,7 @@ impl Easel {
         (self.plan.frame.sw, self.plan.frame.sh, self.plan.unit, self.plan.he) = (size.0, size.1, self.unit * size.0 / screen.0, he);
         let n = (size.0 * size.1) as usize * 4;
         (self.all, self.over, self.out) = (vec![0; n], vec![0; n], vec![0; n]);
-        (self.small, self.worn) = (SCENES.iter().map(|_| None).collect(), clocks().iter().map(|_| None).collect());
+        (self.small, self.worn) = ((0..=self.list.len()).map(|_| None).collect(), clocks().iter().map(|_| None).collect());
         self.faces.clear();
         self.turn();
         self.goal = self.aim(true);
@@ -187,7 +204,7 @@ impl Easel {
     /// Whether there is something the user may want on the desktop.
     fn open_end(&self) -> bool { self.edited() || self.st.scene.id != self.kept && self.raw.is_some() }
     /// Goes, but not with work that is not saved: then it asks.
-    pub fn leave(&mut self, to: Ask) { if self.open_end() { (self.asking, self.hold, self.down, self.dirty) = (Some(to), None, None, true); self.knobs.retain(|k| k.0 != Act::Stay); self.knobs.push((Act::Stay, 0.0)) } else { self.asks.push(to) } }
+    pub fn leave(&mut self, to: Ask) { if self.open_end() { self.card(Card::Leave(to)) } else { self.asks.push(to) } }
     /// True once after a background has arrived.
     pub fn came(&mut self) -> bool { std::mem::take(&mut self.came) }
     pub fn tell(&mut self, s: Shown) { if self.shown != s { (self.shown, self.dirty) = (s, true) } }
@@ -200,7 +217,7 @@ impl Easel {
         let s = self.st.scene;
         let size = (self.plan.frame.sw, self.plan.frame.sh);
         self.plan.frame = Cut::frame(s, size);
-        (self.cut, self.raw, self.half, self.failed) = (Cut::of(&self.plan.frame), None, vec![], false);
+        (self.cut, self.raw, self.half, self.failed, self.cutting, self.coarse) = (Cut::of(&self.plan.frame), None, vec![], false, None, false);
         self.was = self.shot.take();
         self.shot = self.g.dev.pics.decode(&picture::small(s.id), 320).and_then(|p| self.g.bitmap(&p)).ok();
         self.turned = self.now();
@@ -218,13 +235,14 @@ impl Easel {
     /// How many small pictures there are, and which is the chosen one.
     fn chosen(&self) -> (usize, usize) {
         if self.trying() { let all = clocks(); let now = self.clock_el().map_or("", |e| e.font); return (all.len(), all.iter().position(|i| FACES[*i].id == now).unwrap_or(0)) }
-        (SCENES.len(), SCENES.iter().position(|o| o.id == self.st.scene.id).unwrap_or(0))
+        // The first is the one that brings a new one.
+        (self.list.len() + 1, self.list.iter().position(|o| o.id == self.st.scene.id).map_or(0, |i| i + 1))
     }
-    fn limit(&self) -> f32 { let r = &self.room; if r.shape == Shape::Strip { strip() - r.wall[2] } else { r.limit(self.chosen().0) } }
+    fn limit(&self) -> f32 { let r = &self.room; if r.shape == Shape::Strip { self.strip() - r.wall[2] } else { r.limit(self.chosen().0) } }
     /// How far to move the small pictures so that the chosen one is seen. `middle`: even when it is seen already.
     fn aim(&self, middle: bool) -> f32 {
         let (r, (n, i)) = (&self.room, self.chosen());
-        if r.shape == Shape::Strip { return (slot(i) + (r.tile.0 - r.wall[2]) / 2.0).clamp(0.0, self.limit()) }
+        if r.shape == Shape::Strip { return (self.slot(i) + (r.tile.0 - r.wall[2]) / 2.0).clamp(0.0, self.limit()) }
         let y = r.place(self.he, i, self.goal).1;
         if !middle && y >= r.wall[1] - 1.0 && y + r.tile.1 <= r.wall[1] + r.wall[3] + 1.0 { self.goal } else { r.onto(i, n) }
     }
@@ -269,15 +287,15 @@ impl Easel {
     fn here(&self) -> Plan { let p = &self.plan; Plan { ty: p.ty.clone(), doc: self.st.doc.clone(), home: p.home.clone(), ..*p } }
     fn span(&self, d: Dial) -> (f32, f32) {
         let g = self.st.scene.go();
-        match d { Dial::Size => { let k = self.ratio(); (g.s.0 * k, g.s.1 * k) } Dial::Sunk => (g.y.0.max(self.here().room()).min(g.y.1), g.y.1), Dial::Haze => g.haze, Dial::A => g.a, Dial::B => g.b, Dial::D => g.d, Dial::Moon => g.mr, Dial::Stars => (0.0, 1.0), Dial::Warm => g.warm, Dial::Light => g.light }
+        match d { Dial::Near => g.near, Dial::Size => { let k = self.ratio(); (g.s.0 * k, g.s.1 * k) } Dial::Sunk => (g.y.0.max(self.here().room()).min(g.y.1), g.y.1), Dial::Haze => g.haze, Dial::A => g.a, Dial::B => g.b, Dial::D => g.d, Dial::Moon => g.mr, Dial::Stars => (0.0, 1.0), Dial::Warm => g.warm, Dial::Light => g.light }
     }
-    fn get(&self, d: Dial) -> f32 { let l = &self.st.look; match d { Dial::Size => self.place().2, Dial::Sunk => self.place().1, Dial::Haze => l.haze, Dial::A => l.a, Dial::B => l.b, Dial::D => l.d, Dial::Moon => l.mr, Dial::Stars => l.stars, Dial::Warm => l.warm, Dial::Light => l.light } }
+    fn get(&self, d: Dial) -> f32 { let l = &self.st.look; match d { Dial::Near => l.near, Dial::Size => self.place().2, Dial::Sunk => self.place().1, Dial::Haze => l.haze, Dial::A => l.a, Dial::B => l.b, Dial::D => l.d, Dial::Moon => l.mr, Dial::Stars => l.stars, Dial::Warm => l.warm, Dial::Light => l.light } }
     fn set(&mut self, d: Dial, v: f32) {
         let l = &mut self.st.look;
         match d {
             Dial::Size => { let p = self.place(); return self.put((p.0, p.1, v)) }
             Dial::Sunk => { let p = self.place(); return self.put((p.0, v, p.2)) }
-            Dial::Haze => l.haze = v, Dial::A => l.a = v, Dial::B => l.b = v, Dial::D => l.d = v, Dial::Moon => l.mr = v, Dial::Stars => l.stars = v, Dial::Warm => l.warm = v, Dial::Light => l.light = v,
+            Dial::Near => l.near = v, Dial::Haze => l.haze = v, Dial::A => l.a = v, Dial::B => l.b = v, Dial::D => l.d = v, Dial::Moon => l.mr = v, Dial::Stars => l.stars = v, Dial::Warm => l.warm = v, Dial::Light => l.light = v,
         }
         self.moved(true);
     }
@@ -296,7 +314,8 @@ impl Easel {
                 let Some(b) = self.hits.iter().find(|b| b.0 == Act::Slide(d)).map(|b| b.1) else { return };
                 let v = ((self.at.0 / self.room.s - self.m - b[0] - 9.0) / (b[2] - 18.0)).clamp(0.0, 1.0);
                 let (lo, hi) = self.span(d);
-                self.set(d, lo + (hi - lo) * if self.he { 1.0 - v } else { v });
+                // Whatever the language, the clock comes nearer to the right.
+                self.set(d, lo + (hi - lo) * if self.he && d != Dial::Near { 1.0 - v } else { v });
             }
             Hold::Clock(dx, dy) => {
                 let (x, y) = self.on_picture();
@@ -318,19 +337,25 @@ impl Easel {
             Act::Size(n) => if n != self.size { self.asks.push(Ask::Size(n)) },
             Act::Save => if self.can_save() { self.asks.push(Ask::Save) },
             Act::Studio => { if self.open_end() { self.asks.push(Ask::Save) } self.asks.push(Ask::Studio) }
-            Act::Yes | Act::No | Act::Stay => if let Some(to) = self.asking.take() {
+            Act::Yes | Act::No | Act::Stay => if let Some(c) = self.asking.take() {
                 self.dirty = true;
-                if a == Act::Yes { self.asks.push(Ask::Save) }
-                if a != Act::Stay { self.asks.push(to) }
+                match c {
+                    _ if a == Act::Stay => {}
+                    Card::Leave(to) => { if a == Act::Yes { self.asks.push(Ask::Save) } self.asks.push(to) }
+                    Card::New => { (self.way, self.news) = (Some((own::add(if a == Act::Yes { Take::Ask } else { Take::Desktop }), Step::Choosing)), None); if self.room.shape != Shape::Strip && !self.trying() { self.goal = 0.0 } }
+                    Card::Drop(s) => self.asks.push(Ask::Drop(s)),
+                }
             },
+            Act::New => self.fresh(),
+            Act::Drop(i) => if let Some(s) = self.list.get(i) { self.card(Card::Drop(s)) },
             Act::Tab(c) => { self.clock = c; self.dirty = true; if self.room.shape == Shape::Wall { self.goal = self.aim(true); self.scroll = self.goal } }
             Act::Strip(by) => { self.goal = (self.goal + by).clamp(0.0, self.limit()); self.dirty = true }
             Act::Slide(_) | Act::View | Act::Bar => {}
             Act::Undo => if let Some(p) = self.past.pop() { self.go(p) },
             // A press on the one that is open tries again to fetch it.
-            Act::Open(i) => if SCENES[i].id == s.id { if self.failed { self.turn() } } else {
+            Act::Open(i) => if self.list[i].id == s.id { if self.failed { self.turn() } } else {
                 self.mark();
-                let to = self.left(&SCENES[i]);
+                let to = self.left(self.list[i]);
                 self.go(to)
             },
             _ => {
@@ -389,7 +414,7 @@ impl Easel {
     fn gather(&mut self) -> Result<bool> {
         let (r, (n, now), start) = (self.room.clone(), self.chosen(), Instant::now());
         let far = |i: usize, more: f32| {
-            if r.shape == Shape::Strip { let x = slot(i) - self.scroll; return x > r.wall[2] || x + r.tile.0 < 0.0 }
+            if r.shape == Shape::Strip { let x = self.slot(i) - self.scroll; return x > r.wall[2] || x + r.tile.0 < 0.0 }
             let y = r.place(false, i, self.scroll).1;
             y > r.wall[1] + r.wall[3] + more || y + r.tile.1 < r.wall[1] - more
         };
@@ -407,7 +432,7 @@ impl Easel {
             return Ok(false);
         }
         if r.shape == Shape::Wall { for i in gone { self.small[i] = None } for w in &mut self.worn { *w = None } }
-        for i in seen { if self.small[i].is_none() { self.small[i] = self.g.dev.pics.decode(&picture::small(SCENES[i].id), (r.tile.0 * r.s).ceil() as u32).and_then(|p| self.g.bitmap(&p)).ok() } }
+        for i in seen { if i > 0 && self.small[i].is_none() { self.small[i] = self.g.dev.pics.decode(&picture::small(self.list[i - 1].id), (r.tile.0 * r.s).ceil() as u32).and_then(|p| self.g.bitmap(&p)).ok() } }
         Ok(false)
     }
     fn can_save(&self) -> bool { self.raw.is_some() && (self.open_end() || self.shown == Shown::No) }
@@ -505,9 +530,75 @@ impl Easel {
                 }
             }
         }
+        self.arrive()?;
+        self.recut();
         if self.raw.is_some() && (self.bake || self.write) { self.draw()? }
         if self.dirty || self.busy { self.paint()? }
-        Ok((std::mem::take(&mut self.asks), if self.busy { 0.0 } else if self.load.is_some() || self.hold.is_some() { 0.02 } else { 0.5 }))
+        Ok((std::mem::take(&mut self.asks), if self.busy { 0.0 } else if self.load.is_some() || self.hold.is_some() || self.cutting.is_some() { 0.02 } else if self.way.is_some() { 0.1 } else { 0.5 }))
+    }
+
+    /// A picture of the user's own on its way here.
+    fn arrive(&mut self) -> Result<()> {
+        if self.news.is_some_and(|n| self.now() > n.1) { (self.news, self.dirty) = (None, true) }
+        let Some((rx, was)) = &mut self.way else { return Ok(()) };
+        loop {
+            match rx.try_recv() {
+                Err(TryRecvError::Empty) => return Ok(()),
+                Ok(s @ (Step::Choosing | Step::Fetching(_) | Step::Looking)) => (*was, self.dirty) = (s, true),
+                e => {
+                    let end = e.unwrap_or(Step::Nothing);
+                    (self.way, self.dirty) = (None, true);
+                    match end {
+                        Step::Done(s) => {
+                            // What is in the hand is put down first, where it is.
+                            (self.hold, self.down) = (None, None);
+                            self.relist()?;
+                            self.mark();
+                            let to = self.left(s);
+                            self.go(to);
+                            self.clock = false;
+                            self.front();
+                        }
+                        Step::Bad(e) => {
+                            let t = |he, en| if self.he { he } else { en };
+                            self.news = Some((if e.starts_with("not a picture") { t("את הקובץ הזה Windows לא יודע לפתוח", "Windows cannot open this file") } else if e.contains("too small") { t("התמונה קטנה מדי", "The picture is too small") } else if e.contains("enough") { t("יש כבר 12 תמונות. אפשר למחוק אחת", "There are 12 already. Delete one first") } else { t("לא הצליח. לבדוק את האינטרנט ולנסות שוב", "It failed. Check the internet and try again") }, self.now() + 9.0));
+                        }
+                        _ => {}
+                    }
+                    return Ok(());
+                }
+            }
+        }
+    }
+    /// The app took one of them away.
+    pub fn gone(&mut self, s: &'static Scene) -> Result<()> {
+        if self.kept == s.id { self.kept = SCENES[0].id }
+        for v in [&mut self.seen, &mut self.aside, &mut self.past] { v.retain(|o| o.scene.id != s.id) }
+        if self.st.scene.id == s.id {
+            // Its neighbour comes in its place.
+            let i = self.list.iter().position(|o| o.id == s.id).unwrap_or(0);
+            let next = self.list.iter().filter(|o| o.id != s.id).nth(i).copied().unwrap_or(&SCENES[0]);
+            self.st = self.left(next);
+        }
+        self.relist()
+    }
+    /// The front of a picture of the user's own, where the clock stands now: at once about right, and finely as soon as the hand is still.
+    fn recut(&mut self) {
+        let near = self.st.look.near;
+        let done = self.cutting.as_ref().map(|c| c.try_recv());
+        let Some(Raw { own: Some((cutter, now)), photo: Some(photo), .. }) = &mut self.raw else { return };
+        match done {
+            Some(Ok((n, plate, mask))) => { self.cutting = None; if (n - near).abs() < 1e-4 { photo.wear(mask, Some(plate)); (*now, self.coarse, self.bake) = (near, false, true) } }
+            Some(Err(TryRecvError::Disconnected)) => (self.cutting, self.coarse) = (None, false),
+            _ => {}
+        }
+        if (*now - near).abs() > 1e-4 { photo.wear(cutter.quick(near), None); (*now, self.coarse, self.bake) = (near, true, true) }
+        if self.coarse && self.cutting.is_none() && self.hold != Some(Hold::Slide(Dial::Near)) {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let c = cutter.clone();
+            std::thread::spawn(move || { let mask = c.front(near); let _ = tx.send((near, c.plate(&mask), mask)); });
+            self.cutting = Some(rx);
+        }
     }
 
     /// Draws the live picture again: all of it, or only the letters on it.
@@ -561,6 +652,11 @@ impl Easel {
             out.push(Row::Note(self.t("טקסט משלך, גדלים. גם Ctrl+Alt+E", "Your own text. Also Ctrl+Alt+E")));
             return out;
         }
+        if g.near.1 > 0.0 {
+            // The clock comes nearer to the right in every language.
+            let v = self.st.look.near;
+            out.push(Row::Ends(self.t("איפה השעון עומד", "Where the clock stands"), Dial::Near, if self.he { 1.0 - v } else { v }, if self.he { ("קדימה", "בפנים") } else { ("Inside", "In front") }));
+        }
         if s.skies.len() > 1 { out.push(Row::Dots(self.t(if s.paint == Paint::Photo { "שמיים" } else { "צבעים" }, if s.paint == Paint::Photo { "Sky" } else { "Colours" }), l.sky)) }
         let moon = s.paint == Paint::Photo || sky(l.sky).moon;
         if s.has_moon(l) { out.push(Row::Switch(if moon { self.t("ירח", "Moon") } else { self.t("שמש", "Sun") }, Act::Moon, l.moon)) }
@@ -575,6 +671,7 @@ impl Easel {
         if s.has_stars(l) { out.push(dial(self.t("כוכבים", "Stars"), Dial::Stars)) }
         out.extend([dial(self.t("קר או חם", "Cold or warm"), Dial::Warm), dial(self.t("אור", "Light"), Dial::Light)]);
         match s.paint { Paint::Photo => {} Paint::Hills => out.push(Row::Button(self.t("גבעות אחרות", "Other hills"), Act::Seed)), Paint::Sea => out.push(Row::Button(self.t("חוף אחר", "Another shore"), Act::Seed)), Paint::Silk => out.push(Row::Button(self.t("צורה אחרת", "Another shape"), Act::Seed)) }
+        if own::mine(s) && let Some(i) = self.list.iter().position(|o| o.id == s.id) { out.push(Row::Button(self.t("מחיקת התמונה מהרשימה", "Take this picture off the list"), Act::Drop(i))) }
         out
     }
     /// The area the thing in the hand may be moved in, on the picture in the window.
@@ -637,7 +734,11 @@ impl Easel {
         let (trying, all, (n, now), limit) = (self.trying(), clocks(), self.chosen(), self.limit());
         if shape == Shape::Wall { let (x, y) = self.room.place(self.he, now, scroll); let (s, m) = (self.room.s, self.m); (self.view[0], self.view[1]) = (((x + m) * s).round() / s - m, ((y + m) * s).round() / s - m) }
         let (area, he, view, cur, r, m, size) = (self.area(), self.he, self.view, self.st.scene, &self.room, self.m, self.size);
-        let (title, undo, tab, shown, can, open_end, edited, asking) = (self.t(cur.he, cur.en), !self.past.is_empty(), self.clock, self.shown, self.can_save(), self.open_end(), self.edited(), self.asking.is_some());
+        let (title, undo, tab, shown, can, open_end, edited, asking) = (self.t(cur.he, cur.en), !self.past.is_empty(), self.clock, self.shown, self.can_save(), self.open_end(), self.edited(), self.asking);
+        let (list, slots) = (&self.list, (0..=self.list.len()).map(|i| self.slot(i)).collect::<Vec<_>>());
+        let news = self.news.map(|n| n.0);
+        // How far a new picture is: in words, and as a part of the whole.
+        let way = self.way.as_ref().map(|w| match &w.1 { Step::Fetching(n) => (if he { format!("מוריד קובץ עזר, {n}%") } else { format!("Downloading, {n}%") }, *n as f32 / 100.0), Step::Looking => (self.t("מודד מרחקים", "Measuring").to_string(), 1.0), _ => (self.t("בוחרים תמונה", "Choosing").to_string(), 0.0) });
         let font = self.clock_el().map_or("", |e| e.font);
         let wait = if self.failed { Some(if view[2] < 400.0 { self.t("לא ירד. לנסות שוב", "Failed. Try again") } else { self.t("הרקע לא ירד. לבדוק את האינטרנט וללחוץ כאן", "It did not arrive. Check the internet and press here") }) } else if self.load.as_ref().is_some_and(|l| t - l.1 > 0.35) { Some(if picture::have(cur) { self.t("טוען", "Loading") } else { self.t("מוריד", "Downloading") }) } else { None };
         let mut p = Pad { he, l: 0.0, r: 0.0, y: 0.0, hover: self.hover, down: self.down, hits: vec![], knobs: std::mem::take(&mut self.knobs), k, first: self.first, busy: false };
@@ -688,7 +789,8 @@ impl Easel {
             if can { p.hits.push((Act::Save, [x, 16.0, w, 36.0])) }
             let (mark, words) = if edited { (SUN, p.t("יש שינויים שלא נשמרו", "Changes are not saved yet")) } else if open_end || shown == Shown::No { (white(0.35), if wait.is_some() { "" } else { p.t("עוד לא על שולחן העבודה", "Not on the desktop yet") }) } else if shown == Shown::Soon { (SUN, p.t("עובר לשולחן העבודה", "On its way to the desktop")) } else { (GREEN, p.t("על שולחן העבודה", "On the desktop")) };
             let x = end(198.0 + w + 16.0, 0.0);
-            let words = hint.unwrap_or(words);
+            let words = hint.or(news).unwrap_or(words);
+            let mark = if news.is_some() { SUN } else { mark };
             if hint.is_none() && !words.is_empty() { g.dot(if he { x + 4.0 } else { x - 4.0 }, 35.0, 3.5, mark); }
             g.text(words, if he { x + 15.0 } else { x - 15.0 }, 34.5, 13.0, 500, MUTE, to, 260.0);
 
@@ -712,16 +814,18 @@ impl Easel {
                     let (cx, cy) = (vx + vw / 2.0, vy + vh - 40.0);
                     g.bar(cx - w / 2.0, cy - 19.0, w, 38.0, 19.0, [0.03, 0.035, 0.045, 0.82]);
                     g.text(m, cx, cy, 14.0, 600, INK, At::Mid, w - 16.0);
-                    if let Some(i) = SCENES.iter().position(|o| o.id == cur.id) { p.hits.push((Act::Open(i), [cx - w / 2.0, cy - 19.0, w, 38.0])) }
+                    if let Some(i) = list.iter().position(|o| o.id == cur.id) { p.hits.push((Act::Open(i), [cx - w / 2.0, cy - 19.0, w, 38.0])) }
                 }
             };
             if shape != Shape::Wall { live(g, &mut p) }
 
             // The small ones: in one line that moves sideways, or in as many lines as it takes. Large ones of one background show every clock.
-            g.clip(wx - 4.0, if shape == Shape::Strip { wy - 6.0 } else { wy }, ww + 8.0, if shape == Shape::Strip { wh + 14.0 } else { wh }, |g| for i in 0..n {
-                let (x, y) = if shape == Shape::Strip { let a = slot(i) - scroll; (if he { wx + ww - a - tw } else { wx + a }, wy) } else { r.place(he, i, scroll) };
+            if shape == Shape::Strip { let b = [if he { wx + ww + FIRST - tw } else { wx - FIRST }, wy, tw, th]; p.fresh(g, b, round, way.as_ref().map(|w| (w.0.as_str(), w.1)), t); p.hits.push((Act::New, b)) }
+            g.clip(wx - 4.0, if shape == Shape::Strip { wy - 6.0 } else { wy }, ww + 8.0, if shape == Shape::Strip { wh + 14.0 } else { wh }, |g| for i in (shape == Shape::Strip) as usize..n {
+                let (x, y) = if shape == Shape::Strip { let a = slots[i] - scroll; (if he { wx + ww - a - tw } else { wx + a }, wy) } else { r.place(he, i, scroll) };
                 if x > wx + ww || x + tw < wx || y > wy + wh || y + th < wy { continue }
-                let (act, on) = (if trying { Act::Face(all[i]) } else { Act::Open(i) }, i == now);
+                if !trying && i == 0 { p.fresh(g, [x, y, tw, th], round, way.as_ref().map(|w| (w.0.as_str(), w.1)), t); p.hits.push((Act::New, within([x, y, tw, th], r.wall))); continue }
+                let (act, on) = (if trying { Act::Face(all[i]) } else { Act::Open(i - 1) }, i == now);
                 if on && shape == Shape::Wall { live(g, &mut p) } else {
                     match if trying { worn[i].as_ref().map(|w| &w.0) } else { small[i].as_ref() } { Some(b) => g.photo(b, x, y, tw, th, round), None => g.tile(x, y, tw, th, round, white(0.06)) }
                     p.hits.push((act, within([x, y, tw, th], r.wall)));
@@ -729,7 +833,7 @@ impl Easel {
                 let over = p.hover == Some(act);
                 if over && !on { g.frame(x + 1.0, y + 1.0, tw - 2.0, th - 2.0, round - 1.0, 2.0, white(0.55)) }
                 if over || on && shape != Shape::Wall {
-                    let n = if trying { p.t(FACES[all[i]].he, FACES[all[i]].en) } else { p.t(SCENES[i].he, SCENES[i].en) };
+                    let n = if trying { p.t(FACES[all[i]].he, FACES[all[i]].en) } else { p.t(list[i - 1].he, list[i - 1].en) };
                     let (px, high) = if tw > 200.0 { (13.0, 24.0) } else { (11.5, 19.0) };
                     let w = g.width(n, px, 600).min(tw - 26.0) + high - 3.0;
                     g.bar(x + (tw - w) / 2.0, y + th - high - 6.0, w, high, high / 2.0, [0.03, 0.035, 0.045, 0.78]);
@@ -737,6 +841,17 @@ impl Easel {
                 }
                 let v = p.knob(act, on);
                 if v > 0.01 { g.frame(x + 1.0, y + 1.0, tw - 2.0, th - 2.0, round - 1.0, if tw > 200.0 { 3.0 } else { 2.5 }, fade(SUN, v)) }
+                // One of the user's own can go again.
+                if !trying && own::mine(list[i - 1]) {
+                    let gone = Act::Drop(i - 1);
+                    if over || p.hover == Some(gone) {
+                        let (d, cy) = (if tw > 200.0 { 15.0 } else { 11.0 }, y + 6.0);
+                        let cx = if he { x + 6.0 + d } else { x + tw - 6.0 - d };
+                        g.dot(cx, cy + d, d, if p.hover == Some(gone) { hex(0xe5544f, 1.0) } else { [0.03, 0.035, 0.045, 0.82] });
+                        g.icon("trash-2", cx - d * 0.52, cy + d * 0.48, d * 1.04, INK, false);
+                        p.hits.push((gone, within([cx - d - 3.0, cy - 3.0, 2.0 * d + 6.0, 2.0 * d + 6.0], r.wall)));
+                    }
+                }
             });
             if shape == Shape::Strip { for (start, there) in [(true, scroll > 4.0), (false, scroll < limit - 4.0)] {
                 if !there { continue }
@@ -812,15 +927,18 @@ impl Easel {
             }
 
             // Not without asking.
-            if asking {
+            if let Some(card) = asking {
                 let v = p.knob(Act::Stay, true);
                 p.hits.clear();
                 let dark = [0.02, 0.024, 0.032, 0.66 * v];
                 if big { g.bar(0.0, 0.0, r.w, r.h, 0.0, dark) } else { g.tile(0.0, 0.0, r.w, r.h, 34.0, dark) }
-                let of = [Act::Yes, Act::No, Act::Stay];
+                let (of, title, more, names): (&[Act], _, _, &[&str]) = match card {
+                    Card::Leave(_) => (&[Act::Yes, Act::No, Act::Stay], if edited { p.t("לשמור את השינויים?", "Save the changes?") } else { p.t("לשים את הרקע הזה על שולחן העבודה?", "Put this background on the desktop?") }, p.t(STAYS.0, STAYS.1), &if he { SAVING.0 } else { SAVING.1 }),
+                    Card::New => (&[Act::Yes, Act::No, Act::Stay], p.t("רקע מתמונה שלך", "A background from your picture"), if own::met() { p.t("החישוב לוקח כמה שניות, ורק במחשב שלך.", "It takes a few seconds, and only on your computer.") } else { p.t("בפעם הראשונה יורד קובץ עזר של \u{200e}49MB. התמונה נשארת במחשב שלך.", "The first time, 49 MB are downloaded. The picture stays on your computer.") }, &if he { ["בחירת תמונה", "הרקע של Windows", "ביטול"] } else { ["Choose a picture", "Windows' background", "Cancel"] }),
+                    Card::Drop(_) => (&[Act::Yes, Act::Stay], p.t("למחוק את הרקע הזה מהרשימה?", "Take this background off the list?"), p.t("התמונה המקורית שלך נשארת במקומה.", "Your picture itself stays where it is."), &if he { ["למחוק", "ביטול"] } else { ["Take off", "Cancel"] }),
+                };
                 let which = |a: Option<Act>| of.iter().position(|o| a == Some(*o));
-                let title = if edited { p.t("לשמור את השינויים?", "Save the changes?") } else { p.t("לשים את הרקע הזה על שולחן העבודה?", "Put this background on the desktop?") };
-                p.hits.extend(of.into_iter().zip(question(g, he, (r.w, r.h), v, title, which(p.hover), which(p.down))));
+                p.hits.extend(of.iter().copied().zip(question(g, he, (r.w, r.h), v, title, more, names, which(p.hover), which(p.down))));
             }
             g.alpha = 1.0;
         })?;
@@ -836,15 +954,18 @@ impl Easel {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Tone { Plain, Warm }
+/// What is asked before work is lost, here and on the edit screen.
+pub const STAYS: (&str, &str) = ("בלי לשמור, שולחן העבודה נשאר כמו שהוא.", "Without saving, the desktop stays as it is.");
+pub const SAVING: ([&str; 3], [&str; 3]) = (["שמור", "לא לשמור", "המשך עריכה"], ["Save", "Do not save", "Keep editing"]);
 /// A clock to choose that is at least this high also says its name.
 const NAMED: f32 = 54.0;
 /// The part of a box that lies in another.
 fn within(r: [f32; 4], of: [f32; 4]) -> [f32; 4] { let (l, t) = (r[0].max(of[0]), r[1].max(of[1])); [l, t, ((r[0] + r[2]).min(of[0] + of[2]) - l).max(0.0), ((r[1] + r[3]).min(of[1] + of[3]) - t).max(0.0)] }
 /// One control, or a few that belong together.
-enum Row { Head(&'static str), Dots(&'static str, &'static str), Switch(&'static str, Act, bool), Pick(&'static str, Vec<(&'static str, Act, bool)>), Dial(&'static str, Dial, f32), Button(&'static str, Act), Font(&'static str), Inks(Vec<(u32, bool)>), Note(&'static str) }
+enum Row { Head(&'static str), Dots(&'static str, &'static str), Switch(&'static str, Act, bool), Pick(&'static str, Vec<(&'static str, Act, bool)>), Dial(&'static str, Dial, f32), Ends(&'static str, Dial, f32, (&'static str, &'static str)), Button(&'static str, Act), Font(&'static str), Inks(Vec<(u32, bool)>), Note(&'static str) }
 impl Row {
     /// How much of the height it takes.
-    fn tall(&self) -> f32 { match self { Self::Head(_) => 38.0, Self::Dots(..) | Self::Inks(_) => 66.0, Self::Switch(..) => 42.0, Self::Pick(..) => 64.0, Self::Dial(..) => 38.0, Self::Button(..) => 44.0, Self::Font(_) => 70.0, Self::Note(_) => 20.0 } }
+    fn tall(&self) -> f32 { match self { Self::Head(_) => 38.0, Self::Dots(..) | Self::Inks(_) => 66.0, Self::Switch(..) => 42.0, Self::Pick(..) => 64.0, Self::Dial(..) => 38.0, Self::Ends(..) => 56.0, Self::Button(..) => 44.0, Self::Font(_) => 70.0, Self::Note(_) => 20.0 } }
 }
 
 /// How long the mark beside pictures that move is, for this height and this way to go.
@@ -864,6 +985,20 @@ impl Pad {
         *v += (goal - *v) * if self.first { 1.0 } else { self.k };
         if (goal - *v).abs() < 0.004 { *v = goal } else { self.busy = true }
         *v
+    }
+    /// The place a new picture comes from, and how far it is while it comes.
+    fn fresh(&mut self, g: &mut Gfx, [x, y, w, h]: [f32; 4], round: f32, way: Option<(&str, f32)>, t: f64) {
+        let Some((s, part)) = way else { return plus(g, [x, y, w, h], round, self.hover == Some(Act::New), self.t("תמונה שלך", "Your picture")) };
+        g.tile(x, y, w, h, round, white(0.08));
+        g.frame(x + 0.5, y + 0.5, w - 1.0, h - 1.0, round - 0.5, 1.0, white(0.16));
+        let big = w > 200.0;
+        let (cx, d, px) = (x + w / 2.0, if big { 22.0 } else { (h * 0.19).min(15.0) }, if big { 14.0 } else { 11.5 });
+        let (cy, ty) = (y + h * 0.40, y + h * if big { 0.72 } else { 0.79 });
+        self.busy = true;
+        g.ring(cx - d, cy - d, 2.0 * d, if part < 1.0 { part } else { 0.0 }, 3.0, SUN, white(0.14));
+        // What cannot be counted turns.
+        if part <= 0.0 || part >= 1.0 { for i in 0..3 { let a = (t * 4.2) as f32 + i as f32 * 0.42; g.dot(cx + a.sin() * (d - 2.0), cy - a.cos() * (d - 2.0), 1.7 + 0.35 * i as f32, fade(SUN, 0.45 + 0.27 * i as f32)) } }
+        g.text(s, cx, ty, px, 600, INK, At::Mid, w - 8.0);
     }
     fn name(&self, g: &Gfx, y: f32, s: &str) { g.text(s, self.x(2.0, 0.0), y, 13.0, 600, hex(0xc9ccd4, 1.0), if self.he { At::Right } else { At::Left }, 220.0); }
     fn pick(&mut self, g: &Gfx, h: f32, of: &[(&'static str, Act, bool)]) {
@@ -896,6 +1031,13 @@ impl Pad {
     fn row(&mut self, g: &mut Gfx, r: &Row, dots: &[(&'static str, ID2D1Bitmap1)]) {
         match r {
             Row::Head(name) => { g.text(name, self.x(2.0, 0.0), self.y + 15.0, 16.0, 700, INK, if self.he { At::Right } else { At::Left }, 200.0); self.y += 38.0 }
+            Row::Ends(name, d, v, (a, b)) => {
+                self.row(g, &Row::Dial(name, *d, *v), dots);
+                let y = self.y + 6.0;
+                g.text(a, self.x(2.0, 0.0), y, 11.5, 500, MUTE, if self.he { At::Right } else { At::Left }, 120.0);
+                g.text(b, if self.he { self.l + 2.0 } else { self.r - 2.0 }, y, 11.5, 500, MUTE, if self.he { At::Left } else { At::Right }, 120.0);
+                self.y += 18.0;
+            }
             Row::Dial(name, d, v) => {
                 self.name(g, self.y + 10.0, name);
                 let (y, x0, w, act) = (self.y + 27.0, self.l + 9.0, self.r - self.l - 18.0, Act::Slide(*d));
