@@ -33,7 +33,7 @@ impl Write {
         match *e {
             Ev::Hotkey(KEY_NOTE) => if n.d.kit.pad.typing { n.shut() } else { self.ask(n) },
             Ev::Tool(Act::Jot) => self.ask(n),
-            Ev::Quit => self.keep(n),
+            Ev::Keep => self.keep(n),
             Ev::Tool(a) if self.shown => self.act(n, a),
             Ev::Blur if n.d.kit.pad.typing && n.m.is_open() && self.took.take().is_some_and(|k| t - k < 0.5) => n.focus(true),
             Ev::Blur => if n.d.kit.pad.typing { (n.d.kit.pad.typing, n.m.held) = (false, false); if !n.m.inside && n.m.is_open() { n.shut() } n.again() },
@@ -155,7 +155,7 @@ impl Write {
         if n.d.kit.scroll.t > most { n.d.kit.scroll.to(most) }
         if n.d.kit.pad.typing { self.seen(n) } else { n.again() }
     }
-    fn keep(&mut self, n: &Notch) { if self.save.take().is_some() { lock("notes.bin", &n.d.kit.pad.notes.write()) } }
+    pub fn keep(&mut self, n: &Notch) { if self.save.take().is_some() { lock("notes.bin", &n.d.kit.pad.notes.write()) } }
     /// Returns when it wants to be asked again.
     pub fn run(&mut self, n: &mut Notch, set: &Settings) -> Option<f64> {
         let t = n.now();

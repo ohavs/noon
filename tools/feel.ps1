@@ -45,7 +45,7 @@ public class F {
       MSG m; while (GetMessageW(out m, IntPtr.Zero, 0, 0) > 0) DispatchMessageW(ref m);
     }); t.IsBackground = true; t.Start(); ok.WaitOne(); if (err != 0) { o.Add("no window: " + err); return o; } Thread.Sleep(600);
     int sw = GetSystemMetrics(0), sh = GetSystemMetrics(1); var one = new IN[1];
-    foreach (string what in noon ? new[] { "Noon at rest", "the island opens and closes", "Noon at rest again" } : new[] { plain }) {
+    foreach (string what in plain.Split('|')) {
       var k = Stopwatch.StartNew(); int n = 0, keys = 0, first = id; var under = new Dictionary<string, int>();
       while (k.Elapsed.TotalSeconds < 5) {
         if (what[0] == 't' && k.Elapsed.TotalMilliseconds > keys * 450) { keys++; Key(0x11, false); Key(0x12, false); Key(0x20, false); Key(0x20, true); Key(0x12, true); Key(0x11, true); }
@@ -66,11 +66,14 @@ $data = "$env:LOCALAPPDATA\Noon"
 $plain = [F]::Run($false, 'nothing else runs'); $plain; [F]::Run($false, 'nothing else runs, once more')
 $k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\userNotificationListener'
 foreach ($k in $k, "$k\NonPackaged") { New-Item $k -Force -ErrorAction SilentlyContinue | Out-Null; Set-ItemProperty $k Value 'Allow' }
-New-Item -ItemType Directory -Force $data | Out-Null; Set-Content "$data\settings.txt" "motion $Motion`nwidgets on"
-$run = Start-Process $Exe -ArgumentList '--for', '60' -PassThru; Start-Sleep 8
-$with = [F]::Run($true, ''); $with
-Stop-Process -Id $run.Id -ErrorAction SilentlyContinue; Start-Sleep 2; [F]::Run($false, 'after Noon ended'); Remove-Item $data -Recurse -Force
+New-Item -ItemType Directory -Force $data | Out-Null
+# The shortcut opens the first page, or the search when there is one: that also takes the keyboard and looks for the programs.
+$with = foreach ($s in @('off', 'Noon at rest|the island opens and closes|Noon at rest again'), @('on', 'the search opens and closes')) {
+  Set-Content "$data\settings.txt" "motion $Motion`nwidgets on`nsearch $($s[0])"
+  $run = Start-Process $Exe -ArgumentList '--for', '60' -PassThru; Start-Sleep 8; [F]::Run($true, $s[1]); Stop-Process -Id $run.Id -ErrorAction SilentlyContinue; Start-Sleep 2
+}
+$with; [F]::Run($false, 'after Noon ended'); Remove-Item $data -Recurse -Force
 # One in a hundred moves may wait this long, in millionths of a second, more than without Noon.
 function Slow($lines) { ($lines | Select-String '1% above ([\d,.]+)' | ForEach-Object { [double]($_.Matches[0].Groups[1].Value -replace '[,.]', '') } | Measure-Object -Maximum).Maximum }
-$a = Slow $plain; $b = Slow $with; "One move in a hundred waits: $a without Noon, $b with it (millionths of a second)"
+$a = Slow $plain; $b = Slow $with; $c = Slow @($with | Where-Object { $_ -notmatch 'search' }); "One move in a hundred waits: $a without Noon, $c with it, $b while the search opens (millionths of a second)"
 if ($null -eq $b -or $b -gt $a + 12000) { 'FAILED: the mouse waits for Noon'; exit 1 } else { 'All good.' }

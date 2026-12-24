@@ -72,6 +72,12 @@ Keys 0x1B; Start-Sleep 1
 Start-Sleep 26; Note 'Resting afterwards' (Mem $run.Id)
 $cpu = (Get-Process -Id $run.Id).CPU; Start-Sleep 5; Note 'Processor at rest' ('{0:N2}% of one core' -f (((Get-Process -Id $run.Id).CPU - $cpu) / 5 * 100))
 if ($run.HasExited) { $bad += "it ended by itself, code $($run.ExitCode)" }
+# The last words are kept too: when Windows is about to end, and when Noon is.
+Add-Type -AssemblyName System.Security
+function Kept($w) { $b = [Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes("$data\notes.bin"), $null, 'CurrentUser'); [Text.Encoding]::UTF8.GetString($b).Contains($w) }
+$feel = [U]::FindWindow('Noon', 'Noon input')
+New; Say 'before Windows ends'; [U]::PostMessage($feel, 0x11, 0, 0) | Out-Null; Start-Sleep -Milliseconds 300; if (!(Kept 'before Windows ends')) { $bad += 'the last words were lost when Windows ended' }
+Say ' and Noon'; [U]::PostMessage($feel, 0x10, 0, 0) | Out-Null; if (!$run.WaitForExit(5000)) { $bad += 'it did not close' }; if (!(Kept 'before Windows ends and Noon')) { $bad += 'the last words were lost when Noon ended' }
 Copy-Item "$data\log.txt" "$Out/note-log.txt"; Get-Content "$data\log.txt"
 if (Select-String 'line|English|second' "$data\log.txt" -Quiet) { $bad += 'what was written is in the log' }
 if ($bad.Count) { "FAILED: $($bad -join '; ')"; exit 1 } else { 'All good.' }
