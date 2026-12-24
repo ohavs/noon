@@ -67,13 +67,13 @@ Point 73 34; while (!(Select-String '^picture dolomites$' "$data\settings.txt" -
 if (!(Chosen 'dolomites')) { $bad += 'a background did not arrive' }
 Note 'A background from the internet, saved in' ('{0:N1} s' -f ($t.ElapsedMilliseconds / 1000 - 2)); Back 'Save'; Shot '7-fetched'
 # The pencil on the one that is on the desktop. Everything on the picture can be dragged.
-Pref 48 240; Start-Sleep 2; $cpu = (Get-Process -Id $run.Id).CPU
+Pref 388 340; Start-Sleep 2; $cpu = (Get-Process -Id $run.Id).CPU
 Point 1120 300; Start-Sleep -Milliseconds 300; [U]::mouse_event(2, 0, 0, 0, 0); foreach ($i in 0..60) { Point (1120 + $i) (300 + $i * 2); Start-Sleep -Milliseconds 16 }; Shot '7-moving'; [U]::mouse_event(4, 0, 0, 0, 0)
 Note 'Processor for a second of moving the clock' ('{0:N0} ms' -f (((Get-Process -Id $run.Id).CPU - $cpu) * 1000))
-Start-Sleep 1; Shot '7-moved'; Large 73 34; Back 'Save, the second time'; $kept = Get-Content "$data\desks\dolomites.txt" -Raw
+Start-Sleep 1; Shot '7-moved'; Large 73 34; Back 'Save, the second time'; if (!(Chosen 'dolomites')) { $bad += 'the pencil opened another background' }; $kept = Get-Content "$data\desks\dolomites.txt" -Raw
 if ($kept -notmatch '(?m)^clock \S+ \S+ \S+ \S+ \S+ 0\.') { $bad += 'the clock is not where it was dragged' }
 # Leaving with work that was not saved asks, and "do not save" leaves the desktop as it was.
-Pref 48 240; Start-Sleep 2; Large 583 977; Start-Sleep 1; Shot '7-surprise'; Note 'Background editor, after some use' (Mem $run.Id); Large 1850 34; Shot '7-asks'
+Pref 388 340; Start-Sleep 2; Large 583 977; Start-Sleep 1; Shot '7-surprise'; Note 'Background editor, after some use' (Mem $run.Id); Large 1850 34; Shot '7-asks'
 if (!(Open 'NoonBackgrounds')) { $bad += 'the background editor closed without asking' }
 Large 960 564; Back 'Do not save'; Shot '7-desktop'
 if ((Get-Content "$data\desks\dolomites.txt" -Raw) -ne $kept) { $bad += 'it saved although it was told not to' }
