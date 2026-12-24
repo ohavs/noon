@@ -21,6 +21,8 @@ function Mean($x, $y, $w, $h) {
 $run = Start-Process $noon '--startup' -PassThru; Start-Sleep 4; Stop-Noon
 
 # Day, evening and night, by moving the clock of the computer; and back to the right time whatever happens.
+# The services that set the clock right would do so in the middle.
+$clocks = Get-Service vmictimesync, w32time -ErrorAction SilentlyContinue | Where-Object Status -eq 'Running'; $clocks | Stop-Service -Force
 $real = Get-Date; $since = [Diagnostics.Stopwatch]::StartNew()
 Set-Set 'picture' 'hours'
 try {
@@ -31,7 +33,7 @@ try {
   $cpu = (Get-Process -Id $run.Id).CPU; & $to 22; Start-Sleep 9; Shot 'h-night'; $n = Mean 100 100 1700 300; Note 'Sky at night' "$n"; Note 'Processor for one step, seconds' ('{0:N2}' -f ((Get-Process -Id $run.Id).CPU - $cpu))
   if ($n[2] * 2 -gt $m[2]) { $bad += 'the night is not darker than the day' }; if (("$m" -eq "$d") -or ("$n" -eq "$d")) { $bad += 'the sunrise looks like another hour' }
   Start-Sleep 14; Note 'Memory after the steps' (Mem $run.Id); Stop-Noon
-} finally { Set-Date ($real + $since.Elapsed) | Out-Null }
+} finally { Set-Date ($real + $since.Elapsed) | Out-Null; $clocks | Start-Service }
 
 # The settings page, and the button that shows it now. A hand that comes brings the settings back.
 $run = Start-Process $noon '--startup', '--soon' -PassThru; Start-Sleep 4
@@ -45,8 +47,9 @@ Keys 0x1B; Start-Sleep 1; Stop-Noon
 
 # By itself, while a program waits for words: the key that wakes the computer is not for that program, and it has the keyboard again afterwards.
 Set-Set 'waiting-look' 'sun'; $file = "$Out/typed.txt"; '' | Set-Content $file
-$pad = Start-Process powershell.exe '-NoProfile', '-Command', "Add-Type -AssemblyName System.Windows.Forms; `$f = New-Object System.Windows.Forms.Form; `$f.Text = 'Pad'; `$f.Width = 700; `$t = New-Object System.Windows.Forms.TextBox; `$t.Dock = 'Fill'; `$t.Multiline = `$true; `$t.Add_TextChanged({ `$t.Text | Set-Content '$file' }); `$f.Controls.Add(`$t); `$f.Add_Shown({ `$f.Activate() }); `$f.ShowDialog()" -PassThru -WindowStyle Hidden
-Start-Sleep 4; $w = [U]::FindWindow($null, 'Pad'); $r = New-Object U+R; [U]::GetWindowRect($w, [ref]$r) | Out-Null; Point ($r.l + 200) ($r.t + 120); Click; Start-Sleep 1; Say 'one'
+# Without a console, and not as a hidden process: Windows would hide its first window too.
+$start = [Diagnostics.ProcessStartInfo]::new('powershell.exe', "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\board.ps1`" -Out `"$Out`" -From `"$Out`""); $start.CreateNoWindow = $true; $start.UseShellExecute = $false; $pad = [Diagnostics.Process]::Start($start)
+for ($i = 0; $i -lt 60 -and ($w = [U]::FindWindow($null, 'Board')) -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 250 }; Start-Sleep 1; $r = New-Object U+R; [U]::GetWindowRect($w, [ref]$r) | Out-Null; Point ($r.l + 300) ($r.t + 300); Click; Start-Sleep 1; Say 'one'
 $run = Start-Process $noon '--startup', '--soon' -PassThru; Start-Sleep 1; Nudge
 Note 'Comes by itself after' (Until $true 12000 'it does not come by itself'); Start-Sleep 2; Shot 'i-sun'; Note 'In front' ([U]::What([U]::GetForegroundWindow()))
 $cpu = (Get-Process -Id $run.Id).CPU; Start-Sleep 12; Note 'Processor with the sun' ('{0:N2}% of one core' -f (((Get-Process -Id $run.Id).CPU - $cpu) / 12 * 100)); Note 'Memory with the sun' (Mem $run.Id)

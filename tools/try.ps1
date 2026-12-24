@@ -60,7 +60,7 @@ if (!(Open 'NoonBackgrounds')) { $bad += 'the background editor did not open' }
 if (Open 'NoonSettings') { $bad += 'the settings stayed behind the background editor' }
 if (!(Wide 'NoonBackgrounds')) { $bad += 'the background editor is not as large as the screen' }
 Note 'Background editor open' (Mem $run.Id)
-Point 1204 822; Start-Sleep -Milliseconds 200; Click; $t = [Diagnostics.Stopwatch]::StartNew()
+Point 1077 822; Start-Sleep -Milliseconds 200; Click; $t = [Diagnostics.Stopwatch]::StartNew()
 # Save can be pressed as soon as the photo is there. Until then, and without it, the desktop stays.
 Start-Sleep -Milliseconds 1200; if (Select-String '^picture dolomites$' "$data\settings.txt" -Quiet) { $bad += 'a background went to the desktop without saving' }
 Point 73 34; while (!(Select-String '^picture dolomites$' "$data\settings.txt" -Quiet) -and $t.ElapsedMilliseconds -lt 20000) { Click; Start-Sleep -Milliseconds 700 }
