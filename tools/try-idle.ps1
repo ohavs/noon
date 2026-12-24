@@ -28,10 +28,10 @@ Set-Set 'picture' 'hours'
 try {
   $day = (Get-Date).ToUniversalTime().Date
   $to = { param($h) Set-Date ($day.AddHours($h).ToLocalTime()) | Out-Null }
-  & $to 10; $run = Start-Process $noon '--startup', '--soon' -PassThru; Start-Sleep 14; Shot 'h-day'; $m = Mean 100 100 1700 300; Note 'Sky by day' "$m"; Note 'Memory' (Mem $run.Id)
-  & $to 4.62; Start-Sleep 9; Shot 'h-dawn'; $d = Mean 100 100 1700 300; Note 'Sky at sunrise' "$d"
-  $cpu = (Get-Process -Id $run.Id).CPU; & $to 22; Start-Sleep 9; Shot 'h-night'; $n = Mean 100 100 1700 300; Note 'Sky at night' "$n"; Note 'Processor for one step, seconds' ('{0:N2}' -f ((Get-Process -Id $run.Id).CPU - $cpu))
-  if ($n[2] * 4 -gt $m[2] * 3) { $bad += 'the night is not darker than the day' }; if (("$m" -eq "$d") -or ("$n" -eq "$d")) { $bad += 'the sunrise looks like another hour' }
+  & $to 10; $run = Start-Process $noon '--startup', '--soon' -PassThru; Start-Sleep 14; Shot 'h-day'; $m = Mean 1640 40 240 240; Note 'Sky by day' "$m"; Note 'Memory' (Mem $run.Id)
+  & $to 4.62; Start-Sleep 9; Shot 'h-dawn'; $d = Mean 1640 40 240 240; Note 'Sky at sunrise' "$d"
+  $cpu = (Get-Process -Id $run.Id).CPU; & $to 22; Start-Sleep 9; Shot 'h-night'; $n = Mean 1640 40 240 240; Note 'Sky at night' "$n"; Note 'Processor for one step, seconds' ('{0:N2}' -f ((Get-Process -Id $run.Id).CPU - $cpu))
+  if ($n[2] * 3 -gt $m[2] * 2) { $bad += 'the night is not darker than the day' }; if (("$m" -eq "$d") -or ("$n" -eq "$d")) { $bad += 'the sunrise looks like another hour' }
   Start-Sleep 14; Note 'Memory after the steps' (Mem $run.Id); Stop-Noon
 } finally { Set-Date ($real + $since.Elapsed) | Out-Null; $clocks | Start-Service }
 
