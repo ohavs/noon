@@ -59,13 +59,15 @@ pub enum Want { Wall, Cell(u8), Tidy, Hue(u8), HueClock, Page(usize), Lang(bool)
     /// The pages of the island by their number: one that is held, put somewhere else, shown or hidden. What the first one shows, and beginning there.
     Lift(u8), Put(u8, u8), Eye(u8), Tile(u8), Home,
     /// The search, and one of the things it looks for.
-    Find, Seek(u8) }
+    Find, Seek(u8),
+    /// A colour from the screen.
+    HueKey }
 /// What the pages show. Asked for anew before every drawing.
 #[derive(Clone, PartialEq)]
 pub struct Facts { pub cells: [bool; 8], pub set: Settings, /// Windows' wallpaper is being looked at.
     pub making: bool, pub cannot: bool, pub startup: Option<bool>, pub updates: bool, pub ready: Option<String>, pub rest: Option<usize>, pub games: noon::games::Notes, pub now: usize,
     /// Whether the shortcut for screenshots is ours and not another program's.
-    pub free: bool, pub mic_free: bool, pub clips_free: bool, pub task_free: bool,
+    pub free: bool, pub mic_free: bool, pub clips_free: bool, pub task_free: bool, pub keys_free: [bool; 1],
     /// The calendars: name, colour, when it was read, whether it could not be; and why a link was of no use. The city of the weather, whether its forecast could not be read, the cities found, and whether they are being looked for.
     pub cals: Vec<(String, u32, i64, bool)>, pub why: Option<&'static str>, pub place: Option<String>, pub dim: bool, pub places: Option<Vec<(String, String)>>, pub searching: bool,
     /// Whether Windows lets us hear messages (1 yes, 2 no), and the programs that send them: name, and whether they show.
@@ -637,6 +639,9 @@ impl Pen {
         y += ROW + 14.0;
         self.group(g, y, 1);
         self.toggle(g, y, self.t("צליל לכל תוכנה", "Sound of each program"), self.t("ווליום נפרד, ומעבר בין רמקולים לאוזניות", "A volume of its own, and speakers or headphones"), Want::Mixer, s.mixer);
+        y += ROW + 14.0;
+        self.group(g, y, 1);
+        self.toggle(g, y, self.t("צבע מהמסך", "Colour from the screen"), if f.keys_free[0] { self.t("\u{200f}Ctrl+Alt+C, לוחצים על צבע והוא מועתק", "Ctrl+Alt+C, click a colour and it is copied") } else { self.t("הקיצור Ctrl+Alt+C תפוס בתוכנה אחרת, אפשר מהחיפוש", "Another program uses Ctrl+Alt+C, use the search") }, Want::HueKey, s.hue_key);
         y += ROW;
         if s.clips { let (x, at) = self.start(); g.text(self.t("מה שמנהל סיסמאות מסמן כסודי לא נשמר. כיבוי ההיסטוריה מוחק את כולה.", "What password managers mark as secret is not kept. Off deletes it all."), x + if self.he { -4.0 } else { 4.0 }, y + 20.0, 12.5, 400, MUTE, at, 450.0); y += 28.0 }
         y
@@ -745,7 +750,7 @@ impl Pen {
     }
     /// A page of the island in the list of them.
     fn cell(&self, g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, p: Page, on: bool, over: bool, lifted: bool) {
-        let (icon, name) = match p { Page::Home => ("house", self.t("בית", "Home")), Page::Music => ("music", self.t("מוזיקה", "Music")), Page::Focus => ("timer", self.t("מיקוד", "Focus")), Page::Cal => ("calendar-days", self.t("יומן", "Calendar")), Page::Todo => ("list-todo", self.t("משימות", "Tasks")), Page::Sky => ("cloud-sun", self.t("מזג אוויר", "Weather")), Page::Shelf => ("archive", self.t("קבצים", "Files")), Page::Clips => ("clipboard-list", self.t("העתקות", "Copied")), Page::Sound => ("volume-2", self.t("צליל", "Sound")), Page::Find => ("search", self.t("חיפוש", "Search")) };
+        let (icon, name) = match p { Page::Home => ("house", self.t("בית", "Home")), Page::Music => ("music", self.t("מוזיקה", "Music")), Page::Focus => ("timer", self.t("מיקוד", "Focus")), Page::Cal => ("calendar-days", self.t("יומן", "Calendar")), Page::Todo => ("list-todo", self.t("משימות", "Tasks")), Page::Sky => ("cloud-sun", self.t("מזג אוויר", "Weather")), Page::Shelf => ("archive", self.t("קבצים", "Files")), Page::Clips => ("clipboard-list", self.t("העתקות", "Copied")), Page::Sound => ("volume-2", self.t("צליל", "Sound")), Page::Find | Page::Hue => ("search", self.t("חיפוש", "Search")) };
         if !lifted { g.tile(x, y, w, h, 16.0, white(if over { 0.10 } else { 0.055 })) }
         let (cy, at) = (y + h / 2.0, |a: f32, s: f32| if self.he { x + w - a - s } else { x + a });
         g.icon("grip-vertical", at(7.0, 14.0), cy - 7.0, 14.0, white(if over || lifted { 0.6 } else { 0.32 }), false);
@@ -1006,7 +1011,7 @@ pub fn shots(dir: &str, s: f32) -> Result<()> {
     for he in [true, false] {
         for page in 0..PAGES {
             let set = Settings { rtl: he, wall: he, pic: Pic::Scene("dune"), last: "dune", ..Default::default() };
-            let f = Facts { cells: [false, true, true, true, true, true, false, false], set, making: false, cannot: false, startup: Some(true), updates: true, ready: None, rest: Some(9_437_184), games: noon::games::Notes { last: Some(("hades2".into(), true)), took: Some(1_300_000), ..Default::default() }, now: 52 << 20, free: true, mic_free: true, clips_free: true, access: 1, task_free: true, cals: vec![("עבודה".into(), 0x6aa8ff, 29_698_242, false), ("Family".into(), 0xff9a62, 29_698_100, true)], why: None, place: (page != DAY || he).then(|| "חיפה".into()), dim: false, places: (!he).then(|| vec![("Haifa".into(), "Haifa District, Israel".into()), ("Haifa".into(), "Tyre, Lebanon".into())]), searching: false, writers: ["WhatsApp", "Outlook", "Chrome", "Discord", "Telegram Desktop", "Microsoft Teams", "Slack", "Spotify"].iter().enumerate().map(|(i, n)| (n.to_string(), i != 7)).collect() };
+            let f = Facts { cells: [false, true, true, true, true, true, false, false], set, making: false, cannot: false, startup: Some(true), updates: true, ready: None, rest: Some(9_437_184), games: noon::games::Notes { last: Some(("hades2".into(), true)), took: Some(1_300_000), ..Default::default() }, now: 52 << 20, free: true, mic_free: true, clips_free: true, access: 1, task_free: true, keys_free: [true], cals: vec![("עבודה".into(), 0x6aa8ff, 29_698_242, false), ("Family".into(), 0xff9a62, 29_698_100, true)], why: None, place: (page != DAY || he).then(|| "חיפה".into()), dim: false, places: (!he).then(|| vec![("Haifa".into(), "Haifa District, Israel".into()), ("Haifa".into(), "Tyre, Lebanon".into())]), searching: false, writers: ["WhatsApp", "Outlook", "Chrome", "Discord", "Telegram Desktop", "Microsoft Teams", "Slack", "Spotify"].iter().enumerate().map(|(i, n)| (n.to_string(), i != 7)).collect() };
             let (high, (w, h), out) = if page == DAY { (1020.0, sizes[1], &outs[1]) } else { (H, sizes[0], &outs[0]) };
             g.rtl = he;
             let mut p = Pen { he, l: 0.0, r: 0.0, hover: None, down: None, hits: vec![], knobs: vec![], k: 1.0, busy: false, first: true, city: Field::default(), typing: !he, lifted: (page == 2 && !he).then_some(Want::Lift(4)), at: (430.0, 130.0), fixed: false, name: "" };

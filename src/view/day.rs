@@ -140,7 +140,7 @@ pub(super) fn behind(g: &mut Gfx, m: &Model, d: &Data, now: f64, alpha: f32) {
 
 impl Ctx<'_> {
     /// White, or see-through, with a sign and a word. Begins `a` from the far end. Returns how wide it is.
-    fn pill(&mut self, icon: Option<&'static str>, word: &str, a: f32, cy: f32, h: f32, strong: bool, act: Act) -> f32 {
+    pub(super) fn pill(&mut self, icon: Option<&'static str>, word: &str, a: f32, cy: f32, h: f32, strong: bool, act: Act) -> f32 {
         let (size, rtl) = (14.0, self.m.rtl);
         let i = if icon.is_some() { 22.0 } else { 0.0 };
         let w = self.g.width(word, size, 700) + 28.0 + i;

@@ -50,6 +50,17 @@ if ((Get-Service WSearch -ErrorAction SilentlyContinue).Status -eq 'Running') {
 }
 Open; Say 'qqzz'; Start-Sleep 1; Shot 's-none'; Keys 0x1B; Start-Sleep 1
 
+# A colour from the screen: the point under the mouse, in words on the clipboard, and three ways to write it.
+function Hex($x, $y) { $i = New-Object System.Drawing.Bitmap 1, 1; $g = [System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($x, $y, 0, 0, $i.Size); $c = $i.GetPixel(0, 0); $g.Dispose(); $i.Dispose(); '#{0:X2}{1:X2}{2:X2}' -f $c.R, $c.G, $c.B }
+function Copied { [System.Windows.Forms.Clipboard]::GetText() }
+$note = Get-Process notepad -ErrorAction SilentlyContinue; $note | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 1
+Point 420 640; Start-Sleep 1; $c = Hex 420 640; Keys 0x11, 0x12, 0x43; Await 'The glass after' 3 { [U]::IsWindowVisible([U]::FindWindow('NoonLens', 'Noon')) }; Start-Sleep -Milliseconds 700; Shot 's-glass'
+foreach ($i in 0..30) { Point (420 + $i * 12) (640 - $i * 3); Start-Sleep -Milliseconds 10 }; Start-Sleep -Milliseconds 200; Shot 's-glass-moved'; Point 420 640; Start-Sleep -Milliseconds 200; Click
+Await 'The colour taken after' 3 { (Copied) -match '^#' }; Note 'The colour' "$c, taken $(Copied)"; if ((Copied) -ne $c) { $bad += "$c was taken as $(Copied)" }
+Start-Sleep 1; Shot 's-colour'; Point ($mid - 60) 80; Start-Sleep 1; Click; Start-Sleep -Milliseconds 300; Note 'As RGB' (Copied); if ((Copied) -notmatch '^rgb\(') { $bad += "RGB was copied as $(Copied)" }; Shot 's-rgb'
+Point $mid 700; Start-Sleep 2; if (Dark $mid 60) { $bad += 'the colour stayed open' }
+Keys 0x11, 0x12, 0x43; Start-Sleep 1; Note 'While a colour is chosen' (Mem $run.Id); Keys 0x1B; Start-Sleep -Milliseconds 500; if ([U]::FindWindow('NoonLens', 'Noon') -ne [IntPtr]::Zero) { $bad += 'Escape did not end the glass' }
+
 # The settings of it, and the shortcut when it is off.
 Start-Process $noon; Start-Sleep 3; Page 'search'; Shot 's-page'; Pref 63 106; Shot 's-off'; Keys 0x1B; Start-Sleep 1
 if (!(Select-String '^search off$' "$data\settings.txt" -Quiet)) { $bad += 'it was not turned off' }

@@ -63,6 +63,9 @@ pub const KEY_SHOT: i32 = 5;
 const KEY_MIC: i32 = 6;
 pub const KEY_CLIPS: i32 = 7;
 pub const KEY_TASK: i32 = 8;
+pub const KEY_HUE: i32 = 9;
+/// The shortcuts that need nothing more than to be there: a colour from the screen (C).
+const KEYS: [(i32, u32); 1] = [(KEY_HUE, 0x43)];
 
 unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
@@ -314,7 +317,7 @@ pub struct Manner { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub by_click:
     /// Messages of other programs, and whether only the program is told; Bluetooth; the brightness; the microphone; who uses the camera; how the bars look.
     pub toasts: bool, pub veil: bool, pub blue: bool, pub light: bool, pub mic: bool, pub uses: bool, pub look: u8,
     /// Which of the pages that can be left out are there: files, copies, sound, calendar, tasks, weather, search. Files as a list instead of cards, and a shortcut for a new task.
-    pub tools: [bool; 7], pub list: bool, pub task_key: bool,
+    pub tools: [bool; 7], pub list: bool, pub task_key: bool, pub keys: [bool; KEYS.len()],
     /// Whether the batteries of what is connected are wanted, also without a word when something comes or goes.
     pub around: bool,
     /// The order of the pages, what the first one shows, and whether it is always the first to open.
@@ -337,7 +340,7 @@ pub struct Notch {
     waits: bool, copied_at: Option<f64>, told: Option<windows::Win32::System::Power::HPOWERNOTIFY>, bright: Option<u32>, calm_until: f64, key_mic: bool, pub mic_free: bool,
     lent: bool, ears: bool, key: bool, pub free: bool, pub mail: Vec<crate::snap::Mail>,
     /// What came back for the pages that can be left out; files can be dropped here; something is being dragged now; the shortcut of the copies; Escape is ours for now; who had the keyboard before us.
-    pub kits: Vec<crate::tools::Mail>, pub days: Vec<crate::day::Mail>, pub finds: Vec<crate::scout::Mail>, takes: bool, strip: bool, key_clips: bool, pub clips_free: bool, key_task: bool, pub task_free: bool, esc: bool, before: isize,
+    pub kits: Vec<crate::tools::Mail>, pub days: Vec<crate::day::Mail>, pub finds: Vec<crate::scout::Mail>, takes: bool, strip: bool, key_clips: bool, pub clips_free: bool, key_task: bool, pub task_free: bool, keys: [bool; KEYS.len()], pub keys_free: [bool; KEYS.len()], esc: bool, before: isize,
     rest_at: Option<f64>, trim_at: Option<f64>, pub card: String, lamps: f64, above: f64, pub woke: Vec<f32>, pub drew: Vec<f32>,
 }
 
@@ -378,7 +381,7 @@ impl Notch {
             audio, orders: services::music(post.clone()), post, news, lang: services::keyboard().unwrap_or(0), plugged: battery, dirty: true, front: 0, seen: false, beat: 0.0, level: 0.0, quiet: None, gap: None,
             hears: Ears::default(), sound: None, deaf: 0.0, unseen: 0.0, lights: Light::default(), choice: Default::default(), wrote: vec![], turned: false, pressed: None, waits: false, copied_at: None, told: None, bright: None, calm_until: 0.0, key_mic: false, mic_free: true,
             lent: false, ears: false, key: false, free: true, mail: vec![],
-            kits: vec![], days: vec![], finds: vec![], takes: false, strip: false, key_clips: false, clips_free: true, key_task: false, task_free: true, esc: false, before: 0,
+            kits: vec![], days: vec![], finds: vec![], takes: false, strip: false, key_clips: false, clips_free: true, key_task: false, task_free: true, keys: [false; KEYS.len()], keys_free: [true; KEYS.len()], esc: false, before: 0,
             rest_at: None, trim_at: Some(3.0), card: String::new(), lamps: 0.0, above: 0.0, woke: vec![], drew: vec![],
         };
         n.behave(how);
@@ -410,6 +413,11 @@ impl Notch {
             if how.tools[1] != self.key_clips { self.key_clips = how.tools[1]; if self.key_clips { self.clips_free = RegisterHotKey(Some(self.feel), KEY_CLIPS, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_V.0 as u32).is_ok() } else { let _ = UnregisterHotKey(Some(self.feel), KEY_CLIPS); self.clips_free = true } }
             let task = how.tools[4] && how.task_key;
             if task != self.key_task { self.key_task = task; if task { self.task_free = RegisterHotKey(Some(self.feel), KEY_TASK, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_T.0 as u32).is_ok() } else { let _ = UnregisterHotKey(Some(self.feel), KEY_TASK); self.task_free = true } }
+            for (i, (id, key)) in KEYS.into_iter().enumerate() {
+                if how.keys[i] == self.keys[i] { continue }
+                self.keys[i] = how.keys[i];
+                self.keys_free[i] = if how.keys[i] { RegisterHotKey(Some(self.feel), id, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, key).is_ok() } else { let _ = UnregisterHotKey(Some(self.feel), id); true };
+            }
             if how.light != self.told.is_some() {
                 match self.told.take() { Some(t) => { let _ = windows::Win32::System::Power::UnregisterPowerSettingNotification(t); } None => { self.bright = None; self.told = windows::Win32::System::Power::RegisterPowerSettingNotification(HANDLE(self.feel.0), &crate::light::BRIGHT, DEVICE_NOTIFY_WINDOW_HANDLE).ok() } }
             }
@@ -740,7 +748,7 @@ impl Notch {
     fn ring(&mut self) {
         let now = self.now();
         if self.d.pile.all.is_empty() { self.waits = false; return }
-        self.waits = self.m.is_open() || self.m.hidden || matches!(self.m.view, View::Hud(Hud::Shot | Hud::Pick | Hud::Count | Hud::Light | Hud::Mic | Hud::Update | Hud::Drop));
+        self.waits = self.m.is_open() || self.m.hidden || matches!(self.m.view, View::Hud(Hud::Shot | Hud::Pick | Hud::Count | Hud::Light | Hud::Mic | Hud::Update | Hud::Drop | Hud::Aim));
         if !self.waits { self.m.toast = view::toast(&self.d); self.m.aim(); self.m.hud(Hud::Toast, now) }
         self.dirty = true;
     }
@@ -839,7 +847,7 @@ impl Notch {
             Act::Clear => note(Ev::Snap(Ask::Clear)),
             Act::Way(w) => note(Ev::Snap(Ask::Way(w))),
             Act::Cancel => note(Ev::Snap(Ask::Cancel)),
-            Act::File(_) | Act::Rid(_) | Act::All | Act::Clean | Act::Paste(_) | Act::Pin(_) | Act::Of(_) | Act::Find | Act::Quiet(_) | Act::Out(_) | Act::Ask | Act::Take(_) | Act::Used(_) => note(Ev::Tool(a)),
+            Act::File(_) | Act::Rid(_) | Act::All | Act::Clean | Act::Paste(_) | Act::Pin(_) | Act::Of(_) | Act::Find | Act::Quiet(_) | Act::Out(_) | Act::Ask | Act::Take(_) | Act::Used(_) | Act::Aim | Act::Copy(_) | Act::Back(_) => note(Ev::Tool(a)),
         }
     }
     /// Three times a second: the few things Windows has no message for.
@@ -1139,7 +1147,7 @@ pub fn covers(h: HWND) -> bool {
         if r.left > s.left || r.top > s.top || r.right < s.right || r.bottom < s.bottom { return false }
         // A maximised window with a title bar is not a film, even when the taskbar hides itself.
         if GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0 { return false }
-        !matches!(class_of(h).as_str(), "Progman" | "#32769" | "WorkerW" | "Noon" | "Shell_TrayWnd" | "Windows.UI.Core.CoreWindow" | "NoonPick" | "NoonDim" | "XamlExplorerHostIslandWindow" | "MultitaskingViewFrame" | "ForegroundStaging")
+        !matches!(class_of(h).as_str(), "Progman" | "#32769" | "WorkerW" | "Noon" | "Shell_TrayWnd" | "Windows.UI.Core.CoreWindow" | "NoonPick" | "NoonLens" | "NoonDim" | "XamlExplorerHostIslandWindow" | "MultitaskingViewFrame" | "ForegroundStaging")
     }
 }
 

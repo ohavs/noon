@@ -103,6 +103,44 @@ impl Ctx<'_> {
         });
     }
 }
+/// A colour that was taken from the screen, those before it, and which way of writing it was copied just now and until when that shows.
+#[derive(Default)]
+pub struct Tone { pub now: u32, pub was: noon::hue::Hues, pub copied: Option<(u8, f64)> }
+impl Ctx<'_> {
+    pub(super) fn hue(&mut self) {
+        let (rtl, c) = (self.m.rtl, self.d.kit.tone.now);
+        let (x, wide) = (self.x(SIDE, 118.0), self.w - 2.0 * SIDE - 118.0 - 16.0);
+        self.piece(How::Rise, x + 59.0, 81.0, |s| {
+            s.g.tile(x, SIDE, 118.0, 126.0, 24.0, hex(c, 1.0));
+            // A dark one would not be seen on the island.
+            s.g.frame(x + 0.5, SIDE + 0.5, 117.0, 125.0, 23.5, 1.0, white(0.16));
+        });
+        let x = self.x(SIDE + 118.0 + 16.0, wide);
+        for (i, name) in ["HEX", "RGB", "HSL"].into_iter().enumerate() {
+            let (y, act) = (SIDE + i as f32 * 43.0, Act::Copy(i as u8));
+            self.piece(How::Rise, x + wide / 2.0, y + 20.0, |s| {
+                let done = s.d.kit.tone.copied.is_some_and(|k| k.0 == i as u8);
+                s.g.tile(x, y, wide, 40.0, 13.0, white(if s.d.down == Some(act) { 0.18 } else if s.d.hover == Some(act) { 0.13 } else { 0.07 }));
+                // Such lines are written from left to right everywhere.
+                s.g.text(name, x + 12.0, y + 20.0, 12.0, 600, MUTE, At::Left, 40.0);
+                s.g.text(&noon::hue::text(c, i as u8, false), x + 54.0, y + 20.0, 15.0, 600, INK, At::Left, wide - 90.0);
+                s.g.icon(if done { "check" } else { "copy" }, x + wide - 28.0, y + 12.0, 16.0, if done { hex(0x5fd08a, 1.0) } else { MUTE }, false);
+                s.hit(x, y - 1.0, wide, 43.0, act);
+            });
+        }
+        for i in 0..self.d.kit.tone.was.0.len().min(6) {
+            let (v, act) = (self.d.kit.tone.was.0[i], Act::Back(i as u8));
+            let x = self.x(SIDE + i as f32 * 38.0, 30.0);
+            self.piece(How::Pop, x + 15.0, 178.0, |s| {
+                let k = if s.d.down == Some(act) { 2.0 } else if s.d.hover == Some(act) { -1.5 } else { 0.0 };
+                s.g.tile(x + k, 163.0 + k, 30.0 - 2.0 * k, 30.0 - 2.0 * k, 10.0, hex(v, 1.0));
+                s.g.frame(x + k + 0.5, 163.5 + k, 29.0 - 2.0 * k, 29.0 - 2.0 * k, 9.5, 1.0, white(if v == c { 0.7 } else { 0.18 }));
+                s.hit(x - 4.0, 158.0, 38.0, 40.0, act);
+            });
+        }
+        self.pill(Some("pipette"), if rtl { "עוד צבע" } else { "Another" }, SIDE, 178.0, 36.0, false, Act::Aim);
+    }
+}
 /// The words, cut where there is no room for more.
 fn short(g: &Gfx, s: &str, size: f32, weight: u32, room: f32) -> String {
     if g.width(s, size, weight) <= room { return s.into() }

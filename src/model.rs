@@ -8,7 +8,9 @@ pub enum Page { Home, Music, Focus,
     /// Files at hand, what was copied lately, and the sound of each program. Each is there only if it is wanted.
     Shelf, Clips, Sound,
     /// The search. It is called by a shortcut and has no sign in the row.
-    Find }
+    Find,
+    /// A colour that was taken from the screen. It comes after it was taken.
+    Hue }
 /// All of them, in the order they have until the user makes another one.
 pub const PAGES: [Page; 9] = [Page::Home, Page::Music, Page::Focus, Page::Cal, Page::Todo, Page::Sky, Page::Shelf, Page::Clips, Page::Sound];
 /// So many of them are as large as what is on them.
@@ -17,7 +19,7 @@ impl Page {
     /// Which of the pages that are as large as what is on them this is.
     pub fn tool(self) -> Option<usize> { match self { Self::Shelf => Some(0), Self::Clips => Some(1), Self::Sound => Some(2), Self::Cal => Some(3), Self::Todo => Some(4), Self::Sky => Some(5), Self::Find => Some(6), _ => None } }
     /// The name it has in the settings file.
-    pub fn id(self) -> &'static str { match self { Self::Home => "home", Self::Music => "music", Self::Focus => "focus", Self::Cal => "calendar", Self::Todo => "tasks", Self::Sky => "weather", Self::Shelf => "shelf", Self::Clips => "copies", Self::Sound => "sound", Self::Find => "search" } }
+    pub fn id(self) -> &'static str { match self { Self::Home => "home", Self::Music => "music", Self::Focus => "focus", Self::Cal => "calendar", Self::Todo => "tasks", Self::Sky => "weather", Self::Shelf => "shelf", Self::Clips => "copies", Self::Sound => "sound", Self::Find => "search", Self::Hue => "colour" } }
 }
 
 /// What can be on the home page: one next to the other, three at most.
@@ -82,8 +84,8 @@ pub enum Hud { Volume, Charge, Unplugged, LowBattery, Lang, Caps, Num, Game, Tim
     Toast, Blue, Light, Mic, Using,
     /// A meeting that begins soon; something to do whose time has come; rain on its way.
     Meet, Mind, Wet,
-    /// Something is being dragged here and can be let go.
-    Drop }
+    /// Something is being dragged here and can be let go; a colour is being taken from the screen.
+    Drop, Aim }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum View { Rest(Rest), Page(Page), Hud(Hud) }
@@ -184,6 +186,7 @@ impl Model {
             View::Page(Page::Home) => (self.tiles.wide(), 226.0),
             View::Page(Page::Music) => (470.0, 236.0 + self.band),
             View::Page(Page::Focus) => (560.0, 214.0),
+            View::Page(Page::Hue) => (430.0, 211.0),
             View::Page(p) => self.grown[p.tool().unwrap_or(0)],
             View::Hud(Hud::Volume) => (320.0, 46.0),
             View::Hud(Hud::Lang) => (200.0, 40.0),
@@ -202,6 +205,7 @@ impl Model {
             View::Hud(Hud::Drop) => (470.0, 132.0),
             View::Hud(Hud::Meet | Hud::Mind) => (520.0, 82.0),
             View::Hud(Hud::Wet) => (380.0, 82.0),
+            View::Hud(Hud::Aim) => (330.0, 54.0),
             View::Hud(_) => (268.0, 40.0),
         }
     }
@@ -318,12 +322,12 @@ impl Model {
     pub fn hud(&mut self, h: Hud, now: f64) {
         let small = matches!(h, Hud::Lang | Hud::Caps | Hud::Num);
         // Screenshots are asked for, so they may take the place of a page. While one is being taken nothing else talks.
-        let shot = matches!(h, Hud::Shot | Hud::Pick | Hud::Count | Hud::Drop);
-        if self.is_open() && !shot || self.hidden && small || matches!(self.view, View::Hud(Hud::Pick | Hud::Count | Hud::Drop)) && !shot || matches!(self.view, View::Hud(Hud::Shot | Hud::Toast | Hud::Meet | Hud::Mind | Hud::Wet)) && small { return }
+        let shot = matches!(h, Hud::Shot | Hud::Pick | Hud::Count | Hud::Drop | Hud::Aim);
+        if self.is_open() && !shot || self.hidden && small || matches!(self.view, View::Hud(Hud::Pick | Hud::Count | Hud::Drop | Hud::Aim)) && !shot || matches!(self.view, View::Hud(Hud::Shot | Hud::Toast | Hud::Meet | Hud::Mind | Hud::Wet)) && small { return }
         // Nor does one that the mouse is on give way to one that comes by itself.
         if self.inside && self.view.asks() && View::Hud(h) != self.view && matches!(h, Hud::Toast | Hud::Blue | Hud::Using | Hud::Meet | Hud::Mind | Hud::Wet) { return }
         if shot { (self.open_at, self.close_at, self.pinned) = (None, None, false) }
-        self.hud_until = Some(now + match h { h if self.inside && View::Hud(h).asks() && h != Hud::Update => 1e9, Hud::Toast => 6.0 * self.stay.max(1.0) as f64, Hud::Meet | Hud::Mind => 12.0 * self.stay.max(1.0) as f64, Hud::Wet => 7.0 * self.stay.max(1.0) as f64, Hud::Blue => 4.0 * self.stay.max(1.0) as f64, Hud::Using => 3.2, Hud::Mic => 2.2, Hud::Shot => 6.5 * self.stay.max(1.0) as f64, Hud::Pick | Hud::Count | Hud::Drop => 1e9, Hud::TimerDone => 6.0, Hud::Update => 9.0, Hud::Note => 3.2, Hud::Game => GAME_SAYS, Hud::Lang | Hud::Caps | Hud::Num => 1.4 * self.stay as f64, Hud::Volume => 1.7 * self.stay as f64, _ => 2.6 * self.stay as f64 });
+        self.hud_until = Some(now + match h { h if self.inside && View::Hud(h).asks() && h != Hud::Update => 1e9, Hud::Toast => 6.0 * self.stay.max(1.0) as f64, Hud::Meet | Hud::Mind => 12.0 * self.stay.max(1.0) as f64, Hud::Wet => 7.0 * self.stay.max(1.0) as f64, Hud::Blue => 4.0 * self.stay.max(1.0) as f64, Hud::Using => 3.2, Hud::Mic => 2.2, Hud::Shot => 6.5 * self.stay.max(1.0) as f64, Hud::Pick | Hud::Count | Hud::Drop | Hud::Aim => 1e9, Hud::TimerDone => 6.0, Hud::Update => 9.0, Hud::Note => 3.2, Hud::Game => GAME_SAYS, Hud::Lang | Hud::Caps | Hud::Num => 1.4 * self.stay as f64, Hud::Volume => 1.7 * self.stay as f64, _ => 2.6 * self.stay as f64 });
         self.show(View::Hud(h), now);
     }
     /// Picks what the closed notch shows from what is really going on.

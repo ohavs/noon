@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #[cfg(windows)]
+mod aim;
+#[cfg(windows)]
 mod app;
 #[cfg(windows)]
 mod board;
@@ -23,6 +25,8 @@ mod gfx;
 mod easel;
 #[cfg(windows)]
 mod ears;
+#[cfg(windows)]
+mod lens;
 #[cfg(windows)]
 mod light;
 #[cfg(windows)]

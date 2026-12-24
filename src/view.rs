@@ -34,7 +34,9 @@ pub enum Act { Go(Page), Play, Next, Prev, Seek, Timer, Mode(u8), Ruler, Update,
     /// To write something to do, do it, and take it away; and what a reminder is answered with.
     Write, Check(u8), Erase(u8), Did, Wait,
     /// The line of the search, one of what was found, and one of the programs that are used most.
-    Ask, Take(u8), Used(u8) }
+    Ask, Take(u8), Used(u8),
+    /// Another colour from the screen, one way to write the last one, and one of those before it.
+    Aim, Copy(u8), Back(u8) }
 #[derive(Clone, Copy)]
 pub struct Hit { pub x: f32, pub y: f32, pub w: f32, pub h: f32, pub act: Act }
 
@@ -187,7 +189,7 @@ impl Ctx<'_> {
     }
     /// The sign and the name of a page.
     fn label(&self, p: Page) -> (&'static str, &'static str) {
-        let (icon, he, en) = match p { Page::Home => ("house", "בית", "Home"), Page::Music => ("music", "מוזיקה", "Music"), Page::Focus => ("timer", "מיקוד", "Focus"), Page::Cal => ("calendar-days", "יומן", "Calendar"), Page::Todo => ("list-todo", "משימות", "Tasks"), Page::Sky => ("cloud-sun", "מזג אוויר", "Weather"), Page::Shelf => ("archive", "קבצים", "Files"), Page::Clips => ("clipboard-list", "העתקות", "Copied"), Page::Sound => ("volume-2", "צליל", "Sound"), Page::Find => ("search", "חיפוש", "Search") };
+        let (icon, he, en) = match p { Page::Home => ("house", "בית", "Home"), Page::Music => ("music", "מוזיקה", "Music"), Page::Focus => ("timer", "מיקוד", "Focus"), Page::Cal => ("calendar-days", "יומן", "Calendar"), Page::Todo => ("list-todo", "משימות", "Tasks"), Page::Sky => ("cloud-sun", "מזג אוויר", "Weather"), Page::Shelf => ("archive", "קבצים", "Files"), Page::Clips => ("clipboard-list", "העתקות", "Copied"), Page::Sound => ("volume-2", "צליל", "Sound"), Page::Find => ("search", "חיפוש", "Search"), Page::Hue => ("pipette", "צבע", "Colour") };
         (icon, if self.m.rtl { he } else { en })
     }
     fn header(&mut self) {
@@ -518,6 +520,16 @@ impl Ctx<'_> {
             Hud::Meet => self.meet(),
             Hud::Mind => self.mind(),
             Hud::Wet => self.wet(),
+            Hud::Aim => {
+                let (word, end) = if rtl { ("לוחצים על הצבע", "Esc לביטול") } else { ("Click the colour", "Esc to stop") };
+                let (a, b) = (self.g.width(word, 15.0, 600), self.g.width(end, 13.0, 500));
+                let from = (self.w - (30.0 + a + 14.0 + b)) / 2.0;
+                self.piece(How::Rise, self.w / 2.0, 27.0, |c| {
+                    c.g.icon("pipette", c.x(from, 20.0), 17.0, 20.0, hex(0xff9a62, 1.0), false);
+                    c.start(word, from + 30.0, 27.0, 15.0, 600, INK, a + 4.0);
+                    c.start(&noon::find::read(end, rtl), from + 30.0 + a + 14.0, 27.5, 13.0, 500, MUTE, b + 6.0);
+                });
+            }
             Hud::Blue => self.blue(),
             Hud::Light => {
                 let (x, v) = (self.x(18.0, 20.0), self.d.light.v.clamp(0.0, 1.0));
@@ -644,9 +656,10 @@ impl Ctx<'_> {
         match self.v {
             // It has a look of its own, without the row of signs.
             View::Page(Page::Find) => self.search(),
+            View::Page(Page::Hue) => self.hue(),
             View::Page(p) => {
                 if self.m.from_rest && self.out.is_none() { let w = self.w; self.piece(How::Rise, w / 2.0, 25.0, |c| c.header()) } else if self.out.is_none() || !self.m.is_open() { self.header() }
-                match p { Page::Home => self.home(), Page::Music => self.music(), Page::Focus => self.focus(), Page::Cal => self.calendar(), Page::Todo => self.tasks(), Page::Sky => self.forecast(), Page::Shelf => self.shelf(), Page::Clips => self.clips(), Page::Sound => self.sound(), Page::Find => {} }
+                match p { Page::Home => self.home(), Page::Music => self.music(), Page::Focus => self.focus(), Page::Cal => self.calendar(), Page::Todo => self.tasks(), Page::Sky => self.forecast(), Page::Shelf => self.shelf(), Page::Clips => self.clips(), Page::Sound => self.sound(), Page::Find | Page::Hue => {} }
             }
             View::Rest(r) => self.rest(r),
             View::Hud(h) => self.hud(h),

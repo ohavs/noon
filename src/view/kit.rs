@@ -21,9 +21,9 @@ pub struct Kit {
     pub scroll: Spring, pub over: bool, pub ready: [bool; 3], pub mixer: bool,
     /// How many there were the last time, so that a page has its height before it was read.
     pub many: [usize; 3],
-    pub diary: day::Diary, pub ask: ask::Ask,
+    pub diary: day::Diary, pub ask: ask::Ask, pub tone: ask::Tone,
 }
-impl Default for Kit { fn default() -> Self { Self { files: vec![], list: false, fresh: 0, clips: vec![], shown: vec![], kind: 0, find: String::new(), typing: false, sel: 0, time: 0, voices: vec![], signs: vec![], outs: vec![], scroll: Spring::new(0.0), over: false, ready: [false; 3], mixer: true, many: [0; 3], diary: Default::default(), ask: Default::default() } } }
+impl Default for Kit { fn default() -> Self { Self { files: vec![], list: false, fresh: 0, clips: vec![], shown: vec![], kind: 0, find: String::new(), typing: false, sel: 0, time: 0, voices: vec![], signs: vec![], outs: vec![], scroll: Spring::new(0.0), over: false, ready: [false; 3], mixer: true, many: [0; 3], diary: Default::default(), ask: Default::default(), tone: Default::default() } } }
 
 const TOP: f32 = 54.0;
 const PAD: f32 = 18.0;
