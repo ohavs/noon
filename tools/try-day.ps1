@@ -18,7 +18,7 @@ function Size($f) { if (Test-Path "$data\$f") { (Get-Item "$data\$f").Length } e
 function Tasks { @(Get-Content "$data\tasks.txt" -Encoding UTF8 -ErrorAction SilentlyContinue | Where-Object { $_ }) }
 function Down10 { foreach ($i in 1..12) { [U]::mouse_event(0x800, 0, 0, [uint32]4294966936, 0); Start-Sleep -Milliseconds 40 }; Start-Sleep 1 }
 
-$starts = [DateTime]::UtcNow.AddSeconds(30); $starts = $starts.AddSeconds(-$starts.Second).AddMinutes(12)
+$starts = [DateTime]::UtcNow.AddSeconds(30); $starts = $starts.AddSeconds(-$starts.Second).AddMinutes(9)
 $server = Hidden 'calendar.ps1' "-Starts $($starts.ToString("yyyy-MM-ddTHH:mm:00Z"))" 'pwsh.exe'
 (Start-Process $Exe '--install', '--quiet' -PassThru -Wait).ExitCode | Out-Null
 $run = Start-Process $noon '--startup' -PassThru; Start-Sleep 12; Note 'Resting, nothing connected' (Mem $run.Id)

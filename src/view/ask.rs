@@ -67,8 +67,10 @@ impl Ctx<'_> {
             if over { c.g.tile(x + 2.0, HEAD, w - 4.0, 94.0, 18.0, white(0.07)) }
             let s = if over && c.d.down == Some(Act::Used(i as u8)) { 43.0 } else { 46.0 };
             c.program(*n, name, x + (w - s) / 2.0, HEAD + 10.0 + (46.0 - s) / 2.0, s);
-            let few = if c.g.width(name, 12.5, 600) > w - 8.0 { noon::find::brief(name) } else { name };
-            c.g.text(&short(c.g, few, 12.5, 600, w - 8.0), x + w / 2.0, HEAD + 74.0, 12.5, 600, INK, At::Mid, w);
+            let few = if c.g.width(name, 12.5, 600) > w - 4.0 { noon::find::brief(name) } else { name };
+            // A little smaller is better than cut.
+            let size = [12.5, 12.0, 11.5, 11.0].into_iter().find(|s| c.g.width(few, *s, 600) <= w - 2.0).unwrap_or(12.5);
+            c.g.text(&short(c.g, few, size, 600, w - 4.0), x + w / 2.0, HEAD + 74.0, size, 600, INK, At::Mid, w);
             c.hit(x, HEAD, w, 94.0, Act::Used(i as u8));
         });
     }

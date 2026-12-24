@@ -10,6 +10,7 @@ pub mod find;
 pub mod front;
 pub mod games;
 pub mod hue;
+pub mod note;
 pub mod gear;
 pub mod grid;
 pub mod ics;

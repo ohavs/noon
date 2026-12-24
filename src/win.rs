@@ -64,8 +64,9 @@ const KEY_MIC: i32 = 6;
 pub const KEY_CLIPS: i32 = 7;
 pub const KEY_TASK: i32 = 8;
 pub const KEY_HUE: i32 = 9;
-/// The shortcuts that need nothing more than to be there: a colour from the screen (C).
-const KEYS: [(i32, u32); 1] = [(KEY_HUE, 0x43)];
+pub const KEY_NOTE: i32 = 10;
+/// The shortcuts that need nothing more than to be there: a colour from the screen (C), a new note (N).
+pub const KEYS: [(i32, u32); 2] = [(KEY_HUE, 0x43), (KEY_NOTE, 0x4E)];
 
 unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
@@ -668,6 +669,7 @@ impl Notch {
                     Some(Act::Seek) => { self.m.drag = true; self.drag() }
                     Some(Act::Ruler) => { self.m.drag = true; self.d.timer.run = false; if self.d.timer.mode == 2 { self.d.timer.choose(0) } self.tag = self.d.timer.left / 60.0 }
                     Some(Act::Slide | Act::Level(_)) => { self.m.drag = true; self.drag() }
+                    Some(a @ Act::Paper) => { self.m.drag = true; note(Ev::Tool(a)) }
                     None if !self.m.is_open() && !self.m.view.asks() => self.m.open(self.m.page, false, now),
                     _ => {}
                 }
@@ -698,6 +700,7 @@ impl Notch {
                 let i = pages.iter().position(|p| *p == self.m.page).unwrap_or(0) as i32 - n.signum() as i32;
                 // A page that is longer than what is seen of it moves; the line of signs above it turns the pages.
                 if self.m.view == View::Page(Page::Find) {}
+                else if self.spot(Act::Paper).is_some_and(|p| p.0 >= 0.0 && p.1 >= 0.0 && p.0 < 400.0) { self.d.kit.pad.wheel(n); self.dirty = true }
                 else if self.at.1 > 46.0 && self.d.kit.limit(self.m.page) > 0.5 { self.d.kit.wheel(self.m.page, n); self.dirty = true }
                 else if now - self.m.born > 0.25 && let Some(p) = pages.get(i as usize) { self.m.open(*p, false, now) }
             } else if let Some(a) = &self.audio { a.set(self.d.volume + n * 0.04) },
@@ -797,12 +800,15 @@ impl Notch {
         let (x, y) = (self.at.0 + view::W / 2.0, self.at.1);
         self.hits.iter().rev().find(|h| x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + h.h).map(|h| h.act)
     }
+    /// Where the mouse is, from the corner of something.
+    pub fn spot(&self, a: Act) -> Option<(f32, f32)> { self.hits.iter().rev().find(|h| h.act == a).map(|h| (self.at.0 + view::W / 2.0 - h.x, self.at.1 - h.y)) }
     fn drag(&mut self) {
         if !self.m.drag { return }
         match self.d.down {
             Some(Act::Seek) => if let (Some(m), Some(h)) = (&mut self.d.media, self.hits.iter().find(|h| h.act == Act::Seek)) { m.pos = ((self.at.0 + view::W / 2.0 - h.x - 4.0) / (h.w - 8.0)).clamp(0.0, 1.0) * m.dur },
             Some(Act::Slide) => if let Some(h) = self.hits.iter().find(|h| h.act == Act::Slide) { let v = ((self.at.0 + view::W / 2.0 - h.x - 6.0) / (h.w - 12.0)).clamp(0.0, 1.0); if (v - self.d.light.t).abs() > 0.004 { self.d.light = Spring::new(v); self.lights.ask(Do::Set(v), &self.post) } },
             Some(a @ Act::Level(i)) => if let Some(h) = self.hits.iter().find(|h| h.act == a) { let v = ((self.at.0 + view::W / 2.0 - h.x - 6.0) / (h.w - 12.0)).clamp(0.0, 1.0); if self.d.kit.voices.get(i as usize).is_some_and(|s| (s.level - v).abs() > 0.004 || s.mute) { note(Ev::Level(i, v)) } },
+            Some(Act::Paper) => if self.last_move != Some(self.at) { self.last_move = Some(self.at); note(Ev::Tool(Act::Trace)) },
             Some(Act::Ruler) => if let Some(p) = self.last_move && p != self.at { self.tag = (self.tag - (self.at.0 - p.0) / 11.0).clamp(1.0, 90.0); self.d.timer.total = self.tag * 60.0; self.d.timer.left = self.d.timer.total; self.last_move = Some(self.at) },
             _ => {}
         }
@@ -832,7 +838,7 @@ impl Notch {
             Act::Prev => { let _ = self.orders.send(Order::Prev); }
             Act::Timer => { let t = &mut self.d.timer; if t.left <= 0.0 { t.left = t.total } t.run = !t.run }
             Act::Mode(m) => self.d.timer.choose(m),
-            Act::Seek | Act::Ruler | Act::Slide | Act::Level(_) => {}
+            Act::Seek | Act::Ruler | Act::Slide | Act::Level(_) | Act::Paper | Act::Trace => {}
             Act::Mic => self.hush(),
             Act::Row(_) => {}
             Act::Connect(_) | Act::Month(_) | Act::Day(_) | Act::Week | Act::Join(_) | Act::Attend | Act::Write | Act::Check(_) | Act::Erase(_) | Act::Did | Act::Wait => note(Ev::Tool(a)),
@@ -847,7 +853,7 @@ impl Notch {
             Act::Clear => note(Ev::Snap(Ask::Clear)),
             Act::Way(w) => note(Ev::Snap(Ask::Way(w))),
             Act::Cancel => note(Ev::Snap(Ask::Cancel)),
-            Act::File(_) | Act::Rid(_) | Act::All | Act::Clean | Act::Paste(_) | Act::Pin(_) | Act::Of(_) | Act::Find | Act::Quiet(_) | Act::Out(_) | Act::Ask | Act::Take(_) | Act::Used(_) | Act::Aim | Act::Copy(_) | Act::Back(_) => note(Ev::Tool(a)),
+            Act::File(_) | Act::Rid(_) | Act::All | Act::Clean | Act::Paste(_) | Act::Pin(_) | Act::Of(_) | Act::Find | Act::Quiet(_) | Act::Out(_) | Act::Ask | Act::Take(_) | Act::Used(_) | Act::Aim | Act::Copy(_) | Act::Back(_) | Act::Jot | Act::Leaf(_) | Act::Fresh | Act::Bin | Act::Undo | Act::Stain(_) => note(Ev::Tool(a)),
         }
     }
     /// Three times a second: the few things Windows has no message for.
@@ -1052,6 +1058,8 @@ impl Notch {
         if self.d.light.rest(0.002) { self.d.light.snap() } else { moving = true }
         self.d.kit.scroll.step(step);
         if self.d.kit.scroll.rest(0.3) { self.d.kit.scroll.snap() } else { moving = true }
+        self.d.kit.pad.scroll.step(step);
+        if self.d.kit.pad.scroll.rest(0.3) { self.d.kit.pad.scroll.snap() } else { moving = true }
         self.tune(now, step);
         if self.m.view == View::Rest(Rest::Music) && (self.d.look > 2 || self.sound.as_ref().is_none_or(|s| !s.heard())) {
             let on = self.d.media.as_ref().is_some_and(|m| m.playing);
@@ -1097,6 +1105,8 @@ impl Notch {
     pub fn simpler(&mut self) { self.sharp = true; if let Some(s) = &mut self.stage { s.g.stop_blur() } self.dirty = true }
     /// Milliseconds between the last two frames of one movement.
     pub fn took(&mut self) -> Option<f32> { self.gap.take() }
+    /// What words are measured with, while there is something to draw on.
+    pub fn types(&self) -> Option<std::rc::Rc<crate::gfx::Type>> { self.stage.as_ref().map(|s| s.g.dev.ty.clone()) }
     pub fn feel(&self) -> HWND { self.feel }
     pub fn scale(&self) -> f32 { self.scale }
 }

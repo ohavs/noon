@@ -129,6 +129,19 @@ impl Type {
             Some((l, wd))
         }
     }
+    /// Words that go on in the next line when there is no more room, and how high they are.
+    pub fn paragraph(&self, s: &str, w: f32, size: f32, weight: u32, line: f32, rtl: bool) -> Option<(IDWriteTextLayout, f32)> {
+        unsafe {
+            let f = self.dwrite.CreateTextFormat(w!("Google Sans"), &self.fonts, DWRITE_FONT_WEIGHT(weight as i32), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("he-IL")).ok()?;
+            f.SetWordWrapping(DWRITE_WORD_WRAPPING_EMERGENCY_BREAK).ok()?;
+            f.SetReadingDirection(if rtl { DWRITE_READING_DIRECTION_RIGHT_TO_LEFT } else { DWRITE_READING_DIRECTION_LEFT_TO_RIGHT }).ok()?;
+            f.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, line, line * 0.72).ok()?;
+            let l = self.dwrite.CreateTextLayout(&s.encode_utf16().collect::<Vec<u16>>(), &f, w, 0.0).ok()?;
+            let mut m = DWRITE_TEXT_METRICS::default();
+            l.GetMetrics(&mut m).ok()?;
+            Some((l, m.lineCount.max(1) as f32 * line))
+        }
+    }
     /// Big desktop text. Returns the layout and its ink: left, top, width and height of what the eye really sees.
     pub fn face(&self, id: &str, track: f32, s: &str, px: f32) -> Option<(IDWriteTextLayout, [f32; 4])> {
         unsafe {
@@ -597,6 +610,7 @@ impl Gfx {
     }
     pub fn width(&self, s: &str, size: f32, weight: u32) -> f32 { self.layout(s, size, weight, 4000.0).map_or(0.0, |l| l.1) }
 
+    pub fn types(&self) -> &Type { &self.dev.ty }
     pub fn face(&self, id: &str, track: f32, s: &str, px: f32) -> Option<(IDWriteTextLayout, [f32; 4])> { self.dev.ty.face(id, track, s, px) }
     pub fn face_at(&self, l: &IDWriteTextLayout, x: f32, y: f32, c: Rgba) { unsafe { self.dc.DrawTextLayout(v2((x, y)), l, self.ink(c), D2D1_DRAW_TEXT_OPTIONS_NONE) } }
     pub fn image(&self, b: &ID2D1Bitmap1, x: f32, y: f32, w: f32, h: f32) { unsafe { self.dc.DrawBitmap(b, Some(&rect(x, y, w, h)), self.alpha, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, None, None) } }

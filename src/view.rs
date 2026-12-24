@@ -8,6 +8,7 @@ use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 pub mod ask;
 pub mod day;
 pub mod kit;
+pub mod note;
 
 pub const W: f32 = 920.0;
 pub const H: f32 = 400.0;
@@ -36,7 +37,9 @@ pub enum Act { Go(Page), Play, Next, Prev, Seek, Timer, Mode(u8), Ruler, Update,
     /// The line of the search, one of what was found, and one of the programs that are used most.
     Ask, Take(u8), Used(u8),
     /// Another colour from the screen, one way to write the last one, and one of those before it.
-    Aim, Copy(u8), Back(u8) }
+    Aim, Copy(u8), Back(u8),
+    /// A new note from anywhere. On the page: the paper, the mouse going over it while it is pressed, another note, a clean one, away with it, back with it, its colour.
+    Jot, Paper, Trace, Leaf(u8), Fresh, Bin, Undo, Stain(u8) }
 #[derive(Clone, Copy)]
 pub struct Hit { pub x: f32, pub y: f32, pub w: f32, pub h: f32, pub act: Act }
 
@@ -89,6 +92,7 @@ impl Data {
             View::Hud(Hud::Mind) => hex(0xffd56b, 1.0),
             View::Hud(Hud::Wet) | View::Page(Page::Sky) => hex(0x8fc3ff, 1.0),
             View::Page(Page::Todo) => GREEN,
+            View::Page(Page::Notes) => hex(0xffe9a8, 1.0),
             View::Hud(Hud::Drop) | View::Page(Page::Shelf | Page::Clips) => if self.hot.own { self.hot.sun } else { hex(0x8fb4ff, 1.0) },
             View::Hud(_) => GREEN,
             _ => self.media.as_ref().map_or(if self.hot.own { self.hot.sun } else { hex(0x8fb4ff, 1.0) }, |m| m.tint),
@@ -189,7 +193,7 @@ impl Ctx<'_> {
     }
     /// The sign and the name of a page.
     fn label(&self, p: Page) -> (&'static str, &'static str) {
-        let (icon, he, en) = match p { Page::Home => ("house", "בית", "Home"), Page::Music => ("music", "מוזיקה", "Music"), Page::Focus => ("timer", "מיקוד", "Focus"), Page::Cal => ("calendar-days", "יומן", "Calendar"), Page::Todo => ("list-todo", "משימות", "Tasks"), Page::Sky => ("cloud-sun", "מזג אוויר", "Weather"), Page::Shelf => ("archive", "קבצים", "Files"), Page::Clips => ("clipboard-list", "העתקות", "Copied"), Page::Sound => ("volume-2", "צליל", "Sound"), Page::Find => ("search", "חיפוש", "Search"), Page::Hue => ("pipette", "צבע", "Colour") };
+        let (icon, he, en) = match p { Page::Home => ("house", "בית", "Home"), Page::Music => ("music", "מוזיקה", "Music"), Page::Focus => ("timer", "מיקוד", "Focus"), Page::Cal => ("calendar-days", "יומן", "Calendar"), Page::Todo => ("list-todo", "משימות", "Tasks"), Page::Sky => ("cloud-sun", "מזג אוויר", "Weather"), Page::Shelf => ("archive", "קבצים", "Files"), Page::Notes => ("sticky-note", "פתקים", "Notes"), Page::Clips => ("clipboard-list", "העתקות", "Copied"), Page::Sound => ("volume-2", "צליל", "Sound"), Page::Find => ("search", "חיפוש", "Search"), Page::Hue => ("pipette", "צבע", "Colour") };
         (icon, if self.m.rtl { he } else { en })
     }
     fn header(&mut self) {
@@ -212,7 +216,7 @@ impl Ctx<'_> {
             a += w + 2.0;
         }
         // Those pages have buttons of their own there.
-        if let View::Page(p) = self.v && p.tool().is_some() { return }
+        if let View::Page(p) = self.v && (p.tool().is_some() || p == Page::Notes) { return }
         // What does not fit any more is left out: the date first, then the word, the battery, and the clock last.
         let (name, small) = (if self.m.rtl { "עדכון" } else { "Update" }, 36.0);
         let (long, clock) = (self.g.width(name, 12.5, 600) + 44.0, self.g.width(&self.d.clock, 13.0, 600) + 24.0);
@@ -659,7 +663,7 @@ impl Ctx<'_> {
             View::Page(Page::Hue) => self.hue(),
             View::Page(p) => {
                 if self.m.from_rest && self.out.is_none() { let w = self.w; self.piece(How::Rise, w / 2.0, 25.0, |c| c.header()) } else if self.out.is_none() || !self.m.is_open() { self.header() }
-                match p { Page::Home => self.home(), Page::Music => self.music(), Page::Focus => self.focus(), Page::Cal => self.calendar(), Page::Todo => self.tasks(), Page::Sky => self.forecast(), Page::Shelf => self.shelf(), Page::Clips => self.clips(), Page::Sound => self.sound(), Page::Find | Page::Hue => {} }
+                match p { Page::Home => self.home(), Page::Music => self.music(), Page::Focus => self.focus(), Page::Cal => self.calendar(), Page::Todo => self.tasks(), Page::Notes => self.notes(), Page::Sky => self.forecast(), Page::Shelf => self.shelf(), Page::Clips => self.clips(), Page::Sound => self.sound(), Page::Find | Page::Hue => {} }
             }
             View::Rest(r) => self.rest(r),
             View::Hud(h) => self.hud(h),

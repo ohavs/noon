@@ -49,8 +49,8 @@ fn offset(at: i64) -> i64 {
 }
 
 /// A file that only this user of this computer can read.
-fn locked(name: &str) -> Option<String> { let b = std::fs::read(folder().join(name)).ok()?; String::from_utf8(crate::clip::crypt(&b, false)?).ok() }
-fn lock(name: &str, text: &str) {
+pub fn locked(name: &str) -> Option<String> { let b = std::fs::read(folder().join(name)).ok()?; String::from_utf8(crate::clip::crypt(&b, false)?).ok() }
+pub fn lock(name: &str, text: &str) {
     let to = folder().join(name);
     if text.is_empty() { let _ = std::fs::remove_file(&to); return }
     if let Some(b) = crate::clip::crypt(text.as_bytes(), true) { crate::app::put(&to, &b) }

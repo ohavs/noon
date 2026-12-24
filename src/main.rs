@@ -40,6 +40,8 @@ mod picture;
 #[cfg(windows)]
 mod paper;
 #[cfg(windows)]
+mod pad;
+#[cfg(windows)]
 mod pick;
 #[cfg(windows)]
 mod prefs;

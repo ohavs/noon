@@ -204,9 +204,27 @@ jobs:
         with:
           name: real-find
           path: shots
+  notes:
+    # Notes: written, chosen, kept, and there again after a new start.
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Noon
+          path: got
+      - shell: pwsh
+        run: tools/try-note.ps1 got/Noon.exe shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-notes
+          path: shots
   release:
     # A new version number in Cargo.toml, once it ran well on Windows, becomes a release. Installed copies then offer it.
-    needs: [build, windows, game, shots, told, tools, day, own, widgets, find, mouse]
+    needs: [build, windows, game, shots, told, tools, day, own, widgets, find, notes, mouse]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5

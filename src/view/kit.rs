@@ -21,9 +21,9 @@ pub struct Kit {
     pub scroll: Spring, pub over: bool, pub ready: [bool; 3], pub mixer: bool,
     /// How many there were the last time, so that a page has its height before it was read.
     pub many: [usize; 3],
-    pub diary: day::Diary, pub ask: ask::Ask, pub tone: ask::Tone,
+    pub diary: day::Diary, pub ask: ask::Ask, pub tone: ask::Tone, pub pad: note::Pad,
 }
-impl Default for Kit { fn default() -> Self { Self { files: vec![], list: false, fresh: 0, clips: vec![], shown: vec![], kind: 0, find: String::new(), typing: false, sel: 0, time: 0, voices: vec![], signs: vec![], outs: vec![], scroll: Spring::new(0.0), over: false, ready: [false; 3], mixer: true, many: [0; 3], diary: Default::default(), ask: Default::default(), tone: Default::default() } } }
+impl Default for Kit { fn default() -> Self { Self { files: vec![], list: false, fresh: 0, clips: vec![], shown: vec![], kind: 0, find: String::new(), typing: false, sel: 0, time: 0, voices: vec![], signs: vec![], outs: vec![], scroll: Spring::new(0.0), over: false, ready: [false; 3], mixer: true, many: [0; 3], diary: Default::default(), ask: Default::default(), tone: Default::default(), pad: Default::default() } } }
 
 const TOP: f32 = 54.0;
 const PAD: f32 = 18.0;
@@ -52,10 +52,10 @@ impl Kit {
     }
     fn long(&self, p: Page) -> f32 {
         let cards = |n: usize| (n.div_ceil(4) as f32 * (CARD + GAP) - GAP).max(0.0);
-        match p { Page::Shelf if self.list => self.files.len() as f32 * LINE, Page::Shelf => cards(self.files.len()), Page::Clips => cards(self.shown.len()), Page::Cal | Page::Todo | Page::Sky => self.diary.long(p), _ => self.voices.len() as f32 * ROW }
+        match p { Page::Shelf if self.list => self.files.len() as f32 * LINE, Page::Shelf => cards(self.files.len()), Page::Clips => cards(self.shown.len()), Page::Notes => self.pad.long(), Page::Cal | Page::Todo | Page::Sky => self.diary.long(p), _ => self.voices.len() as f32 * ROW }
     }
     /// How far the page can be moved.
-    pub fn limit(&self, p: Page) -> f32 { let Some(i) = p.tool().filter(|_| p != Page::Find) else { return 0.0 }; if i > 2 { return (self.long(p) - (self.sizes()[i].1 - top(p) - 14.0)).max(0.0) } (self.long(p) - (self.tall()[i] - TOP - if i == 2 { 12.0 } else if self.list && i == 0 { 14.0 } else { 16.0 })).max(0.0) }
+    pub fn limit(&self, p: Page) -> f32 { if p == Page::Notes { return (self.pad.long() - 248.0).max(0.0) } let Some(i) = p.tool().filter(|_| p != Page::Find) else { return 0.0 }; if i > 2 { return (self.long(p) - (self.sizes()[i].1 - top(p) - 14.0)).max(0.0) } (self.long(p) - (self.tall()[i] - TOP - if i == 2 { 12.0 } else if self.list && i == 0 { 14.0 } else { 16.0 })).max(0.0) }
     /// Moves so that the chosen copy is seen.
     pub fn follow(&mut self) {
         let y = (self.sel / 4) as f32 * (CARD + GAP);

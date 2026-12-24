@@ -7,19 +7,21 @@ pub enum Page { Home, Music, Focus,
     Cal, Todo, Sky,
     /// Files at hand, what was copied lately, and the sound of each program. Each is there only if it is wanted.
     Shelf, Clips, Sound,
+    /// What the user wrote down.
+    Notes,
     /// The search. It is called by a shortcut and has no sign in the row.
     Find,
     /// A colour that was taken from the screen. It comes after it was taken.
     Hue }
 /// All of them, in the order they have until the user makes another one.
-pub const PAGES: [Page; 9] = [Page::Home, Page::Music, Page::Focus, Page::Cal, Page::Todo, Page::Sky, Page::Shelf, Page::Clips, Page::Sound];
+pub const PAGES: [Page; 10] = [Page::Home, Page::Music, Page::Focus, Page::Cal, Page::Todo, Page::Sky, Page::Shelf, Page::Clips, Page::Notes, Page::Sound];
 /// So many of them are as large as what is on them.
 pub const GROWS: usize = 7;
 impl Page {
     /// Which of the pages that are as large as what is on them this is.
     pub fn tool(self) -> Option<usize> { match self { Self::Shelf => Some(0), Self::Clips => Some(1), Self::Sound => Some(2), Self::Cal => Some(3), Self::Todo => Some(4), Self::Sky => Some(5), Self::Find => Some(6), _ => None } }
     /// The name it has in the settings file.
-    pub fn id(self) -> &'static str { match self { Self::Home => "home", Self::Music => "music", Self::Focus => "focus", Self::Cal => "calendar", Self::Todo => "tasks", Self::Sky => "weather", Self::Shelf => "shelf", Self::Clips => "copies", Self::Sound => "sound", Self::Find => "search", Self::Hue => "colour" } }
+    pub fn id(self) -> &'static str { match self { Self::Home => "home", Self::Music => "music", Self::Focus => "focus", Self::Cal => "calendar", Self::Todo => "tasks", Self::Sky => "weather", Self::Shelf => "shelf", Self::Clips => "copies", Self::Sound => "sound", Self::Notes => "notes", Self::Find => "search", Self::Hue => "colour" } }
 }
 
 /// What can be on the home page: one next to the other, three at most.
@@ -50,7 +52,7 @@ impl Tiles {
 
 /// The order of the pages, and which of them are not in the row of signs.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Order { pub all: [Page; 9], pub off: u16 }
+pub struct Order { pub all: [Page; 10], pub off: u16 }
 impl Default for Order { fn default() -> Self { Self { all: PAGES, off: 0 } } }
 impl Order {
     /// `home music -focus …`: a dash before those that are not shown. Pages that are not named come where they always were.
@@ -187,6 +189,7 @@ impl Model {
             View::Page(Page::Music) => (470.0, 236.0 + self.band),
             View::Page(Page::Focus) => (560.0, 214.0),
             View::Page(Page::Hue) => (430.0, 211.0),
+            View::Page(Page::Notes) => (640.0, 318.0),
             View::Page(p) => self.grown[p.tool().unwrap_or(0)],
             View::Hud(Hud::Volume) => (320.0, 46.0),
             View::Hud(Hud::Lang) => (200.0, 40.0),
@@ -705,11 +708,11 @@ mod tests {
         o.put(Page::Sound, 1);
         o.turn(Page::Focus);
         o.turn(Page::Home);
-        assert_eq!(o.text(), "home sound music -focus calendar tasks weather shelf copies");
+        assert_eq!(o.text(), "home sound music -focus calendar tasks weather shelf copies notes");
         o.put(Page::Home, 99);
-        assert_eq!((Order::read(&o.text()), o.all[8], o.all[0]), (o, Page::Home, Page::Sound));
+        assert_eq!((Order::read(&o.text()), o.all[9], o.all[0]), (o, Page::Home, Page::Sound));
         // What an older version wrote, or somebody by hand.
-        assert_eq!(Order::read("music home rubbish music -home").text(), "music home focus calendar tasks weather shelf copies sound");
+        assert_eq!(Order::read("music home rubbish music -home").text(), "music home focus calendar tasks weather shelf copies notes sound");
         assert_eq!(Order::read("").all, PAGES);
     }
     #[test]
