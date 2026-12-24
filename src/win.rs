@@ -958,7 +958,7 @@ impl Notch {
             Act::Clear => note(Ev::Snap(Ask::Clear)),
             Act::Way(w) => note(Ev::Snap(Ask::Way(w))),
             Act::Cancel => note(Ev::Snap(Ask::Cancel)),
-            Act::File(_) | Act::Rid(_) | Act::All | Act::Clean | Act::Paste(_) | Act::Pin(_) | Act::Of(_) | Act::Find | Act::Quiet(_) | Act::Out(_) | Act::Ask | Act::Take(_) | Act::Used(_) | Act::Aim | Act::Copy(_) | Act::Back(_) | Act::Jot | Act::Aloud | Act::Read | Act::Again | Act::Fill | Act::Leaf(_) | Act::Fresh | Act::Bin | Act::Undo | Act::Stain(_) | Act::Phone | Act::Side(_) | Act::Form(_) | Act::Make | Act::Halt | Act::Launch | Act::Roll | Act::Sheet(_) => note(Ev::Tool(a)),
+            Act::File(_) | Act::Rid(_) | Act::All | Act::Clean | Act::Paste(_) | Act::Pin(_) | Act::Of(_) | Act::Find | Act::Quiet(_) | Act::Out(_) | Act::Ask | Act::Take(_) | Act::Used(_) | Act::Aim | Act::Rest | Act::Copy(_) | Act::Back(_) | Act::Jot | Act::Aloud | Act::Read | Act::Again | Act::Fill | Act::Leaf(_) | Act::Fresh | Act::Bin | Act::Undo | Act::Stain(_) | Act::Phone | Act::Side(_) | Act::Form(_) | Act::Make | Act::Halt | Act::Launch | Act::Roll | Act::Sheet(_) => note(Ev::Tool(a)),
         }
     }
     /// A page is open and the mouse is elsewhere: a click there closes it. `click`: Windows says there was one.

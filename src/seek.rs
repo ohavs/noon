@@ -13,7 +13,7 @@ use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow
 
 /// What a line does.
 #[derive(Clone)]
-enum Do { Program(String), Open(String), Copy(String), Timer(u32), Shot, Hue, Note }
+enum Do { Program(String), Open(String), Copy(String), Timer(u32), Shot, Hue, Note, Rest }
 /// So many lines are shown.
 const ROWS: usize = 5;
 #[derive(Default)]
@@ -91,6 +91,7 @@ impl Seek {
                 if let Some(m) = find::timer(&q) { all.push(((0, 1), icon("timer", ORANGE, match (he, m) { (true, 1) => "טיימר לדקה".into(), (true, m) => format!("טיימר ל-{m} דקות"), (_, 1) => "Timer, one minute".into(), (_, m) => format!("Timer, {m} minutes") }, "Noon"), Do::Timer(m))) }
                 if let Some(f) = find::fit(&q, if he { "צילום מסך" } else { "Screenshot" }, "צילום מסך screenshot snip") { all.push(((f * 4 + 1, 0), icon("camera", ORANGE, if he { "צילום מסך" } else { "Screenshot" }.into(), "Noon"), Do::Shot)) }
                 if set.notes && let Some(f) = find::fit(&q, if he { "פתק חדש" } else { "New note" }, "פתק חדש new note") { all.push(((f * 4 + 1, 2), icon("sticky-note", ORANGE, if he { "פתק חדש" } else { "New note" }.into(), "Noon"), Do::Note)) }
+                if let Some(f) = find::fit(&q, if he { "מסך המתנה" } else { "Idle screen" }, "מסך המתנה שומר מסך שעון גדול idle screen saver big clock") { all.push(((f * 4 + 1, 3), icon("monitor", ORANGE, if he { "מסך המתנה" } else { "Idle screen" }.into(), "Noon"), Do::Rest)) }
                 if set.hue_key && let Some(f) = find::fit(&q, if he { "צבע מהמסך" } else { "Colour from the screen" }, "color picker pipette hex rgb טפטפת צבע") { all.push(((f * 4 + 1, 1), icon("pipette", ORANGE, if he { "צבע מהמסך" } else { "Colour from the screen" }.into(), "Noon"), Do::Hue)) }
             }
             if set.seeks[0] { for (i, p) in self.programs.iter().enumerate() { if let Some(f) = find::fit(&q, &p.name, "") { all.push(((f * 4, u32::MAX - p.worth), Row { sign: Sign::Program(i as u16), name: p.name.clone(), sub: if he { "תוכנה" } else { "Program" }.into(), large: false }, Do::Program(p.key.clone()))) } } }
@@ -141,6 +142,7 @@ impl Seek {
             Do::Open(p) => { self.lead(n); scout::open(p); n.shut() }
             Do::Copy(s) => { let ok = crate::services::copy(n.feel(), &s, false); n.shut(); if ok { n.say("copy", if he { "הועתק".into() } else { "Copied".into() }) } }
             Do::Timer(m) => { n.d.timer = noon::model::Timer { total: m as f32 * 60.0, left: m as f32 * 60.0, run: true, mode: 0 }; n.shut(); n.say("timer", match (he, m) { (true, 1) => "הטיימר רץ, דקה".into(), (true, m) => format!("הטיימר רץ, {m} דקות"), (_, 1) => "The timer runs, one minute".into(), (_, m) => format!("The timer runs, {m} minutes") }) }
+            Do::Rest => { n.shut(); crate::win::note(Ev::Tool(Act::Rest)) }
             Do::Note => { n.shut(); crate::win::note(Ev::Tool(Act::Jot)) }
             Do::Hue => { n.shut(); crate::win::note(Ev::Tool(Act::Aim)) }
             Do::Shot => { n.shut(); crate::win::note(Ev::Snap(Ask::Begin)) }

@@ -32,19 +32,9 @@ fn info(m: HMONITOR) -> Option<Screen> {
 pub fn all() -> Vec<Screen> {
     let mut v: Vec<Screen> = crate::win::screens().into_iter().filter_map(info).collect();
     v.sort_by_key(|s| (s.id != 0, s.at.0, s.at.1));
-    name(&mut v);
+    let names = noon::sides::names(&v.iter().map(|s| s.at).collect::<Vec<_>>());
+    for (s, n) in v.iter_mut().zip(names) { s.name = n }
     v
-}
-fn name(v: &mut [Screen]) {
-    let Some(m) = v.first().map(|s| s.at) else { return };
-    let side = |a: (i32, i32, i32, i32)| -> (&'static str, &'static str) {
-        if a.0 + a.2 <= m.0 { ("המסך משמאל", "Left screen") } else if a.0 >= m.0 + m.2 { ("המסך מימין", "Right screen") } else if a.1 + a.3 <= m.1 { ("המסך למעלה", "Upper screen") } else { ("המסך למטה", "Lower screen") }
-    };
-    let names: Vec<_> = v.iter().map(|s| if s.id == 0 { ("המסך הראשי", "Main screen") } else { side(s.at) }).collect();
-    for (i, s) in v.iter_mut().enumerate() {
-        let (n, k) = (names.iter().filter(|n| **n == names[i]).count(), names[..=i].iter().filter(|n| **n == names[i]).count());
-        s.name = if n > 1 { (format!("{} {k}", names[i].0), format!("{} {k}", names[i].1)) } else { (names[i].0.into(), names[i].1.into()) };
-    }
 }
 
 /// How everything looks that all screens share.
@@ -137,17 +127,4 @@ impl Sides {
 }
 impl Side {
     fn time(&mut self, style: &Style) { let p = self.layer.plan(); (p.time, p.date) = (style.time, style.date); if let Err(e) = self.layer.refresh() { log(&format!("another screen: {e:?}")) } }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn screens_are_called_by_where_they_stand() {
-        let s = |id, x, y| Screen { id, at: (x, y, 1920, 1080), unit: 1.0, name: Default::default() };
-        let mut v = vec![s(0, 0, 0), s(5, -1920, 100), s(6, 1920, 0), s(7, 3840, 0), s(8, 300, -1080), s(9, 0, 1080)];
-        name(&mut v);
-        let n: Vec<_> = v.iter().map(|s| s.name.1.as_str()).collect();
-        assert_eq!(n, ["Main screen", "Left screen", "Right screen 1", "Right screen 2", "Upper screen", "Lower screen"]);
-    }
 }

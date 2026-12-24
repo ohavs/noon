@@ -105,6 +105,7 @@ impl Idle {
                 if alone().0 >= after && !n.m.stays && !n.m.held { if watched() { self.asked = n.now() + if SOON.load(Relaxed) { 1.0 } else { 20.0 } } else { self.begin(n, set, false) } }
             }
             // The hand that pressed the button is still there for a moment.
+            Ev::Tool(crate::view::Act::Rest) => self.begin(n, set, true),
             Ev::Awake => if n.now() > self.since + 0.7 || !self.forced { self.end(n) } else { let mut p = POINT::default(); unsafe { let _ = GetCursorPos(&mut p); } FROM.set((p.x, p.y)); SEEN.set(false) },
             Ev::Screen if self.main.is_some() => self.end(n),
             _ => {}

@@ -27,6 +27,7 @@ pub mod model;
 pub mod motion;
 pub mod raster;
 pub mod shape;
+pub mod sides;
 pub mod sky;
 pub mod sound;
 pub mod stash;

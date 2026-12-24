@@ -42,7 +42,7 @@ pub enum Act { Go(Page), Play, Next, Prev, Seek, Timer, Mode(u8), Ruler, Update,
     /// The line of the search, one of what was found, and one of the programs that are used most.
     Ask, Take(u8), Used(u8),
     /// Another colour from the screen, one way to write the last one, and one of those before it.
-    Aim, Copy(u8), Back(u8),
+    Rest, Aim, Copy(u8), Back(u8),
     /// A new note from anywhere. On the page: the paper, the mouse going over it while it is pressed, another note, a clean one, away with it, back with it, its colour.
     Jot, Paper, Trace, Leaf(u8), Fresh, Bin, Undo, Stain(u8),
     /// A look into a file: what the side is about, what it shall become and how good, do that or stop it. Open it in its program; play it, or another time of it, by its picture or its line; another page.
