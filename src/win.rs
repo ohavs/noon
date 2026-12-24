@@ -322,7 +322,8 @@ pub struct Manner { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub by_click:
     /// What the wheel does over the island, alone and with Ctrl: the volume, the brightness, another song, or nothing.
     pub wheels: [u8; 2],
     /// Which of the pages that can be left out are there: files, copies, sound, calendar, tasks, weather, search. Files as a list instead of cards, and a shortcut for a new task.
-    pub tools: [bool; 7], pub list: bool, pub phone: bool,
+    /// Which pages there are, one bit for each.
+    pub pages: u32, pub tools: [bool; 3], pub list: bool, pub phone: bool,
     /// What plays as a cassette; more than one that plays, and whether one that begins stops the others.
     pub tape: bool, pub many: bool, pub alone: bool, pub task_key: bool, pub keys: [bool; KEYS.len()],
     /// Whether the batteries of what is connected are wanted, also without a word when something comes or goes.
@@ -347,7 +348,7 @@ pub struct Notch {
     waits: bool, copied_at: Option<f64>, songs: f64, told: Option<windows::Win32::System::Power::HPOWERNOTIFY>, bright: Option<u32>, calm_until: f64, key_mic: bool, pub mic_free: bool,
     lent: bool, ears: bool, key: bool, pub free: bool, pub mail: Vec<crate::snap::Mail>,
     /// What came back for the pages that can be left out; files can be dropped here; something is being dragged now; the shortcut of the copies; Escape is ours for now; who had the keyboard before us.
-    pub kits: Vec<crate::tools::Mail>, pub days: Vec<crate::day::Mail>, pub finds: Vec<crate::scout::Mail>, pub peers: Vec<crate::peer::Mail>, near: Option<bool>, again: Option<(POINT, f64)>, takes: bool, strip: bool, key_clips: bool, pub clips_free: bool, key_task: bool, pub task_free: bool, keys: [bool; KEYS.len()], pub keys_free: [bool; KEYS.len()], esc: bool, before: isize,
+    pub kits: Vec<crate::tools::Mail>, pub days: Vec<crate::day::Mail>, pub loads: Vec<crate::load::Mail>, pub finds: Vec<crate::scout::Mail>, pub peers: Vec<crate::peer::Mail>, near: Option<bool>, again: Option<(POINT, f64)>, takes: bool, strip: bool, key_clips: bool, pub clips_free: bool, key_task: bool, pub task_free: bool, keys: [bool; KEYS.len()], pub keys_free: [bool; KEYS.len()], esc: bool, before: isize,
     rest_at: Option<f64>, trim_at: Option<f64>, pub card: String, lamps: f64, above: f64, pub woke: Vec<f32>, pub drew: Vec<f32>,
 }
 
@@ -388,7 +389,7 @@ impl Notch {
             audio, orders: services::music(post.clone()), post, news, lang: services::keyboard().unwrap_or(0), plugged: battery, dirty: true, front: 0, seen: false, beat: 0.0, level: 0.0, quiet: None, gap: None,
             hears: Ears::default(), sound: None, deaf: 0.0, unseen: 0.0, lights: Light::default(), choice: Default::default(), wrote: vec![], turned: false, pressed: None, waits: false, copied_at: None, songs: 0.0, told: None, bright: None, calm_until: 0.0, key_mic: false, mic_free: true,
             lent: false, ears: false, key: false, free: true, mail: vec![],
-            kits: vec![], days: vec![], finds: vec![], peers: vec![], near: None, again: None, takes: false, strip: false, key_clips: false, clips_free: true, key_task: false, task_free: true, keys: [false; KEYS.len()], keys_free: [true; KEYS.len()], esc: false, before: 0,
+            kits: vec![], days: vec![], loads: vec![], finds: vec![], peers: vec![], near: None, again: None, takes: false, strip: false, key_clips: false, clips_free: true, key_task: false, task_free: true, keys: [false; KEYS.len()], keys_free: [true; KEYS.len()], esc: false, before: 0,
             rest_at: None, trim_at: Some(3.0), card: String::new(), lamps: 0.0, above: 0.0, woke: vec![], drew: vec![],
         };
         n.behave(how);
@@ -407,11 +408,11 @@ impl Notch {
         let _ = self.orders.send(Order::Many(how.many, how.alone));
         self.m.band = if how.look < 3 { 62.0 } else { 0.0 };
         if !how.uses { self.d.uses.clear(); self.m.dot = false }
-        let there = |p: &Page| p.tool().is_none_or(|i| how.tools[i]);
+        let there = |p: &Page| how.pages & 1 << *p as u32 != 0;
         let (row, gone): (Vec<Page>, Vec<Page>) = (how.order.all.into_iter().filter(|p| there(p) && !how.order.hides(*p)).collect(), how.order.all.into_iter().filter(|p| !there(p)).collect());
         (self.m.tiles, self.m.home) = (how.tiles, how.home);
         self.m.offer(row, &gone, self.t0.elapsed().as_secs_f64());
-        (self.d.kit.list, self.d.kit.phone, self.d.kit.mixer, self.d.kit.diary.has) = (how.list, how.phone, how.tools[2], [how.tools[3], how.tools[4], how.tools[5]]);
+        (self.d.kit.list, self.d.kit.phone, self.d.kit.mixer, self.d.kit.diary.has) = (how.list, how.phone, how.tools[2], [Page::Cal, Page::Todo, Page::Sky].map(|p| there(&p)));
         self.m.grown = self.d.kit.sizes();
         if how.tools[0] != self.takes { self.takes = how.tools[0]; crate::drop::welcome(self.feel, self.takes) }
         self.hears.want(crate::ears::Wants { toasts: how.toasts, uses: how.uses, blue: how.blue || how.around, around: how.around }, &self.post, self.feel);
@@ -419,7 +420,7 @@ impl Notch {
         unsafe {
             if how.mic != self.key_mic { self.key_mic = how.mic; if how.mic { self.mic_free = RegisterHotKey(Some(self.feel), KEY_MIC, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_M.0 as u32).is_ok() } else { let _ = UnregisterHotKey(Some(self.feel), KEY_MIC); self.mic_free = true } }
             if how.tools[1] != self.key_clips { self.key_clips = how.tools[1]; if self.key_clips { self.clips_free = RegisterHotKey(Some(self.feel), KEY_CLIPS, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_V.0 as u32).is_ok() } else { let _ = UnregisterHotKey(Some(self.feel), KEY_CLIPS); self.clips_free = true } }
-            let task = how.tools[4] && how.task_key;
+            let task = there(&Page::Todo) && how.task_key;
             if task != self.key_task { self.key_task = task; if task { self.task_free = RegisterHotKey(Some(self.feel), KEY_TASK, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_T.0 as u32).is_ok() } else { let _ = UnregisterHotKey(Some(self.feel), KEY_TASK); self.task_free = true } }
             for (i, (id, key)) in KEYS.into_iter().enumerate() {
                 if how.keys[i] == self.keys[i] { continue }
@@ -726,7 +727,7 @@ impl Notch {
                 else if self.at.1 > 46.0 && self.d.kit.limit(self.m.page) > 0.5 { self.d.kit.wheel(self.m.page, n); self.dirty = true }
                 else if now - self.m.born > 0.25 && let Some(p) = pages.get(i as usize) { self.m.open(*p, false, now) }
             } else { self.wheel(self.how.wheels[0], n) },
-            Ev::Hotkey(KEY_OPEN) => if self.how.tools[6] {} else if self.m.is_open() { self.shut() } else { self.m.open(self.m.page, true, now); self.escape(true) },
+            Ev::Hotkey(KEY_OPEN) => if self.how.pages & 1 << Page::Find as u32 != 0 {} else if self.m.is_open() { self.shut() } else { self.m.open(self.m.page, true, now); self.escape(true) },
             Ev::Hotkey(KEY_ESC) => self.shut(),
             Ev::Hotkey(KEY_MIC) => self.hush(),
             Ev::Radio(a, on) => self.hears.say(Say::Radio(a, on)),
@@ -810,6 +811,7 @@ impl Notch {
             Hud::Using => { if self.d.uses.is_empty() { self.d.uses = vec![noon::gear::Use { who: if he { "תוכנה" } else { "A program" }.into(), cam: true, mic: true }]; self.d.sample = true } self.m.using = view::using(&self.d, he) }
             Hud::Toast => { self.d.pile.add(noon::toast::Toast { id: 0, app: "Noon".into(), key: "noon".into(), title: if he { "נועה" } else { "Noa" }.into(), body: if he { "ככה נראית הודעה באי. לוחצים והתוכנה נפתחת" } else { "This is how a message looks. Press it to open the program" }.into() }, false); (self.d.sign, self.d.code) = (None, None); self.m.toast = view::toast(&self.d) }
             Hud::Meet => self.d.kit.diary.meet = Some(noon::ics::Event { start: crate::day::minutes() + 5, end: 0, title: if he { "סקירת עיצוב" } else { "Design review" }.into(), place: "Google Meet".into(), link: Some(String::new()), whole: false }),
+            Hud::Tired => self.d.kit.diary.tired = 60,
             Hud::Mind => self.d.kit.diary.mind = Some(noon::tasks::Task { text: if he { "להתקשר למוסך" } else { "Call the garage" }.into(), at: Some(crate::day::minutes()), ..Default::default() }),
             Hud::Wet => { let at = crate::day::minutes(); self.d.kit.diary.wet = Some((at + 20, at + 110, 13.0)) }
             Hud::Eve => { let k = &mut self.d.kit.diary; let at = crate::day::minutes(); k.eve = Some(noon::feast::Rest { from: at + 30, ..k.rest.unwrap_or(noon::feast::Rest { first: 2, last: 2, from: 0, to: 0 }) }) }
@@ -889,7 +891,8 @@ impl Notch {
             Act::Seek | Act::Ruler | Act::Slide | Act::Level(_) | Act::Paper | Act::Trace | Act::Track | Act::Spot | Act::Good => {}
             Act::Mic => self.hush(),
             Act::Row(_) => {}
-            Act::Connect(_) | Act::Month(_) | Act::Day(_) | Act::Week | Act::Join(_) | Act::Attend | Act::Write | Act::Check(_) | Act::Erase(_) | Act::Did | Act::Wait => note(Ev::Tool(a)),
+            Act::Hour(_) | Act::Gauge(..) => {}
+            Act::Usage(_) | Act::Connect(_) | Act::Month(_) | Act::Day(_) | Act::Week | Act::Join(_) | Act::Attend | Act::Write | Act::Check(_) | Act::Erase(_) | Act::Did | Act::Wait => note(Ev::Tool(a)),
             Act::Shut => self.over(false),
             Act::Open => { if let Some(t) = self.d.pile.all.last() && t.id != 0 { crate::ears::open(t.key.clone()) } self.over(true) }
             Act::Code => if let Some(c) = &self.d.code { self.d.copied = services::copy(self.feel, c, true); if self.d.copied { self.copied_at = Some(now + 1.1) } },
@@ -996,6 +999,7 @@ impl Notch {
                 News::Snap(m) => self.mail.push(m),
                 News::Kit(m) => self.kits.push(m),
                 News::Day(m) => self.days.push(m),
+                News::Load(m) => self.loads.push(m),
                 News::Find(m) => self.finds.push(m),
                 News::Peer(m) => self.peers.push(m),
                 News::Mic(off) => if off != self.d.hushed { self.d.hushed = off; if self.how.mic { self.m.hud(Hud::Mic, now) } },
@@ -1055,7 +1059,7 @@ impl Notch {
                     let was = self.d.media.as_ref().is_some_and(|m| m.playing);
                     let tint = if self.art.is_some() { self.tint } else { hex(0x8fb4ff, 1.0) };
                     let pos = if self.m.drag { self.d.media.as_ref().map_or(t.pos, |m| m.pos) } else { t.pos };
-                    self.d.media = Some(Media { title: t.title, artist: t.artist, pos, dur: t.dur, playing: t.playing, art: None, tint });
+                    self.d.media = Some(Media { by: t.by, title: t.title, artist: t.artist, pos, dur: t.dur, playing: t.playing, art: None, tint });
                     self.upload();
                     // Paused: keep the cover on show for a while, then let it go.
                     self.quiet = if t.playing { None } else if was { Some(now + 12.0) } else { self.quiet };

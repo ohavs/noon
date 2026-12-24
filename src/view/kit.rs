@@ -21,11 +21,11 @@ pub struct Kit {
     pub scroll: Spring, pub over: bool, pub ready: [bool; 3], pub mixer: bool,
     /// How many there were the last time, so that a page has its height before it was read.
     pub many: [usize; 3],
-    pub diary: day::Diary, pub ask: ask::Ask, pub tone: ask::Tone, pub pad: note::Pad, pub peek: peek::Peek,
+    pub diary: day::Diary, pub ask: ask::Ask, pub tone: ask::Tone, pub pad: note::Pad, pub peek: peek::Peek, pub used: used::Used,
     /// The files can go to a phone.
     pub phone: bool,
 }
-impl Default for Kit { fn default() -> Self { Self { files: vec![], list: false, fresh: 0, clips: vec![], shown: vec![], kind: 0, find: String::new(), typing: false, sel: 0, time: 0, voices: vec![], signs: vec![], outs: vec![], scroll: Spring::new(0.0), over: false, ready: [false; 3], mixer: true, many: [0; 3], diary: Default::default(), ask: Default::default(), tone: Default::default(), pad: Default::default() , peek: Default::default(), phone: false} } }
+impl Default for Kit { fn default() -> Self { Self { files: vec![], list: false, fresh: 0, clips: vec![], shown: vec![], kind: 0, find: String::new(), typing: false, sel: 0, time: 0, voices: vec![], signs: vec![], outs: vec![], scroll: Spring::new(0.0), over: false, ready: [false; 3], mixer: true, many: [0; 3], diary: Default::default(), ask: Default::default(), tone: Default::default(), pad: Default::default() , peek: Default::default(), used: Default::default(), phone: false} } }
 
 const TOP: f32 = 54.0;
 const PAD: f32 = 18.0;
@@ -47,7 +47,7 @@ impl Kit {
     pub fn lose(&mut self) { for f in &mut self.files { f.art = None } for c in &mut self.clips { c.art = None } self.signs.clear(); self.ask.signs.clear(); self.peek.art = None; self.ready = [false; 3] }
     pub fn sift(&mut self) { self.shown = Copies::shown(self.clips.iter().map(|c| &c.c), self.kind, &self.find); self.sel = self.sel.min(self.shown.len().saturating_sub(1)) }
     /// How large each of the pages is that have as much on them as there is.
-    pub fn sizes(&self) -> [(f32, f32); GROWS] { let ([a, b, c], [d, e, f]) = (self.tall(), self.diary.sizes()); [(620.0, a), (620.0, b), (620.0, c), d, e, f, self.ask.size()] }
+    pub fn sizes(&self) -> [(f32, f32); GROWS] { let ([a, b, c], [d, e, f]) = (self.tall(), self.diary.sizes()); [(620.0, a), (620.0, b), (620.0, c), d, e, f, self.ask.size(), self.used.size()] }
     fn tall(&self) -> [f32; 3] {
         let [f, c, v] = self.many;
         let files = if !self.list || f == 0 { if f > 4 { SEEN + 16.0 } else { CARD + 18.0 } } else { LINE * f.clamp(2, 5) as f32 + 14.0 };
@@ -58,7 +58,7 @@ impl Kit {
         match p { Page::Shelf if self.list => self.files.len() as f32 * LINE, Page::Shelf => cards(self.files.len()), Page::Clips => cards(self.shown.len()), Page::Notes => self.pad.long(), Page::Cal | Page::Todo | Page::Sky => self.diary.long(p), _ => self.voices.len() as f32 * ROW }
     }
     /// How far the page can be moved.
-    pub fn limit(&self, p: Page) -> f32 { if p == Page::Notes { return (self.pad.long() - 248.0).max(0.0) } let Some(i) = p.tool().filter(|_| p != Page::Find) else { return 0.0 }; if i > 2 { return (self.long(p) - (self.sizes()[i].1 - top(p) - 14.0 - self.diary.foot(p))).max(0.0) } (self.long(p) - (self.tall()[i] - TOP - if i == 2 { 12.0 } else if self.list && i == 0 { 14.0 } else { 16.0 })).max(0.0) }
+    pub fn limit(&self, p: Page) -> f32 { if p == Page::Notes { return (self.pad.long() - 248.0).max(0.0) } let Some(i) = p.tool().filter(|_| !matches!(p, Page::Find | Page::Used)) else { return 0.0 }; if i > 2 { return (self.long(p) - (self.sizes()[i].1 - top(p) - 14.0 - self.diary.foot(p))).max(0.0) } (self.long(p) - (self.tall()[i] - TOP - if i == 2 { 12.0 } else if self.list && i == 0 { 14.0 } else { 16.0 })).max(0.0) }
     /// Moves so that the chosen copy is seen.
     pub fn follow(&mut self) {
         let y = (self.sel / 4) as f32 * (CARD + GAP);
@@ -96,7 +96,7 @@ impl Ctx<'_> {
         self.g.icon(icon, cx - i / 2.0, cy - i / 2.0, i, if on { hex(0x0c0d11, 1.0) } else { WHITE }, false);
     }
     /// One of a few, side by side, ending `a` from the far end. Returns how wide it is.
-    fn segment(&mut self, a: f32, of: &[(&str, Act, bool)]) -> f32 {
+    pub(super) fn segment(&mut self, a: f32, of: &[(&str, Act, bool)]) -> f32 {
         let ws: Vec<f32> = of.iter().map(|o| self.g.width(o.0, 13.0, 600) + 19.0).collect();
         let all = ws.iter().sum::<f32>() + 6.0;
         let x0 = self.far(a, all);

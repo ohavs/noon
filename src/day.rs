@@ -23,7 +23,7 @@ use windows::core::HSTRING;
 /// What comes back from the side: the calendars were read, so many bytes; the weather; places with a name that was asked for.
 pub enum Mail { Read(usize, bool), Sky(Option<Sky>), Places(Option<Vec<Place>>) }
 /// Something to say once there is room for it.
-enum Say { Meet(Event), Mind(Task), Wet((i64, i64, f32)), Eve(Rest) }
+pub enum Say { Meet(Event), Mind(Task), Wet((i64, i64, f32)), Eve(Rest), Tired(i64) }
 
 /// Meetings are kept from so many days ago until so many days ahead.
 const BACK: i64 = 62;
@@ -175,6 +175,7 @@ impl Day {
         self.fetch(n, set);
         if n.m.is_open() { n.size_up(); n.again() }
     }
+    pub fn say(&mut self, s: Say) { if !(matches!(s, Say::Tired(_)) && self.say.iter().any(|s| matches!(s, Say::Tired(_)))) { self.say.push_back(s) } }
     /// Says what waits, one after the other, whenever the island is free.
     fn speak(&mut self, n: &mut Notch) {
         if self.say.is_empty() || n.m.is_open() || n.m.hidden || n.m.view.asks() { return }
@@ -187,6 +188,7 @@ impl Day {
             Say::Meet(e) => { d.meet = Some(e); Hud::Meet }
             Say::Mind(t) => { if !d.tasks.all.iter().any(|o| o.id == t.id && o.done.is_none()) { return } d.mind = Some(t); Hud::Mind }
             Say::Eve(r) => { if at >= r.from { return } d.eve = Some(r); Hud::Eve }
+            Say::Tired(m) => { d.tired = m; Hud::Tired }
             Say::Wet(w) => { if at > w.0 + 10 { return } d.wet = Some(w); Hud::Wet }
         };
         n.m.hud(h, t);

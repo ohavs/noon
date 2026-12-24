@@ -238,6 +238,25 @@ jobs:
         with:
           name: real-notes
           path: shots
+  used:
+    # How long one sits in front of what, and how busy the computer is.
+    needs: build
+    if: ${{ !inputs.only || contains(format(' {0} ', inputs.only), ' used ') }}
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Noon
+          path: got
+      - shell: pwsh
+        run: tools/try-used.ps1 got/Noon.exe shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-used
+          path: shots
   files:
     # Files: looked into, played, turned into other kinds, and to a phone and back.
     needs: build
@@ -278,7 +297,7 @@ jobs:
           path: shots
   release:
     # A new version number in Cargo.toml, once it ran well on Windows, becomes a release. Installed copies then offer it.
-    needs: [build, windows, game, shots, told, tools, day, own, widgets, find, notes, files, players, mouse]
+    needs: [build, windows, game, shots, told, tools, day, own, widgets, find, notes, files, players, used, mouse]
     if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/0.9') && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -320,8 +339,8 @@ jobs:
           if-no-files-found: ignore
   pictures:
     # What the real Windows showed, on a branch of its own that always holds only the last run.
-    needs: [windows, game, shots, told, tools, day, own, widgets, find, notes, files, players, update]
-    if: always() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/next' || github.ref == 'refs/heads/hand' || github.ref == 'refs/heads/0.9') && github.event_name != 'pull_request'
+    needs: [windows, game, shots, told, tools, day, own, widgets, find, notes, files, players, used, update]
+    if: always() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/next' || github.ref == 'refs/heads/hand' || github.ref == 'refs/heads/days' || github.ref == 'refs/heads/0.9') && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

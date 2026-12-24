@@ -90,8 +90,7 @@ impl Table {
     fn name(&mut self, key: &str) -> String {
         if key.is_empty() { return if self.he { "צלילי Windows" } else { "Windows sounds" }.into() }
         if let Some(n) = self.names.get(key) { return n.clone() }
-        let says = unsafe { SHCreateItemFromParsingName::<_, _, IShellItem2>(&HSTRING::from(key), None).and_then(|i| i.GetString(&PKEY_FileDescription)).map(text).unwrap_or_default() };
-        let n = voices::program(&says, key);
+        let n = called(key);
         self.names.insert(key.into(), n.clone());
         self.post.send(News::Kit(Mail::Sign(key.into(), sign(key))));
         n
@@ -106,8 +105,13 @@ impl Table {
         }
     }
 }
+/// How a program calls itself.
+fn called(path: &str) -> String { voices::program(&unsafe { SHCreateItemFromParsingName::<_, _, IShellItem2>(&HSTRING::from(path), None).and_then(|i| i.GetString(&PKEY_FileDescription)).map(text).unwrap_or_default() }, path) }
+/// The name of a program and its picture.
+pub fn face(path: &str) -> (String, Option<Pixels>) { (called(path), sign(path)) }
+pub fn with_com(f: impl FnOnce()) { unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); f(); CoUninitialize() } }
 fn text(p: PWSTR) -> String { unsafe { let s = p.to_string().unwrap_or_default(); CoTaskMemFree(Some(p.0.cast())); s } }
-fn path(pid: u32) -> String {
+pub fn path(pid: u32) -> String {
     use windows::Win32::System::Threading::*;
     unsafe {
         let Ok(p) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return String::new() };

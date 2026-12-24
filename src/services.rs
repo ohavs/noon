@@ -21,14 +21,14 @@ pub const WAKE: u32 = WM_APP + 1;
 pub static UI: AtomicIsize = AtomicIsize::new(0);
 pub fn wake() { let h = UI.load(Ordering::Relaxed); if h != 0 { unsafe { let _ = PostMessageW(Some(HWND(h as _)), WAKE, WPARAM(0), LPARAM(0)); } } }
 
-pub struct Track { pub title: String, pub artist: String, pub playing: bool, pub pos: f32, pub dur: f32, pub art: Option<Vec<u8>>, pub new: bool }
+pub struct Track { pub by: String, pub title: String, pub artist: String, pub playing: bool, pub pos: f32, pub dur: f32, pub art: Option<Vec<u8>>, pub new: bool }
 /// One of the programs that can play: which one, what it has, and whether it plays now.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Player { pub id: String, pub title: String, pub on: bool }
 pub enum News { Volume(f32, bool), Device, Music(Option<Track>),
     /// All that can play, when there is more than one, and which of them is shown; and how one of them is called and looks.
     Players(Vec<Player>, usize), Face(String, Option<String>, Option<crate::gfx::Pixels>),
-    Update(crate::update::Found), Snap(crate::snap::Mail), Kit(crate::tools::Mail), Day(crate::day::Mail), Find(crate::scout::Mail), Peer(crate::peer::Mail),
+    Update(crate::update::Found), Snap(crate::snap::Mail), Kit(crate::tools::Mail), Day(crate::day::Mail), Load(crate::load::Mail), Find(crate::scout::Mail), Peer(crate::peer::Mail),
     /// The microphone was silenced or not; the brightness now, if any screen lets us; a message of another program with its picture; who uses the camera; a Bluetooth device.
     Mic(bool), Light(Option<f32>), Toast(noon::toast::Toast, Option<crate::gfx::Pixels>), Uses(Vec<noon::gear::Use>), Blue(crate::ears::Blue),
     /// Everything connected that tells its battery.
@@ -291,7 +291,7 @@ fn read(s: &Session, id: &str, last: &mut (String, String, String), tries: &mut 
         art = p.Thumbnail().ok().and_then(|r| picture(&r).ok()).filter(|b| b.len() > 64);
         *tries = if art.is_some() { 0 } else { *tries - 1 };
     }
-    Ok(Some(Track { title, artist, playing, pos: if dur > 0.0 { pos.clamp(0.0, dur) } else { pos.max(0.0) } as f32, dur: dur as f32, art, new }))
+    Ok(Some(Track { by: id.into(), title, artist, playing, pos: if dur > 0.0 { pos.clamp(0.0, dur) } else { pos.max(0.0) } as f32, dur: dur as f32, art, new }))
 }
 fn picture(r: &windows::Storage::Streams::IRandomAccessStreamReference) -> Result<Vec<u8>> {
     let s = r.OpenReadAsync()?.join()?;

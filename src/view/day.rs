@@ -23,11 +23,11 @@ pub struct Diary {
     pub tasks: Tasks, pub field: Field, pub typing: bool,
     pub place: Option<Place>, pub sky: Option<Sky>,
     /// The Hebrew calendar too, and with days of rest: the next ones after the chosen day, and how many days are left from it until a feast.
-    pub heb: bool, pub rests: bool, pub rest: Option<Rest>, pub feast: Option<i64>, pub eve: Option<Rest>,
+    pub heb: bool, pub rests: bool, pub rest: Option<Rest>, pub feast: Option<i64>, pub eve: Option<Rest>, pub tired: i64,
     /// What comes down by itself: a meeting, a thing to do, and rain with when it stops and how warm it is.
     pub meet: Option<Event>, pub mind: Option<Task>, pub wet: Option<(i64, i64, f32)>,
 }
-impl Default for Diary { fn default() -> Self { Self { now: 0, mine: 0, has: [true; 3], keys: vec![], book: Book::default(), week: false, turned: None, day: 0, month: Date { y: 2026, m: 1, d: 1 }, tasks: Tasks::default(), field: Field::default(), typing: false, place: None, sky: None, heb: false, rests: false, rest: None, feast: None, eve: None, meet: None, mind: None, wet: None } } }
+impl Default for Diary { fn default() -> Self { Self { now: 0, mine: 0, has: [true; 3], keys: vec![], book: Book::default(), week: false, turned: None, day: 0, month: Date { y: 2026, m: 1, d: 1 }, tasks: Tasks::default(), field: Field::default(), typing: false, place: None, sky: None, heb: false, rests: false, rest: None, feast: None, eve: None, tired: 60, meet: None, mind: None, wet: None } } }
 /// Heights in the list of things to do and among the meetings of a day.
 const TASK: f32 = 40.0;
 const HEAD: f32 = 26.0;
@@ -654,6 +654,12 @@ impl Ctx<'_> {
         let at = if rtl { format!("הדלקת נרות ב-{}", clock(r.from)) } else { format!("Candles at {}", clock(r.from)) };
         let city = k.place.as_ref().map_or(String::new(), |p| p.name.clone());
         self.tell("flame", self.d.hot.sun, 8.0, r.feast(rtl).unwrap_or(if rtl { "שבת" } else { "Shabbat" }), &more, &[&at, &city]);
+    }
+    /// A word about a rest, after a long time without one.
+    pub(super) fn tired(&mut self) {
+        let rtl = self.m.rtl;
+        let long = noon::usage::sat(self.d.kit.diary.tired, rtl);
+        self.tell("coffee", hex(0xffd38a, 1.0), 8.0, &long, if rtl { "מול המסך" } else { "at the screen" }, &[if rtl { "כדאי לקום רגע ולהסתכל רחוק" } else { "Time to get up and look far away" }]);
     }
     pub(super) fn wet(&mut self) {
         let (Some((from, to, t)), rtl, now) = (self.d.kit.diary.wet, self.m.rtl, self.d.kit.diary.now) else { return };

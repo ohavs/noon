@@ -34,6 +34,7 @@ mod light;
 #[cfg(windows)]
 mod listen;
 #[cfg(windows)]
+mod load;
 mod look;
 #[cfg(windows)]
 mod mix;
@@ -73,6 +74,7 @@ mod snap;
 mod tools;
 #[cfg(windows)]
 mod update;
+mod used;
 #[cfg(windows)]
 mod view;
 #[cfg(windows)]

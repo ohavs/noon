@@ -21,7 +21,7 @@ pub fn notes() -> Notes {
 pub fn write(n: &Notes) { keep("games.txt", &n.text()) }
 
 /// The process a window belongs to, and the file it runs. Asks only for what Windows tells anyone: the game itself is never touched.
-fn owner(h: HWND) -> Option<(u32, String)> {
+pub fn owner(h: HWND) -> Option<(u32, String)> {
     unsafe {
         let mut pid = 0;
         GetWindowThreadProcessId(h, Some(&mut pid));
