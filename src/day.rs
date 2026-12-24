@@ -116,7 +116,8 @@ impl Day {
         let d = &mut n.d.kit.diary;
         if d.keys.is_empty() { d.book = Book::default(); return }
         let mut b = locked("meetings.bin").map_or(Book::default(), |t| Book::read(&t));
-        b.only(&d.keys);
+        // Of a calendar that is no longer here nothing stays on the disk either, also when it was being read just then.
+        if b.cals.iter().any(|c| !d.keys.contains(&c.key)) { b.only(&d.keys); if !self.busy[0] { lock("meetings.bin", &b.text()) } }
         if !whole { let (a, z) = ((d.today() - 1) * 1440, (d.today() + 3) * 1440); b.events.retain(|(_, e)| e.end >= a && e.start < z); b.events.shrink_to_fit() }
         d.book = b;
     }
@@ -134,6 +135,8 @@ impl Day {
         let (at, mine) = (minutes(), offset(greenwich()));
         let d = &mut n.d.kit.diary;
         let new = d.today() != at.div_euclid(1440);
+        // Another clock, on a journey: everything is asked for anew, for this clock.
+        if d.mine != mine { self.next = [at; 2] }
         (d.now, d.mine, self.minute) = (at, mine, at);
         if new {
             if self.shown != Some(Page::Cal) { d.go(d.today()) }
@@ -280,7 +283,7 @@ impl Day {
         let at = n.d.kit.diary.now;
         let mut later = |i: usize, good: bool, usual: i64| { (self.busy[i], self.fails[i]) = (false, if good { 0 } else { self.fails[i] + 1 }); self.next[i] = at + if good { usual } else { WAIT[(self.fails[i] - 1).min(3)] } };
         match m {
-            Mail::Read(size, good) => { later(0, good, if size > LARGE { 120 } else { 30 }); let whole = self.whole; self.load(n, whole); n.size_up() }
+            Mail::Read(size, good) => { later(0, good, if size > LARGE { 120 } else { 30 }); if n.d.kit.diary.keys.is_empty() && links().is_empty() { lock("meetings.bin", "") } let whole = self.whole; self.load(n, whole); n.size_up() }
             Mail::Sky(new) => { later(1, new.is_some(), 30); if let Some(s) = new && n.d.kit.diary.place.is_some() { keep("weather.txt", &s.text()); n.d.kit.diary.sky = Some(s); n.size_up() } }
             Mail::Places(p) => { self.busy[2] = false; self.places = Some(p.unwrap_or_default()); return }
         }
@@ -314,7 +317,8 @@ impl Day {
         let d = &mut n.d.kit.diary;
         d.keys = all.iter().map(|l| agenda::key(l)).collect();
         if all.is_empty() { lock("meetings.bin", "") }
-        d.book.only(&d.keys);
+        let whole = self.whole;
+        self.load(n, whole);
         n.size_up();
     }
     pub fn searching(&self) -> bool { self.busy[2] }

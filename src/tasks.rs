@@ -7,7 +7,8 @@ pub enum Again { #[default] No, Day, Week, Month }
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Task { pub id: u32, pub text: String, pub at: Option<i64>, /// Only the day was said, not the hour.
     pub whole: bool, pub again: Again, pub done: Option<i64>, /// It was already said for this time.
-    pub said: bool }
+    pub said: bool, /// When one that comes again was meant for at first: its hour and its day of the month stay, also after it was put off.
+    pub base: Option<i64> }
 
 /// What was understood from what is being written.
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -28,6 +29,8 @@ fn hour(w: &str) -> Option<(i64, bool)> {
     if let Some(p) = half { if !(1..=12).contains(&h) { return None } h = h % 12 + p }
     (h < 24 && m < 60).then_some((h * 60 + m, half.is_some() || n.contains(':')))
 }
+/// ״5״ or ״5:30״ says nothing about which half of the day it is; ״05:30״ and ״17:30״ do.
+fn vague(w: &str) -> bool { !w.starts_with('0') && !w.to_lowercase().ends_with('m') && hour(w).is_some_and(|h| (60..720).contains(&h.0)) }
 /// 24.12, 24/12, 24.12.2026
 fn day(w: &str, now: Date) -> Option<Date> {
     let p: Vec<&str> = w.split(['.', '/']).collect();
@@ -41,6 +44,8 @@ fn day(w: &str, now: Date) -> Option<Date> {
 }
 /// The words of one part of the day, and the hour that is meant by them alone.
 fn part(w: &str) -> Option<i64> { Some(match w { "בבוקר" | "morning" => 9 * 60, "בצהריים" | "בצהרים" | "noon" => 12 * 60, "אחהצ" | "אחה״צ" | "אחה\"צ" | "afternoon" => 16 * 60, "בערב" | "הערב" | "evening" | "tonight" => 19 * 60, "בלילה" | "הלילה" | "night" => 21 * 60, _ => return None }) }
+/// An hour together with a part of the day: ״9 בערב״ is 21:00, ״2 בלילה״ stays.
+fn late(t: i64, p: i64) -> i64 { if p >= 12 * 60 && t < 12 * 60 && !(p == 21 * 60 && t < 5 * 60) { t + 720 } else { t } }
 fn week(w: &str) -> Option<usize> {
     const HE: [&str; 7] = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
     const EN: [&str; 7] = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
@@ -53,7 +58,7 @@ pub fn read(words: &str, now: i64) -> Read {
     let low: Vec<String> = w.iter().map(|w| w.trim_matches([',', '.', '!', ';']).to_lowercase()).collect();
     let (today, clock) = (Date::of(now.div_euclid(1440)), now.rem_euclid(1440));
     let mut used = vec![false; w.len()];
-    let (mut date, mut time, mut soft, mut again, mut soon, mut weekday) = (None::<Date>, None::<i64>, None::<i64>, Again::No, None::<i64>, false);
+    let (mut date, mut time, mut soft, mut again, mut soon, mut weekday, mut half) = (None::<Date>, None::<i64>, None::<i64>, Again::No, None::<i64>, false, false);
     let get = |i: usize| low.get(i).map_or("", |s| s.as_str());
     let to = |d: usize| { let by = (d as i64 - today.weekday() as i64).rem_euclid(7); today.plus(if by == 0 { 7 } else { by }) };
     let mut i = 0;
@@ -94,22 +99,26 @@ pub fn read(words: &str, now: i64) -> Read {
         // An hour.
         if n == 0 && time.is_none() {
             let said = |i: usize| hour(get(i));
-            if matches!(a, "בשעה" | "at" | "ב" | "ב-") && let Some(h) = said(i + 1) { (time, n) = (Some(h.0), 2) }
-            else if a != bare(a, &["ב"]) && let Some(h) = hour(bare(a, &["בשעה", "ב"])) { (time, n) = (Some(h.0), 1) }
-            else if let Some(h) = said(i).filter(|h| h.1) { (time, n) = (Some(h.0), 1) }
-            if n > 0 && matches!(get(i + n), "am" | "pm") && let Some(h) = time { time = Some(h % 720 + if get(i + n) == "pm" { 720 } else { 0 }); n += 1 }
+            if matches!(a, "בשעה" | "at" | "ב" | "ב-") && let Some(h) = said(i + 1) { (time, n, half) = (Some(h.0), 2, vague(b)) }
+            else if a != bare(a, &["ב"]) && let Some(h) = hour(bare(a, &["בשעה", "ב"])) { (time, n, half) = (Some(h.0), 1, vague(bare(a, &["בשעה", "ב"]))) }
+            else if let Some(h) = said(i).filter(|h| h.1) { (time, n, half) = (Some(h.0), 1, vague(a)) }
+            if n > 0 && matches!(get(i + n), "am" | "pm") && let Some(h) = time { (time, half) = (Some(h % 720 + if get(i + n) == "pm" { 720 } else { 0 }), false); n += 1 }
         }
         // ״9 בערב״ is 21:00; ״בערב״ alone is about seven.
         if n == 0 && let Some(p) = part(a) && (time.is_some() || soft.is_none()) && (time.is_some() && i > 0 && used[i - 1] || a.starts_with('ב') || a.starts_with("אחה") || i > 0 && matches!(get(i - 1), "in" | "at" | "the" | "this")) {
             // ״at noon״, ״in the evening״: the small words before it go too.
             for back in (0..i).rev().take(2) { if matches!(get(back), "in" | "at" | "the") { used[back] = true } else { break } }
-            match time { Some(t) if i > 0 && used[i - 1] => time = Some(if p >= 12 * 60 && t < 12 * 60 && !(p == 21 * 60 && t < 5 * 60) { t + 720 } else { t }), _ => soft = Some(p) }
+            match time { Some(t) if i > 0 && used[i - 1] => (time, half) = (Some(late(t, p)), false), _ => soft = Some(p) }
             n = 1;
         }
         for u in used.iter_mut().skip(i).take(n) { *u = true }
         i += n.max(1);
     }
     let text = w.iter().zip(&used).filter(|u| !u.1).map(|u| *u.0).collect::<Vec<_>>().join(" ").trim_matches([',', ' ', '-']).to_string();
+    // ״הערב ב-9״ is 21:00, ״כל בוקר ב-7״ is 7:00. Nobody means five in the morning without saying so, and of two hours still ahead today it is the first.
+    if half && let Some(t) = time {
+        time = Some(match soft { Some(p) => late(t, p), None if t < 6 * 60 => t + 720, None if again == Again::No && date.is_none_or(|d| d == today) && t <= clock && t + 720 > clock => t + 720, _ => t });
+    }
     let mut r = Read { text, again, ..Default::default() };
     if let Some(s) = soon { (r.at, r.whole) = if s >= 1440 { (Some((today.days() + s / 1440) * 1440 + time.or(soft).unwrap_or(MORNING)), time.or(soft).is_none()) } else { (Some(now + s), false) }; return r }
     let t = time.or(soft);
@@ -145,13 +154,17 @@ impl Tasks {
             let p: Vec<&str> = l.splitn(5, '\t').collect();
             let [id, at, how, done, text] = p[..] else { continue };
             let Ok(id) = id.parse() else { continue };
-            s.all.push(Task { id, at: at.parse().ok(), whole: how.contains('w'), said: how.contains('s'), again: if how.contains('d') { Again::Day } else if how.contains('k') { Again::Week } else if how.contains('m') { Again::Month } else { Again::No }, done: done.parse().ok(), text: text.into() });
+            let (at, base) = at.split_once('/').unwrap_or((at, at));
+            // Nothing but times between 1970 and some thousand years from now.
+            let n = |s: &str| s.parse().ok().filter(|n| (0..1 << 30).contains(n));
+            s.all.push(Task { id, at: n(at), base: n(base).filter(|_| how.contains(['d', 'k', 'm'])), whole: how.contains('w'), said: how.contains('s'), again: if how.contains('d') { Again::Day } else if how.contains('k') { Again::Week } else if how.contains('m') { Again::Month } else { Again::No }, done: n(done), text: text.into() });
         }
         s
     }
     pub fn text(&self) -> String {
         let n = |v: Option<i64>| v.map_or("-".into(), |v| v.to_string());
-        self.all.iter().map(|t| format!("{}\t{}\t{}{}{}-\t{}\t{}\n", t.id, n(t.at), if t.whole { "w" } else { "" }, if t.said { "s" } else { "" }, match t.again { Again::No => "", Again::Day => "d", Again::Week => "k", Again::Month => "m" }, n(t.done), t.text.replace(['\t', '\n', '\r'], " "))).collect()
+        let at = |t: &Task| if t.base.is_some() && t.base != t.at { format!("{}/{}", n(t.at), n(t.base)) } else { n(t.at) };
+        self.all.iter().map(|t| format!("{}\t{}\t{}{}{}-\t{}\t{}\n", t.id, at(t), if t.whole { "w" } else { "" }, if t.said { "s" } else { "" }, match t.again { Again::No => "", Again::Day => "d", Again::Week => "k", Again::Month => "m" }, n(t.done), t.text.replace(['\t', '\n', '\r'], " "))).collect()
     }
     /// Adds what was written. False if nothing was.
     pub fn add(&mut self, words: &str, now: i64) -> bool {
@@ -159,7 +172,7 @@ impl Tasks {
         let r = if r.text.is_empty() { Read { text: words.trim().into(), ..Default::default() } } else { r };
         if r.text.is_empty() || self.all.len() >= 200 { return false }
         let id = self.all.iter().map(|t| t.id).max().unwrap_or(0) + 1;
-        self.all.push(Task { id, text: r.text.chars().take(200).collect(), at: r.at, whole: r.whole, again: r.again, done: None, said: false });
+        self.all.push(Task { id, text: r.text.chars().take(200).collect(), at: r.at, whole: r.whole, again: r.again, done: None, said: false, base: r.at.filter(|_| r.again != Again::No) });
         true
     }
     pub fn remove(&mut self, id: u32) { self.all.retain(|t| t.id != id) }
@@ -167,13 +180,19 @@ impl Tasks {
     pub fn check(&mut self, id: u32, now: i64) {
         let Some(t) = self.all.iter_mut().find(|t| t.id == id) else { return };
         if t.done.take().is_some() { return }
-        match (t.again, t.at) { (Again::No, _) | (_, None) => t.done = Some(now), (g, Some(at)) => { (t.at, t.said) = (Some(next(at, g, now)), false) } }
+        match (t.again, t.at) { (Again::No, _) | (_, None) => t.done = Some(now), (g, Some(at)) => { (t.at, t.said) = (Some(next(t.base.unwrap_or(at), g, now.max(at))), false) } }
     }
     /// Said again a little later.
     pub fn later(&mut self, id: u32, at: i64) { if let Some(t) = self.all.iter_mut().find(|t| t.id == id) { (t.at, t.whole, t.said) = (Some(at), false, false) } }
     /// Those that have to be said now. What was missed while the computer was off is said once.
     pub fn due(&mut self, now: i64) -> Vec<Task> {
         let mut out = vec![];
+        // One that comes again does so also when nobody said that the last one was done.
+        for t in self.all.iter_mut().filter(|t| t.done.is_none() && t.again != Again::No) {
+            let Some(at) = t.at.filter(|a| *a <= now) else { continue };
+            let last = last(t.base.unwrap_or(at), t.again, now);
+            if last > at { (t.at, t.said) = (Some(last), false) }
+        }
         for t in self.all.iter_mut().filter(|t| t.done.is_none() && !t.said && t.at.is_some_and(|a| a <= now)) { t.said = true; out.push(t.clone()) }
         out
     }
@@ -191,6 +210,13 @@ impl Tasks {
         (v, n)
     }
     pub fn left(&self) -> usize { self.all.iter().filter(|t| t.done.is_none()).count() }
+}
+/// The last time until now.
+fn last(at: i64, g: Again, now: i64) -> i64 {
+    let step = match g { Again::Day => 1440, Again::Week => 10080, _ => 0 };
+    if step > 0 { return at + step * (now - at).div_euclid(step).max(0) }
+    let mut t = at;
+    loop { let n = next(at, g, t); if n > now || n <= t { return t } t = n }
 }
 /// The next time after now.
 fn next(at: i64, g: Again, now: i64) -> i64 {
@@ -210,18 +236,20 @@ mod tests {
     fn hebrew_words() {
         for (s, text, at) in [
             ("מחר ב-9 להתקשר למוסך", "להתקשר למוסך", "24.12 9:00"), ("לקנות חלב", "לקנות חלב", ""), ("לקנות 3 חלב", "לקנות 3 חלב", ""), ("לשלם ארנונה מחר", "לשלם ארנונה", "24.12"),
-            ("להתקשר לאמא ב9 בערב", "להתקשר לאמא", "23.12 21:00"), ("ב-9 לצאת", "לצאת", "24.12 9:00"), ("ב-16:30 לצאת", "לצאת", "23.12 16:30"), ("ביום שלישי מתנה לאבא", "מתנה לאבא", "29.12"),
+            ("להתקשר לאמא ב9 בערב", "להתקשר לאמא", "23.12 21:00"), ("ב-9 לצאת", "לצאת", "23.12 21:00"), ("ב-11 לצאת", "לצאת", "23.12 11:00"), ("ב-09:00 לצאת", "לצאת", "24.12 9:00"), ("ב-5 לאסוף את נועם", "לאסוף את נועם", "23.12 17:00"), ("מחר ב-4 רופא", "רופא", "24.12 16:00"), ("מחר ב-5 בבוקר טיסה", "טיסה", "24.12 5:00"), ("הערב ב-9 סרט", "סרט", "23.12 21:00"), ("מחר בערב ב-8:30 סרט", "סרט", "24.12 20:30"), ("ב-2 בלילה מונית", "מונית", "24.12 2:00"), ("היום ב-7 כושר", "כושר", "23.12 19:00"), ("ב-16:30 לצאת", "לצאת", "23.12 16:30"), ("ביום שלישי מתנה לאבא", "מתנה לאבא", "29.12"),
             ("יום רביעי בשעה 8 רופא", "רופא", "30.12 8:00"), ("בעוד 10 דקות להוציא מהתנור", "להוציא מהתנור", "23.12 10:48"), ("בעוד שעה לצאת", "לצאת", "23.12 11:38"), ("בעוד שעתיים לצאת", "לצאת", "23.12 12:38"), ("בעוד חצי שעה לצאת", "לצאת", "23.12 11:08"),
             ("מחרתיים בצהריים לאכול עם תמר", "לאכול עם תמר", "25.12 12:00"), ("הערב לנוח", "לנוח", "23.12 19:00"), ("ב-3.1 לחדש דרכון", "לחדש דרכון", "3.1"), ("24/12 טיסה", "טיסה", "24.12"), ("עוד חלב", "עוד חלב", ""), ("בשבת לנוח", "לנוח", "26.12"), ("לסיים פרק 9", "לסיים פרק 9", ""),
         ] { let g = r(s); assert_eq!((g.0.as_str(), g.1.as_str()), (text, at), "{s}") }
         assert_eq!(r("כל יום ב-8 כדור"), ("כדור".into(), "24.12 8:00".into(), Again::Day));
+        assert_eq!(r("כל בוקר ב-5 ריצה"), ("ריצה".into(), "24.12 5:00".into(), Again::Day));
+        assert_eq!(r("כל ערב ב-8 לקרוא"), ("לקרוא".into(), "23.12 20:00".into(), Again::Day));
         assert_eq!(r("כל שבוע להשקות את העציצים"), ("להשקות את העציצים".into(), "24.12".into(), Again::Week));
         assert_eq!(r("כל יום ראשון ב-20:00 לזרוק זבל"), ("לזרוק זבל".into(), "27.12 20:00".into(), Again::Week));
         assert_eq!(r("כל יום רביעי ב-20:00 לזרוק זבל"), ("לזרוק זבל".into(), "23.12 20:00".into(), Again::Week));
     }
     #[test]
     fn english_words() {
-        for (s, text, at) in [("call the garage tomorrow at 9", "call the garage", "24.12 9:00"), ("tomorrow at 9:30 pm call mum", "call mum", "24.12 21:30"), ("buy milk", "buy milk", ""), ("in 10 minutes tea", "tea", "23.12 10:48"), ("put it in a box", "put it in a box", ""), ("pay on friday", "pay", "25.12"), ("lunch at noon", "lunch", "23.12 12:00"), ("meet at 5pm", "meet", "23.12 17:00")] { let g = r(s); assert_eq!((g.0.as_str(), g.1.as_str()), (text, at), "{s}") }
+        for (s, text, at) in [("call the garage tomorrow at 9", "call the garage", "24.12 9:00"), ("tomorrow at 9:30 pm call mum", "call mum", "24.12 21:30"), ("buy milk", "buy milk", ""), ("in 10 minutes tea", "tea", "23.12 10:48"), ("put it in a box", "put it in a box", ""), ("pay on friday", "pay", "25.12"), ("lunch at noon", "lunch", "23.12 12:00"), ("meet at 5pm", "meet", "23.12 17:00"), ("meet at 5", "meet", "23.12 17:00"), ("tomorrow at 5 am flight", "flight", "24.12 5:00"), ("tonight at 9 film", "film", "23.12 21:00")] { let g = r(s); assert_eq!((g.0.as_str(), g.1.as_str()), (text, at), "{s}") }
         assert_eq!(r("every monday at 8 gym"), ("gym".into(), "28.12 8:00".into(), Again::Week));
         for s in ["", "   ", "ב-", "ב-99", "כל", "בעוד", "24.13", "31.2 x", "״״", "at at at 9 9 9 9"] { read(s, now()); }
     }
@@ -246,6 +274,27 @@ mod tests {
         assert_eq!(t.all.len(), 3);
         t.remove(4);
         assert_eq!(Tasks::read(&format!("{}\nrubbish\n1\t2", t.text())), t);
+    }
+    #[test]
+    fn what_comes_again_keeps_its_hour() {
+        let mut t = Tasks::default();
+        assert!(t.add("כל יום ב-10:40 כדור", now()));
+        assert_eq!(t.due(now() + 2).len(), 1);
+        t.later(1, now() + 12);
+        assert_eq!(Tasks::read(&t.text()), t);
+        assert_eq!((t.due(now() + 11).len(), t.due(now() + 12).len()), (0, 1));
+        t.check(1, now() + 13);
+        assert_eq!((t.all[0].at, t.all[0].said), (Some(now() + 2 + 1440), false), "putting it off once does not move it for ever");
+        // Nobody says that it was done, and the computer is off for a while: each time that comes is said, but only the last of those missed.
+        assert_eq!((t.due(now() + 2 + 1440).len(), t.due(now() + 2 + 1441).len(), t.due(now() + 2 + 2 * 1440).len(), t.due(now() + 9 + 6 * 1440).len()), (1, 0, 1, 1));
+        assert_eq!(t.all[0].at, Some(now() + 2 + 6 * 1440));
+        // Done before its time: the one after it is next.
+        t.check(1, now() + 6 * 1440 + 9);
+        t.check(1, now() + 6 * 1440 + 10);
+        assert_eq!(t.all[0].at, Some(now() + 2 + 8 * 1440));
+        let mut t = Tasks { all: vec![Task { id: 1, text: "rent".into(), at: Some(Date { y: 2027, m: 1, d: 31 }.days() * 1440 + 540), base: Some(Date { y: 2027, m: 1, d: 31 }.days() * 1440 + 540), again: Again::Month, ..Default::default() }] };
+        let days: Vec<_> = (0..4).map(|_| { let a = t.all[0].at.unwrap(); t.check(1, a); let d = Date::of(a.div_euclid(1440)); (d.d, d.m) }).collect();
+        assert_eq!(days, [(31, 1), (28, 2), (31, 3), (30, 4)], "a short month does not cut the others");
     }
     #[test]
     fn months_and_labels() {

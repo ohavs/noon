@@ -62,6 +62,8 @@ impl Book {
         let (a, b) = (day * 1440, (day + 1) * 1440);
         let mut v: Vec<_> = self.events.iter().filter(|(_, e)| e.start < b && (e.end > a || e.start >= a)).collect();
         v.sort_by_key(|(_, e)| (!(e.whole || e.start < a && e.end >= b), e.start));
+        // The same meeting in two calendars is one meeting.
+        v.dedup_by(|x, kept| { let same = (x.1.start, x.1.end, &x.1.title) == (kept.1.start, kept.1.end, &kept.1.title); if same && kept.1.link.is_none() { *kept = *x } same });
         v
     }
     pub fn busy(&self, day: i64) -> bool { self.events.iter().any(|(_, e)| e.start < (day + 1) * 1440 && (e.end > day * 1440 || e.start >= day * 1440)) }

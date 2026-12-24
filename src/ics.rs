@@ -85,7 +85,9 @@ impl Rule {
         v.sort_unstable();
         v.dedup();
         if self.pos.is_empty() { return v }
-        self.pos.iter().filter_map(|p| v.get(if *p > 0 { *p as usize - 1 } else { (v.len() as i64 + *p as i64).try_into().ok()? }).copied()).collect()
+        let mut v: Vec<i64> = self.pos.iter().filter_map(|p| v.get(if *p > 0 { *p as usize - 1 } else { (v.len() as i64 + *p as i64).try_into().ok()? }).copied()).collect();
+        v.sort_unstable();
+        v
     }
     /// About how many days a round takes. Never more than it really does.
     fn step(&self) -> i64 { self.every * match self.freq { Freq::Weekly => 7, Freq::Monthly => 28, Freq::Yearly => 365, _ => 1 } }
@@ -137,7 +139,7 @@ struct Raw { uid: u64, start: Option<Stamp>, end: Option<Stamp>, span: Option<i6
 enum In { Other, Event, Alarm, Zone, Shift }
 
 /// `offset`: how many minutes the user's own clock is ahead of Greenwich, at a minute counted there.
-pub struct Reader<'a> { from: i64, to: i64, offset: &'a dyn Fn(i64) -> i64, line: Vec<u8>, ended: bool, zones: Vec<Zone>, raw: Raw, at: In, found: Vec<(u64, i64, bool, Event)>, moved: Vec<(u64, i64)>, seen: bool,
+pub struct Reader<'a> { from: i64, to: i64, offset: &'a dyn Fn(i64) -> i64, line: Vec<u8>, ended: bool, zones: Vec<Zone>, raw: Raw, at: In, found: Vec<(u64, i64, bool, Event)>, moved: Vec<(u64, i64)>, seen: bool, whole: bool,
     /// The name the calendar gives itself.
     pub name: String }
 
@@ -173,7 +175,7 @@ pub fn joinable(u: &str) -> bool {
 
 impl<'a> Reader<'a> {
     /// Keeps what touches the time between the two, on the user's own clock.
-    pub fn new(from: i64, to: i64, offset: &'a dyn Fn(i64) -> i64) -> Self { Self { from, to, offset, line: vec![], ended: false, zones: vec![], raw: Raw::default(), at: In::Other, found: vec![], moved: vec![], seen: false, name: String::new() } }
+    pub fn new(from: i64, to: i64, offset: &'a dyn Fn(i64) -> i64) -> Self { Self { from, to, offset, line: vec![], ended: false, zones: vec![], raw: Raw::default(), at: In::Other, found: vec![], moved: vec![], seen: false, whole: false, name: String::new() } }
     pub fn feed(&mut self, bytes: &[u8]) {
         for b in bytes {
             // A line goes on when the next one begins with a space.
@@ -185,7 +187,8 @@ impl<'a> Reader<'a> {
     pub fn finish(mut self) -> Option<(String, Vec<Event>)> {
         let l = std::mem::take(&mut self.line);
         self.read(&String::from_utf8_lossy(&l));
-        if !self.seen { return None }
+        // Without its last line it broke off on the way: what was read before is better.
+        if !self.seen || !self.whole { return None }
         let moved = self.moved;
         let mut all: Vec<Event> = self.found.into_iter().filter(|f| f.2 || !moved.contains(&(f.0, f.1))).map(|f| f.3).collect();
         all.sort_by(|a, b| (a.start, !a.whole, &a.title).cmp(&(b.start, !b.whole, &b.title)));
@@ -202,6 +205,7 @@ impl<'a> Reader<'a> {
         let zone = || parts.clone().find_map(|p| p.strip_prefix("TZID=")).map(|z| z.trim_matches('"').to_string());
         match (key.as_str(), v) {
             ("BEGIN", "VCALENDAR") => self.seen = true,
+            ("END", "VCALENDAR") => self.whole = true,
             ("BEGIN", "VEVENT") => (self.raw, self.at) = (Raw::default(), In::Event),
             ("BEGIN", "VALARM") if self.at == In::Event => self.at = In::Alarm,
             ("END", "VALARM") if self.at == In::Alarm => self.at = In::Event,
@@ -236,7 +240,9 @@ impl<'a> Reader<'a> {
                         // What was made for this comes before what is found in the words.
                         "X-GOOGLE-CONFERENCE" | "X-MICROSOFT-SKYPETEAMSMEETINGURL" => r.link = meeting(v).or(r.link.take()),
                         "URL" | "DESCRIPTION" => if r.link.is_none() { r.link = meeting(v) },
-                        "STATUS" => r.off = v.eq_ignore_ascii_case("CANCELLED"),
+                        "STATUS" => r.off |= v.eq_ignore_ascii_case("CANCELLED"),
+                        // The user said no. Google gives the calendar the address of whom it belongs to as its name.
+                        "ATTENDEE" => r.off |= self.name.contains('@') && parts.any(|p| p.eq_ignore_ascii_case("PARTSTAT=DECLINED")) && v.rsplit(':').next().is_some_and(|a| a.eq_ignore_ascii_case(&self.name)),
                         _ => {}
                     }
                 }
@@ -324,6 +330,14 @@ mod tests {
     fn some_are_left_out_moved_or_called_off() {
         let e = read("BEGIN:VEVENT\r\nUID:a\r\nDTSTART:20261201T080000Z\r\nDTEND:20261201T090000Z\r\nRRULE:FREQ=WEEKLY\r\nEXDATE:20261208T080000Z\r\nSUMMARY:team\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:a\r\nRECURRENCE-ID:20261215T080000Z\r\nDTSTART:20261216T120000Z\r\nSUMMARY:moved\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:a\r\nRECURRENCE-ID:20261222T080000Z\r\nDTSTART:20261222T080000Z\r\nSTATUS:CANCELLED\r\nEND:VEVENT\r\n", (2026, 12, 1), (2027, 1, 1));
         assert_eq!(e.iter().map(|e| (e.title.as_str(), e.start)).collect::<Vec<_>>(), [("team", at(2026, 12, 1, 10, 0)), ("moved", at(2026, 12, 16, 14, 0)), ("team", at(2026, 12, 29, 10, 0))]);
+    }
+    #[test]
+    fn what_was_declined_or_broke_off() {
+        let e = |who: &str, how: &str| format!("BEGIN:VEVENT\r\nUID:{how}\r\nDTSTART:20261224T080000Z\r\nATTENDEE;CUTYPE=INDIVIDUAL;PARTSTAT={how};CN=\"A: b\":mailto:{who}\r\nSTATUS:CONFIRMED\r\nSUMMARY:{how}\r\nEND:VEVENT\r\n");
+        let read = |t: String| { let zero = |_: i64| 0; let mut r = Reader::new(at(2026, 12, 1, 0, 0), at(2027, 1, 1, 0, 0), &zero); r.feed(t.as_bytes()); r.finish().map(|r| r.1.len()) };
+        let head = "BEGIN:VCALENDAR\r\nX-WR-CALNAME:me@example.com\r\n";
+        assert_eq!(read(format!("{head}{}{}{}END:VCALENDAR\r\n", e("me@example.com", "DECLINED"), e("me@example.com", "ACCEPTED"), e("other@example.com", "DECLINED"))), Some(2));
+        assert_eq!(read(format!("{head}{}", e("me@example.com", "ACCEPTED"))), None, "it broke off");
     }
     #[test]
     fn the_clock_of_another_place() {
