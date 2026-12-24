@@ -5,7 +5,7 @@ param([string]$Exe, [string]$Out)
 $Out = (Resolve-Path $Out).Path
 Add-Type -Namespace N -Name K -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);'
 function Note($what, $value) { "${what}: $value" | Tee-Object "$Out/idle.txt" -Append }
-function Set-Set($k, $v) { $f = "$data\settings.txt"; $t = @(Get-Content $f | Where-Object { $_ -notlike "$k *" }) + "$k $v"; Set-Content $f $t }
+function Set-Set($k, $v) { $f = "$data\settings.txt"; if (!(Test-Path $f)) { Set-Content $f "language he" }; $t = @(Get-Content $f | Where-Object { $_ -notlike "$k *" }) + "$k $v"; Set-Content $f $t }
 function Stop-Noon { [U]::PostMessage([U]::FindWindow('Noon', 'Noon input'), 0x10, 0, 0) | Out-Null; if (!$run.WaitForExit(5000)) { $script:bad += 'it did not close' } }
 function There { $h = [U]::FindWindow('NoonIdle', 'Noon'); $h -ne [IntPtr]::Zero -and [U]::IsWindowVisible($h) }
 # Waits until it comes, or is gone; how long that took.

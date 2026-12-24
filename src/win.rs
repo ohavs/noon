@@ -335,6 +335,8 @@ pub struct Manner { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub by_click:
     pub tape: bool, pub many: bool, pub alone: bool, pub task_key: bool, pub keys: [bool; KEYS.len()],
     /// Whether the batteries of what is connected are wanted, also without a word when something comes or goes.
     pub around: bool,
+    /// Which screen it is on: the one with the mouse, the main one, or the one with the mouse while the others show its line.
+    pub screens: u8,
     /// The order of the pages, what the first one shows, and whether it is always the first to open.
     pub order: noon::model::Order, pub tiles: Tiles, pub home: bool }
 
@@ -343,6 +345,8 @@ pub struct Notch {
     stage: Option<Stage>,
     /// The thin line that is there the rest of the time.
     line: HWND, line_on: bool,
+    /// The screen it is on, and the lines on the other ones: where they are, and for which screen.
+    on: HMONITOR, film: Option<HMONITOR>, others: Vec<(HWND, (f32, i32, i32))>,
     feel: HWND, felt: RECT, cut: bool, plain: bool, sharp: bool, how: Manner,
     pub m: Model, pub d: Data, hits: Vec<Hit>, at: (f32, f32), last_move: Option<(f32, f32)>,
     scale: f32, mid: i32, top: i32, t0: Instant, last: f64, minute: (u16, u16), art: Option<Vec<u8>>, pub cover: u64, tint: Rgba, tag: f32, looks: u32, shown: bool,
@@ -367,7 +371,8 @@ impl Notch {
     pub fn new(how: Manner, plain: bool) -> Result<Self> {
         let (tx, news) = channel();
         let post = Post(tx);
-        let (scale, mid, top) = place();
+        let on = screen_of(how.screens);
+        let (scale, mid, top) = place(on);
         let locks = services::locks().unwrap_or_default();
         let feel = window(w!("Noon input"), WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED, WS_POPUP, None)?;
         let line = window(w!("Noon line"), WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT, WS_POPUP, None)?;
@@ -392,7 +397,7 @@ impl Notch {
             bars: [0.0; crate::listen::BARS], look: how.look, bands: vec![], who: 0, tape: how.tape, pile: Default::default(), sign: None, code: None, copied: false, veil: how.veil, blue: None, around: vec![], light: Spring::new(0.5), turned: None, hushed: false, uses: vec![], sample: false, kit: Default::default(),
         };
         let mut n = Self {
-            stage: None, line, line_on: false, feel, felt: RECT::default(), cut: false, plain, sharp: false, how, m, d, hits: vec![], at: (0.0, -99.0), last_move: None, scale, mid, top, t0: Instant::now(), last: 0.0, minute: (99, 99), art: None, cover: 0, tint: hex(0x8fb4ff, 1.0), tag: 0.0, looks: 0, shown: true,
+            stage: None, line, line_on: false, on, film: None, others: vec![], feel, felt: RECT::default(), cut: false, plain, sharp: false, how, m, d, hits: vec![], at: (0.0, -99.0), last_move: None, scale, mid, top, t0: Instant::now(), last: 0.0, minute: (99, 99), art: None, cover: 0, tint: hex(0x8fb4ff, 1.0), tag: 0.0, looks: 0, shown: true,
             audio, orders: services::music(post.clone()), post, news, lang: services::keyboard().unwrap_or(0), plugged: battery, dirty: true, front: 0, seen: false, beat: 0.0, level: 0.0, quiet: None, gap: None,
             hears: Ears::default(), sound: None, deaf: 0.0, unseen: 0.0, lights: Light::default(), choice: Default::default(), wrote: vec![], turned: false, pressed: None, waits: false, copied_at: None, songs: 0.0, told: None, bright: None, calm_until: 0.0, key_mic: false, mic_free: true,
             lent: false, ears: false, key: false, free: true, mail: vec![],
@@ -408,7 +413,9 @@ impl Notch {
     /// Takes on new settings while it runs.
     pub fn manner(&self) -> Manner { self.how }
     pub fn behave(&mut self, how: Manner) {
+        let moved = self.how.screens != how.screens;
         self.how = how;
+        if moved && !self.lent { let to = screen_of(how.screens); if to != self.on && !to.is_invalid() { self.on = to; self.rebuild() } }
         (self.m.rtl, self.m.pill, self.m.tuck, self.m.by_click, self.m.stay) = (how.rtl, how.pill, how.tuck, how.by_click, how.stay);
         if let Some(s) = &mut self.stage { s.g.rtl = how.rtl }
         (self.d.look, self.d.veil, self.d.tape, self.m.tape) = (how.look, how.veil, how.tape, how.tape);
@@ -443,6 +450,9 @@ impl Notch {
         self.m.aim();
         self.dirty = true;
         self.touch();
+        // The lines of the other screens look like ours.
+        for (h, _) in std::mem::take(&mut self.others) { unsafe { let _ = DestroyWindow(h); } }
+        self.lines();
     }
     /// The colour of what stands out.
     pub fn dye(&mut self, hot: crate::view::Hot) { if self.d.hot != hot { self.d.hot = hot; if !self.asleep() { self.again() } } }
@@ -542,9 +552,36 @@ impl Notch {
         }
         unsafe { let _ = SetWindowPos(self.feel, Some(HWND_TOPMOST), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | if self.m.hidden { SWP_HIDEWINDOW } else { SWP_SHOWWINDOW }); }
     }
+    /// Goes to the screen with the mouse, while there is nothing to see of it but the line.
+    pub fn follow(&mut self) {
+        if self.lent || !self.m.idle() { return }
+        let to = screen_of(self.how.screens);
+        if to == self.on || to.is_invalid() { return }
+        self.on = to;
+        self.rebuild();
+        self.lines();
+    }
+    /// The line on the screens where the island is not.
+    fn lines(&mut self) {
+        let mut want: Vec<_> = if self.how.screens == 2 && self.m.tuck == Tuck::Line && !self.lent { screens().into_iter().filter(|m| *m != self.on && Some(*m) != self.film).map(place).collect() } else { vec![] };
+        self.others.retain(|(h, at)| match want.iter().position(|w| w == at) { Some(i) => { want.swap_remove(i); true } None => { unsafe { let _ = DestroyWindow(*h); } false } });
+        for at in want {
+            let (s, (w, h), y) = (at.0, LINE, if self.m.pill { 3.0 } else { 0.0 });
+            let (pw, ph) = (((w + 24.0) * s).ceil() as usize, ((h + y) * s).ceil() as usize + 1);
+            let mut r = Raster::new(pw, ph);
+            r.path(&shape::notch(0.0, w, h, 2.0, if self.m.pill { -2.0 } else { 1.1 }, y), s, pw as f32 / 2.0, 0.0);
+            let body = r.cover();
+            let made = window(w!("Noon line"), WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT, WS_POPUP, None).and_then(|o| {
+                pixels(o, pw as i32, ph as i32, Some(POINT { x: at.1 - pw as i32 / 2, y: at.2 }), |out| { lay(out, &body, BODY, None); Ok(()) }).inspect_err(|_| unsafe { let _ = DestroyWindow(o); })?;
+                unsafe { let _ = ShowWindow(o, SW_SHOWNA); }
+                Ok(o)
+            });
+            match made { Ok(o) => self.others.push((o, at)), Err(e) => crate::app::log(&format!("line: {e:?}")) }
+        }
+    }
     /// Starts drawing anew, wherever the screen is now.
     pub fn rebuild(&mut self) {
-        (self.scale, self.mid, self.top) = place();
+        (self.scale, self.mid, self.top) = place(self.on);
         self.stage = None;
         for s in &mut self.d.shots { s.art = None }
         for b in &mut self.d.bands { b.art = None }
@@ -612,7 +649,7 @@ impl Notch {
     /// Size of the body as it wants to be, and where it hangs: size of a unit, middle and top.
     pub fn body(&self) -> (f32, f32) { (self.m.w.t, self.m.h.t) }
     pub fn stand(&self) -> (f32, i32, i32) { (self.scale, self.mid, self.top) }
-    fn mine(&self) -> impl Iterator<Item = HWND> { self.stage.as_ref().map(|s| s.c.hwnd).into_iter().chain([self.line, self.feel]) }
+    fn mine(&self) -> impl Iterator<Item = HWND> { self.stage.as_ref().map(|s| s.c.hwnd).into_iter().chain([self.line, self.feel]).chain(self.others.iter().map(|o| o.0)) }
     /// Above every other window.
     pub fn climb(&self) { for w in self.mine() { unsafe { let _ = SetWindowPos(w, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER); } } }
     /// Seen by the user as always, but not by the screenshot that is taken now.
@@ -757,7 +794,7 @@ impl Notch {
             }
             Ev::Beat => self.beat(now),
             Ev::Near => self.near(now, false),
-            Ev::Screen => if place() != (self.scale, self.mid, self.top) { self.rebuild() },
+            Ev::Screen => { self.on = screen_of(self.how.screens); if place(self.on) != (self.scale, self.mid, self.top) { self.rebuild() } self.lines() }
             _ => {}
         }
         self.dirty |= self.m.moving(now) || was != (self.m.view, self.m.hidden, self.m.low());
@@ -945,7 +982,10 @@ impl Notch {
                 // Another window may have climbed above us.
                 if !self.lent { self.climb() }
             }
-            let full = self.lent || !self.m.stays && now > self.above && fullscreen(h);
+            self.follow();
+            let filled = filled(h);
+            if self.how.screens == 2 && filled != self.film { self.film = filled; self.lines() }
+            let full = self.lent || !self.m.stays && now > self.above && filled == Some(self.on);
             if full != self.m.hidden {
                 self.m.hidden = full;
                 let mut r = RECT::default();
@@ -1212,10 +1252,19 @@ impl Notch {
 
 fn cursor() -> POINT { let mut p = POINT::default(); let _ = unsafe { GetCursorPos(&mut p) }; p }
 fn has(r: &RECT, p: POINT) -> bool { p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom }
-/// Scale, centre and top of the main screen.
-fn place() -> (f32, i32, i32) {
+fn main_screen() -> HMONITOR { unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) } }
+/// The screen the island belongs on now.
+fn screen_of(which: u8) -> HMONITOR { if which == 1 { main_screen() } else { unsafe { MonitorFromPoint(cursor(), MONITOR_DEFAULTTONEAREST) } } }
+/// Every screen there is.
+pub fn screens() -> Vec<HMONITOR> {
+    extern "system" fn each(m: HMONITOR, _: HDC, _: *mut RECT, p: LPARAM) -> windows::core::BOOL { unsafe { (*(p.0 as *mut Vec<HMONITOR>)).push(m) } true.into() }
+    let mut v: Vec<HMONITOR> = vec![];
+    let _ = unsafe { EnumDisplayMonitors(None, None, Some(each), LPARAM(&raw mut v as isize)) };
+    v
+}
+/// Scale, centre and top of a screen.
+fn place(m: HMONITOR) -> (f32, i32, i32) {
     unsafe {
-        let m = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
         let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
         let _ = GetMonitorInfoW(m, &mut i);
         let (mut x, mut y) = (96, 96);
@@ -1242,8 +1291,8 @@ pub fn room(h: HWND) -> RECT {
         r
     }
 }
-/// A film, a game or a presentation covers the main screen. The desktop itself does not count.
-fn fullscreen(h: HWND) -> bool { unsafe { covers(h) && MonitorFromWindow(h, MONITOR_DEFAULTTONULL) == MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) } }
+/// The screen that a film, a game or a presentation covers. The desktop itself does not count.
+fn filled(h: HWND) -> Option<HMONITOR> { covers(h).then(|| unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONULL) }) }
 /// The windows of programs that can be seen now, the front one first.
 pub fn windows() -> Vec<isize> {
     unsafe extern "system" fn each(h: HWND, p: LPARAM) -> windows::core::BOOL {
@@ -1293,6 +1342,8 @@ pub fn run(n: &mut Notch, mut other: impl FnMut(&mut Notch, &[Ev]) -> Option<f64
             }
         }
         let ev = noted();
+        // What opens by a key opens where the mouse is.
+        if ev.iter().any(|e| matches!(e, Ev::Hotkey(_))) { n.follow() }
         for e in &ev { if matches!(e, Ev::Quit) { return Ok(()) } n.on(*e) }
         n.hear();
         // What the rest of the program made of it has to be seen too, right away and also when nothing on the way there moves.

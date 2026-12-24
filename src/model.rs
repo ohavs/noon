@@ -245,6 +245,8 @@ impl Model {
     pub fn is_open(&self) -> bool { matches!(self.view, View::Page(_)) }
     /// Out of the way: only the line, or nothing.
     pub fn low(&self) -> bool { self.tuck != Tuck::Full && matches!(self.view, View::Rest(_)) && !self.inside && self.up.is_none() }
+    /// Nothing is shown and nobody is on it: it may as well be somewhere else.
+    pub fn idle(&self) -> bool { matches!(self.view, View::Rest(_)) && !self.inside && self.up.is_none() && !self.drag }
     /// Comes down for a moment to show what plays.
     pub fn peek(&mut self, secs: f64, now: f64) { if !self.is_open() && !self.hidden { self.up = Some(now + secs); self.aim() } }
     /// Be where it should be, without a flight there.

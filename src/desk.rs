@@ -35,6 +35,9 @@ impl Pic {
     pub fn scene(self) -> Option<&'static scene::Scene> { match self { Self::Own => None, Self::Scene(id) => scene::scene(id) } }
     /// The same, with the user's own wallpaper as one of them.
     pub fn any(self) -> &'static scene::Scene { self.scene().unwrap_or(&scene::WINDOWS) }
+    /// As it is kept in a file.
+    pub fn word(self) -> &'static str { match self { Self::Own => "own", Self::Scene(id) => id } }
+    pub fn read(w: &str) -> Option<Self> { if w == "own" { Some(Self::Own) } else { scene::scene(w).map(|s| Self::Scene(s.id)) } }
     pub fn of(s: &'static scene::Scene) -> Self { if s.is_windows() { Self::Own } else { Self::Scene(s.id) } }
 }
 /// Still: a few plain windows, no graphics card, almost no memory. Moving: near and far things follow the mouse, at the price of keeping the card awake.
@@ -320,7 +323,7 @@ impl Ours { fn new() -> Self { OURS.fetch_add(1, Ordering::SeqCst); Self } }
 impl Drop for Ours { fn drop(&mut self) { unsafe { SendMessageW(keeper(), REST, None, None); } OURS.fetch_sub(1, Ordering::SeqCst); } }
 
 /// The desktop behind the icons, one way or the other, and proof that it really shows.
-pub struct Layer { pub way: Way, pub place: Place, body: Body, pub verdict: Option<f32>, check_at: f64, tries: u32, looks: u32, expect: Vec<(POINT, u32)>, origin: POINT, replaced: bool }
+pub struct Layer { pub way: Way, pub place: Place, body: Body, pub verdict: Option<f32>, check_at: f64, tries: u32, looks: u32, expect: Vec<(POINT, u32)>, origin: POINT, area: RECT, replaced: bool }
 enum Body { Still(Still), Moving(Box<Moving>) }
 impl Drop for Layer {
     fn drop(&mut self) {
@@ -328,24 +331,23 @@ impl Drop for Layer {
             let _ours = Ours::new();
             for h in self.windows() { close(h) }
             if self.replaced { return }
-            let _ = RedrawWindow(Some(self.place.parent), None, None, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+            let _ = RedrawWindow(Some(self.place.parent), Some(&self.area), None, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
         }
     }
 }
 /// What every way gets to work with.
 pub struct Room { pub place: Place, origin: POINT, at: POINT, direct: std::cell::Cell<bool> }
 impl Room {
-    pub fn find() -> Result<Self> {
+    /// `origin`: the corner of the screen it is about.
+    pub fn find(origin: POINT) -> Result<Self> {
         unsafe {
             let place = find_place().ok_or_else(|| { crate::app::log("no desktop window was found"); windows::core::Error::from_hresult(windows::Win32::Foundation::E_FAIL) })?;
-            let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-            let _ = GetMonitorInfoW(MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY), &mut mi);
-            let origin = POINT { x: mi.rcMonitor.left, y: mi.rcMonitor.top };
             let mut at = [origin];
             MapWindowPoints(None, Some(place.parent), &mut at);
             Ok(Self { direct: std::cell::Cell::new(place.raised && crate::app::build() >= 26100), place, origin, at: at[0] })
         }
     }
+    fn area(&self, size: (f32, f32)) -> RECT { RECT { left: self.at.x, top: self.at.y, right: self.at.x + size.0 as i32, bottom: self.at.y + size.1 as i32 } }
     /// A window that takes no part in anything, right below the icons and above whatever was put there before. Place and size are on our screen.
     fn window(&self, ex: WINDOW_EX_STYLE, r: (i32, i32, i32, i32)) -> Result<HWND> {
         let mut m = Make { ex, r: (self.at.x + r.0, self.at.y + r.1, r.2, r.3), parent: self.place.parent, widget: None, made: Err(E_FAIL.into()) };
@@ -642,18 +644,20 @@ impl Moving {
 }
 
 impl Layer {
-    pub fn still(ready: Option<(&'static scene::Scene, Look, Ready)>, size: (f32, f32), unit: f32, doc: Desk, he: bool, time: (u16, u16), date: Date, dye: (bool, Option<Tone>), now: f64) -> Result<Self> {
+    pub fn still(ready: Option<(&'static scene::Scene, Look, Ready)>, (origin, size): (POINT, (f32, f32)), unit: f32, doc: Desk, he: bool, time: (u16, u16), date: Date, dye: (bool, Option<Tone>), now: f64) -> Result<Self> {
         let _ours = Ours::new();
         let mut expect = vec![];
-        let s = Still::new(Room::find()?, ready, size, unit, doc, he, time, date, dye, &mut expect)?;
+        let s = Still::new(Room::find(origin)?, ready, size, unit, doc, he, time, date, dye, &mut expect)?;
         let place = s.room.place.clone();
-        Ok(Self { way: Way::Still, origin: s.room.origin, place, body: Body::Still(s), verdict: None, check_at: now + 1.2, tries: 0, looks: 0, expect, replaced: false })
+        let area = s.room.area(size);
+        Ok(Self { area, way: Way::Still, origin: s.room.origin, place, body: Body::Still(s), verdict: None, check_at: now + 1.2, tries: 0, looks: 0, expect, replaced: false })
     }
     pub fn moving(p: Painter, now: f64) -> Result<Self> {
         let _ours = Ours::new();
-        let room = Room::find()?;
+        let room = Room::find(POINT::default())?;
+        let f = p.plan.frame;
         let m = Moving::new(p, &room)?;
-        Ok(Self { way: Way::Moving, origin: room.origin, place: room.place, body: Body::Moving(Box::new(m)), verdict: None, check_at: now + 1.2, tries: 0, looks: 0, expect: vec![], replaced: false })
+        Ok(Self { area: room.area((f.sw, f.sh)), way: Way::Moving, origin: room.origin, place: room.place, body: Body::Moving(Box::new(m)), verdict: None, check_at: now + 1.2, tries: 0, looks: 0, expect: vec![], replaced: false })
     }
     /// Goes away under the one that took its place, without a glimpse of the wallpaper in between.
     pub fn leave(mut self, new: &Layer) { let _ours = Ours::new(); self.replaced = true; drop(self); for h in new.windows() { unsafe { let _ = ValidateRect(Some(h), None); } } }

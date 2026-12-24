@@ -18,6 +18,7 @@ use crate::win::{self, Ev, Item, Manner, Notch};
 use crate::board::{Wall, Wish};
 use crate::card::{self, Answer, Ask};
 use crate::idle::Idle;
+use crate::screens::{Sides, Style};
 use noon::vigil::{AFTER, LOOKS};
 use crate::game::{self, Watch};
 use crate::picture::{self, Cut, Ready};
@@ -91,15 +92,18 @@ pub struct Settings { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub click: 
     pub wait: bool, pub wait_after: u8, pub wait_look: u8, pub wait_moves: bool,
     /// The order of the pages and which are hidden, what the first one shows, and whether the island always begins there.
     pub order: Order, pub tiles: Tiles, pub home: bool,
+    /// Which screen the island is on: the one with the mouse, only the main one, or on all.
+    pub screens: u8,
     /// The widgets on the desktop. What the colour of the wallpaper reaches: them and the island, only them, nothing; and whether the big clock too.
     pub wall: bool, pub hue: u8, pub hue_clock: bool }
-impl Default for Settings { fn default() -> Self { Self { rtl: true, pill: false, tuck: Tuck::Line, click: false, volume: true, lang: true, caps: true, num: true, power: true, song: true, stay: 1, game: true, desk: true, pic: Pic::Scene("dawn"), last: "dawn", follow: false, motion: false, auto: true, card: false, large: false, sight: 1, shots: true, shot_key: true, shot_file: false, toasts: true, veil: false, hush: false, blue: true, light: true, mic: true, uses: true, bars: 0, tape: false, many: true, alone: false, wheels: [0; 2], shelf: true, list: false, peek: true, turn: true, phone: true, clips: true, clips_stay: true, mixer: true, cal: true, week: false, meet: true, todo: true, todo_key: true, mind: true, sky: true, wet: true, heb: true, rests: true, eve: false, screen: true, breaks: 0, gauge: true, water: false, goal: 8, drink: false, money: false, find: true, seeks: [true; 5], hue_key: true, notes: true, note_key: true, prompt: false, prompt_key: true, unseen: true, wait: false, wait_after: 0, wait_look: 0, wait_moves: true, order: Order::default(), tiles: Tiles::default(), home: false, wall: false, hue: 0, hue_clock: false } } }
+impl Default for Settings { fn default() -> Self { Self { rtl: true, pill: false, tuck: Tuck::Line, click: false, volume: true, lang: true, caps: true, num: true, power: true, song: true, stay: 1, game: true, desk: true, pic: Pic::Scene("dawn"), last: "dawn", follow: false, motion: false, auto: true, card: false, large: false, sight: 1, shots: true, shot_key: true, shot_file: false, toasts: true, veil: false, hush: false, blue: true, light: true, mic: true, uses: true, bars: 0, tape: false, many: true, alone: false, wheels: [0; 2], shelf: true, list: false, peek: true, turn: true, phone: true, clips: true, clips_stay: true, mixer: true, cal: true, week: false, meet: true, todo: true, todo_key: true, mind: true, sky: true, wet: true, heb: true, rests: true, eve: false, screen: true, breaks: 0, gauge: true, water: false, goal: 8, drink: false, money: false, find: true, seeks: [true; 5], hue_key: true, notes: true, note_key: true, prompt: false, prompt_key: true, unseen: true, screens: 0, wait: false, wait_after: 0, wait_look: 0, wait_moves: true, order: Order::default(), tiles: Tiles::default(), home: false, wall: false, hue: 0, hue_clock: false } } }
 /// The colour of Windows' own wallpaper: which picture it is of, whether to look which one shows now, and the one that is being read; and what was done with the colour last.
 #[derive(Default)]
 struct Dye { own: Option<Tone>, of: String, look: bool, minute: u16, asks: Option<std::sync::mpsc::Receiver<Tone>>, done: Option<(u8, bool, Option<Tone>)> }
 /// How large backgrounds are shown to choose from in the large window.
 const SIZES: [&str; 3] = ["small", "middle", "large"];
 /// What the wheel can do over the island.
+const SCREENS: [&str; 3] = ["mouse", "main", "all"];
 const WHEELS: [&str; 4] = ["volume", "light", "song", "none"];
 /// How the bars of the music look.
 const HUES: [&str; 3] = ["all", "widgets", "none"];
@@ -173,6 +177,7 @@ impl Settings {
                 "teleprompter-key" => s.prompt_key = on,
                 "teleprompter-unseen" => s.unseen = on,
                 "waiting" => s.wait = v == "on",
+                "screen" => s.screens = SCREENS.iter().position(|w| *w == v).unwrap_or(0) as u8,
                 "waiting-after" => s.wait_after = v.parse().ok().and_then(|m: u8| AFTER.iter().position(|a| *a == m)).unwrap_or(0) as u8,
                 "waiting-look" => s.wait_look = LOOKS.iter().position(|l| *l == v).unwrap_or(0) as u8,
                 "waiting-moves" => s.wait_moves = on,
@@ -208,7 +213,7 @@ impl Settings {
         let (order, tiles, seeks, breaks) = (self.order.text(), self.tiles.text(), noon::find::write(&self.seeks), if self.breaks == 0 { "off".to_string() } else { self.breaks.to_string() });
         [
             ("language", if self.rtl { "he" } else { "en" }), ("shape", if self.pill { "pill" } else { "attached" }), ("rest", match self.tuck { Tuck::Line => "line", Tuck::Gone => "hidden", Tuck::Full => "full" }), ("opens", if self.click { "click" } else { "hover" }),
-            ("waiting", on(self.wait)), ("waiting-after", &after), ("waiting-look", LOOKS[(self.wait_look as usize).min(2)]), ("waiting-moves", on(self.wait_moves)),
+            ("screen", SCREENS[(self.screens as usize).min(2)]), ("waiting", on(self.wait)), ("waiting-after", &after), ("waiting-look", LOOKS[(self.wait_look as usize).min(2)]), ("waiting-moves", on(self.wait_moves)),
             ("wheel", WHEELS[self.wheels[0].min(3) as usize]), ("ctrl-wheel", WHEELS[self.wheels[1].min(3) as usize]),
             ("messages", on(self.toasts)), ("messages-hidden", on(self.veil)), ("messages-only-here", on(self.hush)), ("music-look", if self.tape { "cassette" } else { "cover" }), ("players", on(self.many)), ("players-alone", on(self.alone)), ("bluetooth", on(self.blue)), ("brightness", on(self.light)), ("microphone", on(self.mic)), ("camera", on(self.uses)), ("shelf", on(self.shelf)), ("shelf-look", if self.list { "list" } else { "cards" }), ("peek", on(self.peek)), ("convert", on(self.turn)), ("phone", on(self.phone)), ("copies", on(self.clips)), ("copies-stay", on(self.clips_stay)), ("program-sound", on(self.mixer)), ("calendar", on(self.cal)), ("calendar-look", if self.week { "week" } else { "month" }), ("meetings", on(self.meet)), ("tasks", on(self.todo)), ("task-key", on(self.todo_key)), ("reminders", on(self.mind)), ("weather", on(self.sky)), ("rain", on(self.wet)), ("hebrew-calendar", on(self.heb)), ("rest-times", on(self.rests)), ("rest-word", on(self.eve)), ("screen-time", on(self.screen)), ("rest-after", &breaks), ("load", on(self.gauge)), ("water", on(self.water)), ("cups", &cups), ("water-word", on(self.drink)), ("expenses", on(self.money)), ("search", on(self.find)), ("search-in", &seeks), ("pick-colour", on(self.hue_key)), ("notes", on(self.notes)), ("note-key", on(self.note_key)), ("teleprompter", on(self.prompt)), ("teleprompter-key", on(self.prompt_key)), ("teleprompter-unseen", on(self.unseen)), ("pages", &order), ("home", &tiles), ("always-home", on(self.home)), ("music-bars", BARS[self.bars.min(3) as usize]),
             ("volume", on(self.volume)), ("keyboard", on(self.lang)), ("caps", on(self.caps)), ("num", on(self.num)), ("stay", ["short", "usual", "long"][self.stay as usize]), ("power", on(self.power)), ("song", on(self.song)), ("game", on(self.game)),
@@ -216,7 +221,7 @@ impl Settings {
         ].iter().map(|(k, v)| format!("{k} {v}\n")).collect()
     }
     fn write(&self) { keep("settings.txt", &self.text()) }
-    fn manner(&self) -> Manner { Manner { rtl: self.rtl, pill: self.pill, tuck: self.tuck, by_click: self.click, volume: self.volume, lang: self.lang, caps: self.caps, num: self.num, power: self.power, song: self.song, stay: [0.65, 1.0, 1.9][self.stay as usize], toasts: self.toasts, veil: self.veil, blue: self.blue, light: self.light, mic: self.mic, uses: self.uses, look: self.bars, tape: self.tape, many: self.many, alone: self.alone, wheels: self.wheels, pages: PAGES.iter().chain([&Page::Find]).filter(|p| self.there(**p)).fold(0, |n, p| n | 1 << *p as u32), tools: [self.shelf, self.clips, self.mixer], list: self.list, phone: self.shelf && self.phone, task_key: self.todo_key, keys: [self.hue_key, self.notes && self.note_key, self.prompt && self.prompt_key], order: self.order, tiles: self.tiles, home: self.home, around: false } }
+    fn manner(&self) -> Manner { Manner { rtl: self.rtl, pill: self.pill, tuck: self.tuck, by_click: self.click, volume: self.volume, lang: self.lang, caps: self.caps, num: self.num, power: self.power, song: self.song, stay: [0.65, 1.0, 1.9][self.stay as usize], toasts: self.toasts, veil: self.veil, blue: self.blue, light: self.light, mic: self.mic, uses: self.uses, look: self.bars, tape: self.tape, many: self.many, alone: self.alone, wheels: self.wheels, pages: PAGES.iter().chain([&Page::Find]).filter(|p| self.there(**p)).fold(0, |n, p| n | 1 << *p as u32), tools: [self.shelf, self.clips, self.mixer], list: self.list, phone: self.shelf && self.phone, task_key: self.todo_key, keys: [self.hue_key, self.notes && self.note_key, self.prompt && self.prompt_key], order: self.order, tiles: self.tiles, home: self.home, screens: self.screens, around: false } }
     /// The switch of a page that can be left out.
     /// Whether a page is wanted at all.
     pub fn there(&self, p: Page) -> bool { match p { Page::Shelf => self.shelf, Page::Clips => self.clips, Page::Sound => self.mixer, Page::Cal => self.cal, Page::Todo => self.todo, Page::Sky => self.sky, Page::Notes => self.notes, Page::Read => self.prompt, Page::Find => self.find, Page::Used => self.screen || self.gauge, Page::Tally => self.water || self.money, _ => true } }
@@ -246,7 +251,8 @@ struct App {
     /// The background editor, and screenshots.
     easel: Option<Easel>, shots: Shots, tools: Tools, day: Day, used: Used, tally: Tally,
     /// Until when a second click deletes the expenses, and whether they were just put in a file.
-    sure: f64, saved: f64, seek: Seek, aim: Aim, pad: Write, read: Read, peer: Peer, wall: Wall, dye: Dye, idle: Idle,
+    sure: f64, saved: f64, seek: Seek, aim: Aim, pad: Write, read: Read, peer: Peer, wall: Wall, dye: Dye, idle: Idle, sides: Sides, /// The screen the settings are about; 0 is the main one.
+    aimed: u32, seen: Vec<crate::screens::Screen>,
     /// Why the link that was pasted is of no use.
     why: Option<&'static str>,
     /// A background being fetched and drawn aside, when to try again after it failed, and what the layer was made from.
@@ -293,7 +299,7 @@ impl App {
         self.set.pic = pic;
         self.into = if pic == Pic::Own && self.set.follow { self.into = None; self.deep() } else { None };
         (self.look, self.doc) = picture::read(self.pic().any(), &self.doc);
-        match pic { Pic::Scene(id) => self.set.last = id, Pic::Own => picture::forget() }
+        match pic { Pic::Scene(id) => self.set.last = id, Pic::Own => picture::forget(0) }
     }
     fn stands(&self) -> (Pic, Look, bool) { (self.pic(), self.look, self.pic().scene().is_some_and(|s| s.moon_first(&self.look, clock_x(&self.doc)))) }
     /// Brings the desktop up to date: only the letters when the picture is still the same.
@@ -304,14 +310,22 @@ impl App {
     }
     /// Fetches and draws a background aside. The desktop stays as it is until that is done.
     fn prepare(&mut self, still: Option<Cut>) {
-        if let (Some(s), None) = (self.pic().scene(), &self.job) { self.job = Some(picture::prepare(s, self.look, clock_x(&self.doc), still)) }
+        if let (Some(s), None) = (self.pic().scene(), &self.job) { self.job = Some(picture::prepare(s, self.look, clock_x(&self.doc), still, 0)) }
     }
+    /// The other screens, as soon as the main one is done. `anew`: Windows lost their pictures.
+    fn sides(&mut self, now: f64, anew: bool) {
+        if self.job.is_some() { return }
+        let style = self.style();
+        if let Some(m) = self.sides.show(now, &style, anew, &self.doc) { self.sides.making = Some(m.on); self.job = Some(picture::prepare(m.scene, m.look, m.clock_x, Some(m.cut), m.on)) }
+    }
+    fn style(&self) -> Style { let (time, date) = Self::today(); Style { he: self.set.rtl, dye: self.set.hue < 2 && self.set.hue_clock, time, date } }
     /// Looks whether that is done. Returns when to look again.
     fn job(&mut self, n: &mut Notch, now: f64) -> Option<f64> {
         use std::sync::mpsc::TryRecvError;
         match self.job.as_ref()?.try_recv() {
             Err(TryRecvError::Empty) => return Some(0.03),
-            Ok(Ok(())) => { self.job = None; self.layer(now); if self.easel.is_none() { n.tidy() } }
+            Ok(Ok(())) => { self.job = None; if self.sides.making.take().is_some() { self.sides(now, false) } else { self.layer(now) } if self.easel.is_none() { n.tidy() } }
+            e if self.sides.making.take().is_some() => { log(&format!("background of another screen: {}", match e { Ok(Err(e)) => e, _ => "stopped".into() })); (self.job, self.sides.later) = (None, Some(now + 60.0)) }
             e => { log(&format!("background: {}", match e { Ok(Err(e)) => e, _ => "stopped".into() })); (self.job, self.retry) = (None, Some(now + 60.0)) }
         }
         None
@@ -322,13 +336,20 @@ impl App {
         let soon = e.asked();
         let (State { scene: s, look, doc }, others) = e.save();
         for o in others { picture::write(o.scene, &o.look, &o.doc) }
+        if self.aimed != 0 {
+            picture::write(s, &look, &doc);
+            self.sides.choose(self.aimed, Some(Pic::of(s)));
+            // The same picture may be on the main screen too.
+            if self.pic().any().id == s.id { (self.look, self.doc) = (look, doc); self.show(now) }
+            return self.sides(now, false);
+        }
         let was = self.set;
         // The wallpaper of Windows, with the clock on it or in it; or another background.
         let deep = own::followed().map(|f| f.0).filter(|f| f.id == s.id);
         if s.is_windows() || deep.is_some() {
             (self.set.pic, self.set.follow, self.into) = (Pic::Own, deep.is_some() || soon, deep);
             (self.cannot, self.began) = (String::new(), 0.0);
-            if deep.is_none() { picture::forget() }
+            if deep.is_none() { picture::forget(0) }
         } else { (self.set.pic, self.set.last, self.into) = (Pic::Scene(s.id), s.id, None) }
         (self.set.desk, self.look, self.doc) = (true, look, doc);
         picture::write(s, &self.look, &self.doc);
@@ -338,11 +359,12 @@ impl App {
     /// The editor, with one background in it, or the one on the desktop. It takes the place of the settings.
     fn edit(&mut self, n: &mut Notch, pic: Option<Pic>) {
         if let Some(e) = &self.easel { return e.front() }
+        if pic.is_none() { self.aimed = 0 }
         let now = n.now();
         n.m.close(now);
         let ((screen, unit), (time, date)) = (Self::screen(), Self::today());
         let pic = pic.unwrap_or(self.set.pic);
-        let deep = self.deep();
+        let deep = self.deep().filter(|_| self.aimed == 0);
         let s = if self.set.pic == pic { self.pic().any() } else if pic == Pic::Own && self.set.follow && let Some(d) = deep { d } else { pic.any() };
         let (look, doc) = if self.set.pic == pic { (self.look, self.doc.clone()) } else { picture::read(s, &self.doc) };
         let dye = self.set.hue < 2 && self.set.hue_clock;
@@ -365,6 +387,8 @@ impl App {
                     if self.set.pic == Pic::Scene(s.id) { self.turn(Pic::Scene(noon::scene::SCENES[0].id)); }
                     self.set.write();
                     own::drop(s.id);
+                    self.sides.lost(s.id);
+                    self.sides(now, false);
                     if let Err(e) = self.easel.as_mut()?.gone(s) { log(&format!("backgrounds: {e:?}")) }
                     if self.set.desk { self.show(now) }
                 }
@@ -379,9 +403,11 @@ impl App {
                 }
             }
         }
-        let now = self.pic();
+        let side = (self.aimed != 0).then(|| self.sides.pic(self.aimed));
+        let now = side.map_or(self.pic(), |p| p.unwrap_or(self.set.pic));
+        let there = side.map_or(self.set.desk, |p| p.is_some());
         let e = self.easel.as_mut()?;
-        e.tell(if self.set.desk && now.any().id == e.state().scene.id { if self.job.is_some() || self.retry.is_some() { Shown::Soon } else { Shown::Yes } } else { Shown::No });
+        e.tell(if there && now.any().id == e.state().scene.id { if self.job.is_some() || self.retry.is_some() { Shown::Soon } else { Shown::Yes } } else { Shown::No });
         Some(again)
     }
     /// Puts the clock into Windows' own wallpaper, when that is wanted, and again whenever Windows shows another one.
@@ -424,7 +450,8 @@ impl App {
         if self.easel.is_none() { n.tidy() }
         None
     }
-    fn layer(&mut self, now: f64) {
+    fn layer(&mut self, now: f64) { self.main_layer(now); self.sides(now, false) }
+    fn main_layer(&mut self, now: f64) {
         self.key = self.key();
         self.retry = None;
         if !self.set.desk { self.layer = None; return }
@@ -441,11 +468,11 @@ impl App {
             if let Some(s) = self.pic().scene() {
                 let cut = Cut::of(&Cut::frame(s, size));
                 if way == Way::Moving { if !picture::ready(s, &self.look) { return self.prepare(None) } }
-                else if let Some(r) = Ready::find(&picture::key(s, &self.look, &cut, clock_x(&self.doc)), &cut) { ready = Some((s, self.look, r)) } else { return self.prepare(Some(cut)) }
+                else if let Some(r) = Ready::find(&picture::key(s, &self.look, &cut, clock_x(&self.doc)), &cut, 0) { ready = Some((s, self.look, r)) } else { return self.prepare(Some(cut)) }
             }
             let made = match way {
                 Way::Moving => self.painter().and_then(|p| Layer::moving(p, now)),
-                Way::Still => Layer::still(ready, size, unit, self.worn(), self.set.rtl, time, date, (self.set.hue < 2 && self.set.hue_clock, self.dye.own), now),
+                Way::Still => Layer::still(ready, (POINT::default(), size), unit, self.worn(), self.set.rtl, time, date, (self.set.hue < 2 && self.set.hue_clock, self.dye.own), now),
             };
             match made {
                 Ok(l) => {
@@ -455,7 +482,7 @@ impl App {
                     return;
                 }
                 // A finished picture that cannot be read says nothing about the way: draw it once more.
-                Err(e) if way == Way::Still && self.pic() != Pic::Own && !self.redone => { log(&format!("desktop layer: {e:?}; drawing the picture again")); self.redone = true; picture::forget(); return self.layer(now) }
+                Err(e) if way == Way::Still && self.pic() != Pic::Own && !self.redone => { log(&format!("desktop layer: {e:?}; drawing the picture again")); self.redone = true; picture::forget(0); return self.layer(now) }
                 Err(e) => { log(&format!("desktop layer {way:?} failed: {e:?}")); self.tried.push((way, format!("error {e:?}"))) }
             }
         }
@@ -535,7 +562,7 @@ impl App {
     fn facts(&self, n: &Notch) -> Facts {
         // All that is ours, also what Windows put aside: the strict number. Whole tenths, so the window is drawn again only when a number on it really changes.
         let round = |b: usize| b / 104_857 * 104_857;
-        Facts { spent: tally::any(), sure: n.now() < self.sure, saved: n.now() < self.saved, counted: !n.d.kit.used.usage.days.is_empty(), cells: std::array::from_fn(|i| self.wall.board.get(noon::widget::KINDS[i]).on), deep: if self.set.follow { self.deep() } else { None }, set: self.set, soon: if self.set.pic == Pic::Own { (self.making.is_some() || self.job.is_some()) as u8 } else if self.retry.is_some() { 2 } else { self.job.is_some() as u8 }, startup: self.here.as_ref().map(|_| setup::starts_with_windows()), updates: self.ask.is_some(), ready: n.d.update.clone(), rest: self.rest.map(|r| round(r.1)), free: n.free, mic_free: n.mic_free, clips_free: n.clips_free, task_free: n.task_free, keys_free: n.keys_free, why: self.why,
+        Facts { screens: self.seen.iter().map(|s| (s.id, s.name.0.clone(), s.name.1.clone())).collect(), there: if self.aimed == 0 { Some(self.set.pic).filter(|_| self.set.desk) } else { self.sides.pic(self.aimed) }, aimed: self.aimed, coming: self.sides.busy(), spent: tally::any(), sure: n.now() < self.sure, saved: n.now() < self.saved, counted: !n.d.kit.used.usage.days.is_empty(), cells: std::array::from_fn(|i| self.wall.board.get(noon::widget::KINDS[i]).on), deep: if self.set.follow { self.deep() } else { None }, set: self.set, soon: if self.set.pic == Pic::Own { (self.making.is_some() || self.job.is_some()) as u8 } else if self.retry.is_some() { 2 } else { self.job.is_some() as u8 }, startup: self.here.as_ref().map(|_| setup::starts_with_windows()), updates: self.ask.is_some(), ready: n.d.update.clone(), rest: self.rest.map(|r| round(r.1)), free: n.free, mic_free: n.mic_free, clips_free: n.clips_free, task_free: n.task_free, keys_free: n.keys_free, why: self.why,
             cals: { let d = &n.d.kit.diary; d.keys.iter().enumerate().map(|(i, k)| { let c = d.book.cals.iter().find(|c| c.key == *k); (c.map_or(String::new(), |c| c.name.clone()), crate::view::day::COLOURS[i % 6], c.map_or(0, |c| c.ok), c.is_some_and(|c| c.failed)) }).collect() },
             place: n.d.kit.diary.place.as_ref().map(|p| p.name.clone()), dim: self.day.dim(), places: self.day.places.as_ref().map(|l| l.iter().map(|p| (p.name.clone(), p.area.clone())).collect()), searching: self.day.searching(), access: crate::ears::ACCESS.load(std::sync::atomic::Ordering::Relaxed), writers: self.writers.iter().map(|w| (w.1.clone(), n.choice.lets(&w.0))).collect(), games: self.games.clone(), now: round(services::memory().1) }
     }
@@ -604,7 +631,14 @@ impl App {
         if let Some(l) = &mut self.layer && l.plan().tint != ink { l.plan().tint = ink; if let Err(e) = l.refresh() { log(&format!("desktop: {e:?}")) } }
     }
     /// The settings window, on the page that is needed.
+    /// Which screens there are now. The settings are never about one that is gone.
+    fn look_around(&mut self) {
+        self.seen = crate::screens::all();
+        if self.seen.len() < 2 { self.seen.clear() }
+        if !self.seen.iter().any(|s| s.id == self.aimed) { self.aimed = 0 }
+    }
     fn settings(&mut self, page: Option<usize>) {
+        self.look_around();
         if self.prefs.is_none() { self.why = None; match Prefs::open(self.set.rtl, self.plain, self.set.large, page.unwrap_or(0)) { Ok(p) => { self.prefs = Some(p); self.writers() } Err(e) => return log(&format!("settings: {e:?}")) } } else if page.is_none() { return self.prefs.as_ref().unwrap().front() }
         if let (Some(p), Some(i)) = (&mut self.prefs, page) { p.go(i); p.front() }
     }
@@ -674,6 +708,8 @@ impl App {
             Want::Notes => s.notes ^= true,
             Want::NoteKey => s.note_key ^= true,
             Want::Prompt => s.prompt ^= true,
+            Want::Screens(w) => s.screens = w,
+            Want::On(id) => self.aimed = id,
             Want::Wait => s.wait ^= true,
             Want::WaitAfter(a) => s.wait_after = a,
             Want::WaitLook(l) => s.wait_look = l,
@@ -714,6 +750,9 @@ impl App {
             Want::Game => self.play(n, 0),
             Want::Games => s.game ^= true,
             Want::Said(v) => { self.games.say(v); game::write(&self.games); self.watch.again() }
+            // What is chosen counts for the screen that is chosen above.
+            Want::Desk if self.aimed != 0 => { let p = if self.sides.pic(self.aimed).is_some() { None } else { Some(self.pic()) }; self.sides.choose(self.aimed, p); self.sides(now, false) }
+            Want::Pic(p) if self.aimed != 0 => { self.sides.choose(self.aimed, Some(p)); self.sides(now, false) }
             Want::Desk => s.desk ^= true,
             Want::Pic(p) => { s.desk = true; self.turn(p) }
             Want::Fresh => { self.edit(n, None); if let Some(e) = &mut self.easel { e.fresh() } }
@@ -754,7 +793,7 @@ impl App {
         if set.card != was.card {
             CARD.store(set.card, std::sync::atomic::Ordering::Relaxed);
             n.rebuild();
-            if set.motion { self.layer(now) }
+            if set.motion { self.layer(now) } else { self.sides(now, false) }
         }
         if (set.desk, set.pic, set.motion, set.follow) != (was.desk, was.pic, was.motion, was.follow) { if set.motion != was.motion { self.tried.clear() } self.layer(now) }
         else if set.rtl != was.rtl && let Some(l) = &mut self.layer { l.plan().he = set.rtl; if let Err(e) = l.refresh() { log(&format!("desktop: {e:?}")) } }
@@ -849,7 +888,7 @@ pub fn start() -> Result<()> {
     let mut n = Notch::new(set.manner(), plain)?;
     let into = own::followed().filter(|_| set.follow && set.pic == Pic::Own).map(|f| f.0);
     let (look, doc) = picture::read(into.unwrap_or(set.pic.any()), &Desk::default());
-    let mut app = App { set, doc, look, writers: vec![], find: None, hushing: false, easel: None, shots: Shots::default(), tools: Tools::default(), day: Day::default(), used: Used::default(), tally: Tally::default(), sure: 0.0, saved: 0.0, seek: Seek::default(), aim: Aim::default(), pad: Write::default(), read: Read::default(), peer: Peer::default(), wall: Wall::new(), dye: Dye { look: true, ..Default::default() }, idle: Idle::default(), why: None, job: None, retry: None, shows: None, redone: false, into, making: None, began: 0.0, cannot: String::new(), layer: None, tried: vec![], minute: (99, 99), plain, frames: vec![], prefs: None, key: Default::default(), here, ask: None, leaving: false, watch: if has("--back-by-hand").is_some() { Watch::but_not_this() } else { Watch::default() }, games: game::notes(), bye: None, lost: -99.0, rest: None, looked: 0.0 };
+    let mut app = App { set, doc, look, writers: vec![], find: None, hushing: false, easel: None, shots: Shots::default(), tools: Tools::default(), day: Day::default(), used: Used::default(), tally: Tally::default(), sure: 0.0, saved: 0.0, seek: Seek::default(), aim: Aim::default(), pad: Write::default(), read: Read::default(), peer: Peer::default(), wall: Wall::new(), dye: Dye { look: true, ..Default::default() }, idle: Idle::default(), sides: Sides::read(), aimed: 0, seen: vec![], why: None, job: None, retry: None, shows: None, redone: false, into, making: None, began: 0.0, cannot: String::new(), layer: None, tried: vec![], minute: (99, 99), plain, frames: vec![], prefs: None, key: Default::default(), here, ask: None, leaving: false, watch: if has("--back-by-hand").is_some() { Watch::but_not_this() } else { Watch::default() }, games: game::notes(), bye: None, lost: -99.0, rest: None, looked: 0.0 };
     n.listen(app.set.shots || app.set.clips, app.set.shot_key);
     // Coming back from a game or an update is not a new start of Windows.
     app.tools.begin(&mut n, &set, has("--wait").is_none());
@@ -919,21 +958,23 @@ pub fn start() -> Result<()> {
                     Ev::Hotkey(win::KEY_EDIT) => app.edit(n, None),
                     Ev::Hotkey(win::KEY_GAME) => app.play(n, 0),
                     Ev::Update => if app.update(n) { win::note(Ev::Quit); again = Some(0.0) },
-                    Ev::Screen => { app.dye.look = true; if app.key() != app.key { log("the screen changed"); app.layer(now); let (screen, unit) = App::screen(); if let Some(e) = &mut app.easel && let Err(e) = e.fit(screen, unit) { log(&format!("backgrounds: {e:?}")) } if let Some(p) = &mut app.prefs { p.again() } } },
+                    Ev::Screen => { app.dye.look = true; if app.key() != app.key { log("the screen changed"); app.main_layer(now); let (screen, unit) = App::screen(); if let Some(e) = &mut app.easel && let Err(e) = e.fit(screen, unit) { log(&format!("backgrounds: {e:?}")) } if let Some(p) = &mut app.prefs { p.again() } } app.sides(now, false); if app.prefs.is_some() || app.easel.is_some() { app.look_around() } }
                     // Not at any price: should Windows keep asking, once in ten seconds is enough.
-                    Ev::Lost => if app.layer.is_some() && now > app.lost + 10.0 { app.lost = now; log("Windows lost the desktop picture; drawing it again"); app.layer(now) },
-                    Ev::Colors => { win::tray(n.feel(), true, 1, "Noon"); app.tried.clear(); app.dye.look = true; app.layer(now) }
+                    Ev::Lost => if app.layer.is_some() && now > app.lost + 10.0 { app.lost = now; log("Windows lost the desktop picture; drawing it again"); app.main_layer(now); app.sides(now, true) },
+                    Ev::Colors => { win::tray(n.feel(), true, 1, "Noon"); app.tried.clear(); app.dye.look = true; app.main_layer(now); app.sides(now, true) }
                     Ev::Beat => {
                         // A timer that runs is not taken away by itself.
                         if app.set.game && !n.d.timer.run && let Some(pid) = app.watch.look(now, &mut app.games) { app.play(n, pid) }
                         let t = services::now();
                         if let Some(e) = &mut app.easel { let (t, d) = App::today(); e.time(t, d) }
                         if app.retry.is_some_and(|t| now >= t) { app.layer(now) }
+                        if app.sides.gone() || app.sides.later.is_some_and(|t| now >= t) { app.sides(now, false) }
                         let gone = app.layer.as_ref().is_some_and(|l| l.gone());
                         if gone { log("the desktop layer was closed by Windows; back again"); app.layer(now) }
                         if t.m != app.dye.minute { (app.dye.minute, app.dye.look) = (t.m, true) }
                         // One step further through the day. The old picture stays until the new one is there.
                         if (t.h, t.m) != app.minute && (t.m % 3 == 0 || crate::idle::SOON.load(std::sync::atomic::Ordering::Relaxed)) && app.set.desk && app.job.is_none() && app.pic().scene().is_some_and(|s| s.hours()) && crate::day::light(app.set.rtl, None) != app.look.day { app.layer(now) }
+                        if (t.h, t.m) != app.sides.minute { app.sides.minute = (t.h, t.m); if app.sides.hours() && t.m % 3 == 0 { app.sides(now, false) } let s = app.style(); app.sides.time(&s) }
                         let other = app.set.follow && app.set.pic == Pic::Own && (t.h, t.m) != app.minute && app.key() != app.key;
                         if let Some(l) = &mut app.layer {
                             if (t.h, t.m) != app.minute {
@@ -1017,7 +1058,7 @@ pub fn start() -> Result<()> {
     if !app.leaving { app.messages(&mut n, true) }
     app.rescue(n.now());
     app.shots.rescue(&mut n);
-    (app.prefs, app.easel, app.layer) = (None, None, None);
+    (app.prefs, app.easel, app.layer, app.sides) = (None, None, None, Sides::default());
     if r.is_ok() && !app.leaving && let Some(h) = &app.here { h.settled() }
     log("stop");
     r

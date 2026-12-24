@@ -167,16 +167,17 @@ pub fn apart(p: &Pics, s: &'static Scene, look: &Look, clock_x: f32, w: u32) -> 
 
 // ---------- the finished picture ----------
 const HEAD: usize = 1024;
-fn file() -> PathBuf { folder().join("picture.bin") }
+/// One for each screen with a background of ours; the main one is 0.
+fn file(on: u32) -> PathBuf { folder().join(if on == 0 { "picture.bin".into() } else { format!("picture-{on:08x}.bin") }) }
 /// Says exactly which picture is meant. The same words, the same picture.
 pub fn key(s: &Scene, look: &Look, c: &Cut, clock_x: f32) -> String { format!("{} {}{} {:?} {:?} {} {}", s.id, look.write().trim(), if s.hours() { format!(" {:.3}", look.day) } else { String::new() }, c.whole, c.size, s.moon_first(look, clock_x), listed(s.id).map_or("", |l| &l.1[..16])) }
-fn make(s: &'static Scene, look: &Look, c: &Cut, clock_x: f32) -> Told<()> {
+fn make(s: &'static Scene, look: &Look, c: &Cut, clock_x: f32, on: u32) -> Told<()> {
     let t0 = std::time::Instant::now();
     let mut r = raw(&Pics::new().map_err(said)?, s, look, c, false)?;
     let b = Bake::new(s, look, r.photo.as_ref(), Some(&r.moon), c.full(), c.window(), clock_x, true);
     let row = c.size.0 as usize * 4;
     let mut over = vec![0; row * 64];
-    let new = file().with_extension("new");
+    let new = file(on).with_extension("new");
     let mut f = File::create(&new).map_err(said)?;
     let (mut summit, w) = (None, c.size.0 as usize);
     for (i, all) in r.pic.chunks_mut(row * 64).enumerate() {
@@ -190,16 +191,16 @@ fn make(s: &'static Scene, look: &Look, c: &Cut, clock_x: f32) -> Told<()> {
     head.resize(HEAD, b'\n');
     f.seek(SeekFrom::Start(0)).and_then(|_| f.write_all(&head)).map_err(said)?;
     drop(f);
-    std::fs::rename(&new, file()).map_err(said)?;
+    std::fs::rename(&new, file(on)).map_err(said)?;
     log(&format!("background {} drawn in {} ms", s.id, t0.elapsed().as_millis()));
     Ok(())
 }
 /// A finished picture on the disk. Opened only for the moment it is read.
-pub struct Ready { pub key: String, size: (u32, u32), pub summit: f32 }
+pub struct Ready { pub key: String, size: (u32, u32), pub summit: f32, on: u32 }
 impl Ready {
-    pub fn find(key: &str, c: &Cut) -> Option<Self> { let (_, summit) = Self::open(key).ok()?; Some(Self { key: key.into(), size: c.size, summit }) }
-    fn open(key: &str) -> Told<(File, f32)> {
-        let mut f = File::open(file()).map_err(said)?;
+    pub fn find(key: &str, c: &Cut, on: u32) -> Option<Self> { let (_, summit) = Self::open(key, on).ok()?; Some(Self { key: key.into(), size: c.size, summit, on }) }
+    fn open(key: &str, on: u32) -> Told<(File, f32)> {
+        let mut f = File::open(file(on)).map_err(said)?;
         let mut b = vec![0; HEAD];
         f.read_exact(&mut b).map_err(said)?;
         let t = String::from_utf8_lossy(&b);
@@ -209,10 +210,10 @@ impl Ready {
         Ok((f, summit))
     }
     /// The whole picture without letters.
-    pub fn all(&self, out: &mut [u8]) -> Told<()> { Self::open(&self.key)?.0.read_exact(out).map_err(said) }
+    pub fn all(&self, out: &mut [u8]) -> Told<()> { Self::open(&self.key, self.on)?.0.read_exact(out).map_err(said) }
     /// What lies above letters, in one rectangle (left, top, width, height).
     pub fn over(&self, r: (i32, i32, i32, i32)) -> Told<Vec<u8>> {
-        let mut f = Self::open(&self.key)?.0;
+        let mut f = Self::open(&self.key, self.on)?.0;
         let (row, n) = (self.size.0 as usize * 4, r.2 as usize * 4);
         let mut out = vec![0; n * r.3 as usize];
         for (y, o) in out.chunks_exact_mut(n).enumerate() { f.seek(SeekFrom::Start((HEAD + row * (self.size.1 as usize + r.1 as usize + y) + r.0 as usize * 4) as u64)).and_then(|_| f.read_exact(o)).map_err(said)? }
@@ -220,7 +221,7 @@ impl Ready {
     }
 }
 /// The user's own wallpaper needs none of this.
-pub fn forget() { let _ = std::fs::remove_file(file()); }
+pub fn forget(on: u32) { let _ = std::fs::remove_file(file(on)); }
 
 // ---------- work that takes a moment ----------
 fn aside<T: Send + 'static>(f: impl FnOnce() -> Told<T> + Send + 'static) -> Receiver<Told<T>> {
@@ -234,8 +235,8 @@ fn aside<T: Send + 'static>(f: impl FnOnce() -> Told<T> + Send + 'static) -> Rec
     rx
 }
 /// Fetches what is missing, then draws the finished picture. `None`: only fetch.
-pub fn prepare(s: &'static Scene, look: Look, clock_x: f32, still: Option<Cut>) -> Receiver<Told<()>> {
-    aside(move || { fetch(s)?; if own::mine(s) { own::again(s, look.near)? } still.map_or(Ok(()), |c| make(s, &look, &c, clock_x)) })
+pub fn prepare(s: &'static Scene, look: Look, clock_x: f32, still: Option<Cut>, on: u32) -> Receiver<Told<()>> {
+    aside(move || { fetch(s)?; if own::mine(s) { own::again(s, look.near)? } still.map_or(Ok(()), |c| make(s, &look, &c, clock_x, on)) })
 }
 /// The same for the editor: what to draw from, in memory.
 pub fn load(s: &'static Scene, l: Look, c: Cut) -> Receiver<Told<Raw>> { aside(move || { fetch(s)?; raw(&Pics::new().map_err(said)?, s, &l, &c, true) })
@@ -255,7 +256,8 @@ pub fn home(s: &Scene, now: &Desk) -> Desk { let mut d = s.desk(); for e in now.
 pub fn write(s: &Scene, l: &Look, d: &Desk) { let _ = std::fs::create_dir_all(folder().join("desks")); keep(&notes(s), &(if s.is_windows() { String::new() } else { l.write() } + &d.write())) }
 /// Everything this made, for the removal.
 pub fn remove(p: &std::path::Path) {
-    for f in ["picture.bin", "picture.new"] { let _ = std::fs::remove_file(p.join(f)); }
+    for f in std::fs::read_dir(p).into_iter().flatten().flatten() { let n = f.file_name(); let n = n.to_string_lossy(); if n.starts_with("picture") && (n.ends_with(".bin") || n.ends_with(".new")) { let _ = std::fs::remove_file(f.path()); } }
+    let _ = std::fs::remove_file(p.join("screens.txt"));
     for s in noon::scene::SCENES { for (d, e) in [("desks", "txt"), ("desks", "new"), ("pictures", "pack"), ("pictures", "new")] { let _ = std::fs::remove_file(p.join(d).join(format!("{}.{e}", s.id))); } }
     own::remove(p);
     for d in ["desks", "pictures"] { let _ = std::fs::remove_dir(p.join(d)); }
