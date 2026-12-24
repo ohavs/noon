@@ -22,6 +22,8 @@ $mine = "$env:USERPROFILE\Documents\Noon try"; New-Item -ItemType Directory -For
 $i = New-Object System.Drawing.Bitmap 1200, 800; $g = [System.Drawing.Graphics]::FromImage($i); $g.Clear('SteelBlue'); $g.FillEllipse([System.Drawing.Brushes]::Gold, 400, 200, 400, 400); $i.Save("$mine\תמונה.png"); $g.Dispose()
 'words' | Set-Content "$mine\רשימה.txt"; 'x' | Set-Content "$mine\plan.pdf"
 (Start-Process $Exe '--install', '--quiet' -PassThru -Wait).ExitCode | Out-Null
+# Only the pages of these tools, beside the first three.
+New-Item -ItemType Directory -Force $data | Out-Null; 'pages home music focus shelf copies sound -calendar -tasks -weather' | Set-Content "$data\settings.txt"
 [System.Windows.Forms.Clipboard]::Clear()
 $run = Start-Process $noon '--startup' -PassThru; Start-Sleep 12; Note 'Resting before' (Mem $run.Id)
 # Without a console, and not as a hidden process: Windows would hide its first window too.

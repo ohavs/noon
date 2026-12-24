@@ -56,6 +56,8 @@ tools/pack.sh                                 # Noon.exe, latest.txt and the zip
 | `src/stash.rs`, `copies.rs`, `voices.rs` | which files, copies and programs are kept, in which order and how they are called |
 | `src/tools.rs`, `view/kit.rs` | the three pages of files, copies and sound: how they work, how they look |
 | `src/drop.rs`, `clip.rs`, `mix.rs` | dragging in and out; the clipboard, its encrypted list and pasting; the sound of programs and where it goes |
+| `src/ics.rs`, `agenda.rs`, `tasks.rs`, `sky.rs` | reading a calendar with everything that repeats; which meeting is next; a task out of free words; the forecast |
+| `src/day.rs`, `view/day.rs` | fetching these every half hour, the keys and the alerts; how the pages look |
 | `src/sound.rs`, `listen.rs`, `light.rs` | sound to bars; listening to what plays, only while the bars are seen; the brightness of the screens |
 | `src/setup.rs`, `card.rs`, `update.rs` | install, remove, look for a newer version |
 | `tools/logo.py` | the logo, drawn from a few numbers |
