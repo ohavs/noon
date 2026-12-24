@@ -6,6 +6,7 @@ pub mod face;
 pub mod depth;
 pub mod field;
 pub mod editor;
+pub mod find;
 pub mod front;
 pub mod games;
 pub mod gear;
