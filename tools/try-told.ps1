@@ -36,7 +36,7 @@ Point ($mid - 120) 42; Start-Sleep -Milliseconds 300; Click; Start-Sleep -Millis
 Point $mid 700; Goes 'the copied code' 4
 # Several in a row become one.
 Toast 'עומר' 'אני בדרך'; Start-Sleep -Milliseconds 300; Toast 'נועה לוי' 'מחכה לכם'; Start-Sleep -Milliseconds 300; Toast 'קבוצת הבניין' 'יש חבילה בכניסה'; Comes 'Several' '9-first'; Start-Sleep 2; Shot '9-several'
-Goes 'several messages' 12; Note 'Resting after messages' (Mem $run.Id)
+Goes 'several messages' 12; Note 'Just after the messages, not at rest yet' (Mem $run.Id)
 
 # Who uses the microphone and the camera, as Windows writes it down.
 $who = 'NonPackaged\C:#Program Files#Zoom#bin#Zoom.exe'; $start = [DateTime]::UtcNow.ToFileTimeUtc()
