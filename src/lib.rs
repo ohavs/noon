@@ -2,8 +2,10 @@
 pub mod agenda;
 pub mod copies;
 pub mod dates;
+pub mod depth;
 pub mod field;
 pub mod editor;
+pub mod front;
 pub mod games;
 pub mod gear;
 pub mod grid;
@@ -21,6 +23,7 @@ pub mod sound;
 pub mod stash;
 pub mod tasks;
 pub mod toast;
+pub mod tone;
 pub mod release;
 pub mod scene;
 pub mod voices;
