@@ -7,7 +7,6 @@ function Await($what, $seconds, [scriptblock]$is) {
   $t = [Diagnostics.Stopwatch]::StartNew(); while (!(& $is) -and $t.ElapsedMilliseconds -lt $seconds * 1000) { Start-Sleep -Milliseconds 20 }
   Note $what "$($t.ElapsedMilliseconds) ms"; if ($t.ElapsedMilliseconds -ge $seconds * 1000) { $script:bad += "${what}: never" }
 }
-function Say($words) { foreach ($c in $words.ToUpper().ToCharArray()) { Keys ([byte]$c); Start-Sleep -Milliseconds 25 } }
 function Hear { @(Get-CimInstance Win32_Process -Filter "Name='Noon.exe'" | Where-Object { $_.CommandLine -match '--find' }) }
 function Open { Keys 0x11, 0x12, 0x20; Start-Sleep -Milliseconds 900 }
 function Front { $h = [U]::GetForegroundWindow(); (Get-Process | Where-Object { $_.MainWindowHandle -eq $h } | Select-Object -First 1).ProcessName }

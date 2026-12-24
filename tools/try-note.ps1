@@ -3,7 +3,6 @@ param([string]$Exe, [string]$Out)
 . "$PSScriptRoot/hands.ps1"
 $Out = (Resolve-Path $Out).Path
 function Note($what, $value) { "${what}: $value" | Tee-Object "$Out/note.txt" -Append }
-function Say($words) { foreach ($c in $words.ToUpper().ToCharArray()) { Keys ([byte]$c); Start-Sleep -Milliseconds 25 } }
 # The arrows and their neighbours, alone or with others held.
 function Go($key, [byte[]]$with = @(), $times = 1) {
   foreach ($k in $with) { [U]::keybd_event($k, 0, 0, 0) }
@@ -76,8 +75,8 @@ if ($run.HasExited) { $bad += "it ended by itself, code $($run.ExitCode)" }
 Add-Type -AssemblyName System.Security
 function Kept($w) { $b = [Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes("$data\notes.bin"), $null, 'CurrentUser'); [Text.Encoding]::UTF8.GetString($b).Contains($w) }
 $feel = [U]::FindWindow('Noon', 'Noon input')
-New; Say 'before Windows ends'; [U]::PostMessage($feel, 0x11, 0, 0) | Out-Null; Start-Sleep -Milliseconds 300; if (!(Kept 'before Windows ends')) { $bad += 'the last words were lost when Windows ended' }
-Say ' and Noon'; [U]::PostMessage($feel, 0x10, 0, 0) | Out-Null; if (!$run.WaitForExit(5000)) { $bad += 'it did not close' }; if (!(Kept 'before Windows ends and Noon')) { $bad += 'the last words were lost when Noon ended' }
+New; Say 'before windows ends'; [U]::PostMessage($feel, 0x11, 0, 0) | Out-Null; Start-Sleep -Milliseconds 300; if (!(Kept 'before windows ends')) { $bad += 'the last words were lost when Windows ended' }
+Say ' and noon'; [U]::PostMessage($feel, 0x10, 0, 0) | Out-Null; if (!$run.WaitForExit(5000)) { $bad += 'it did not close' }; if (!(Kept 'before windows ends and noon')) { $bad += 'the last words were lost when Noon ended' }
 Copy-Item "$data\log.txt" "$Out/note-log.txt"; Get-Content "$data\log.txt"
 if (Select-String 'line|English|second' "$data\log.txt" -Quiet) { $bad += 'what was written is in the log' }
 if ($bad.Count) { "FAILED: $($bad -join '; ')"; exit 1 } else { 'All good.' }

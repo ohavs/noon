@@ -12,7 +12,6 @@ function Hidden($file, $more, $with = 'powershell.exe') {
   # Without a console, and not as a hidden process: Windows would hide its first window too.
   $s = [Diagnostics.ProcessStartInfo]::new($with, "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\$file`" -Out `"$Out`" $more"); $s.CreateNoWindow = $true; $s.UseShellExecute = $false; [Diagnostics.Process]::Start($s)
 }
-function Say($words) { foreach ($c in $words.ToUpper().ToCharArray()) { Keys ([byte]$c); Start-Sleep -Milliseconds 25 } }
 function Typed { try { [IO.File]::ReadAllText("$Out/typed.txt") } catch { '' } }
 function Size($f) { if (Test-Path "$data\$f") { (Get-Item "$data\$f").Length } else { 0 } }
 function Tasks { @(Get-Content "$data\tasks.txt" -Encoding UTF8 -ErrorAction SilentlyContinue | Where-Object { $_ }) }

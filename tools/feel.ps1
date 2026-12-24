@@ -35,6 +35,9 @@ public class F {
   static IntPtr On(IntPtr h, uint m, IntPtr w, IntPtr l) { if (m == 0x200) { int i = (int)GetMessageExtraInfo(); if (i > 0 && i < at.Length) got[i] = true; if (i > 0 && i < at.Length) lock (wait) wait.Add((Stopwatch.GetTimestamp() - at[i]) * 1e6 / Stopwatch.Frequency); return IntPtr.Zero; } return DefWindowProcW(h, m, w, l); }
   static void Key(byte k, bool up) { keybd_event(k, 0, up ? 2u : 0u, IntPtr.Zero); }
   static string Say(string what, int sent) { lock (wait) { wait.Sort(); int n = wait.Count; int late = 0; foreach (double d in wait) if (d > 8000) late++; string s = n == 0 ? "nothing arrived" : string.Format("{0} of {1} arrived; waited mid {2:N0}  1% above {3:N0}  worst {4:N0} us; over 8 ms: {5}", n, sent, wait[n / 2], wait[n * 99 / 100], wait[n - 1], late); wait.Clear(); return what + ": " + s; } }
+  public static string Exe;
+  // The short second Noon, as the search starts it, and its end soon after.
+  static void Second() { ThreadPool.QueueUserWorkItem(_ => { var i = new ProcessStartInfo(Exe, "--find") { RedirectStandardInput = true, RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true }; var p = Process.Start(i); p.PriorityClass = ProcessPriorityClass.BelowNormal; Thread.Sleep(400); try { p.Kill(); } catch { } }); }
   public static List<string> Run(bool noon, string plain) {
     var o = new List<string>(); uint tid = 0; int err = 0; var ok = new ManualResetEvent(false);
     SetCursorPos(960, 760); mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero); Thread.Sleep(500);
@@ -48,7 +51,8 @@ public class F {
     foreach (string what in plain.Split('|')) {
       var k = Stopwatch.StartNew(); int n = 0, keys = 0, first = id; var under = new Dictionary<string, int>();
       while (k.Elapsed.TotalSeconds < 5) {
-        if (what[0] == 't' && k.Elapsed.TotalMilliseconds > keys * 450) { keys++; Key(0x11, false); Key(0x12, false); Key(0x20, false); Key(0x20, true); Key(0x12, true); Key(0x11, true); }
+        if (what[0] == 't' && k.Elapsed.TotalMilliseconds > keys * 450) { keys++; byte c1 = (byte)(what.Contains("note") ? 0x4E : 0x20); Key(0x11, false); Key(0x12, false); Key(c1, false); Key(c1, true); Key(0x12, true); Key(0x11, true); }
+        if (what[0] == 'o' && k.Elapsed.TotalMilliseconds > keys * 900) { keys++; Second(); }
         int x = 760 + (int)(180 * (1 + Math.Sin(n * 0.05))), y = 700 + n % 60;
         one[0].flags = 0x8001; one[0].dx = (int)Math.Ceiling(x * 65536.0 / sw); one[0].dy = (int)Math.Ceiling(y * 65536.0 / sh); one[0].extra = (IntPtr)id;
         at[id] = Stopwatch.GetTimestamp(); ys[id] = y; SendInput(1, one, 40); id++; n++; if (n % 4 == 0) { P p; GetCursorPos(out p); var c = new System.Text.StringBuilder(99); GetClassNameW(WindowFromPoint(p), c, 99); int v; under.TryGetValue(c.ToString(), out v); under[c.ToString()] = v + 1; }
@@ -63,17 +67,18 @@ public class F {
 try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null; Start-Sleep 1 } catch { }
 $data = "$env:LOCALAPPDATA\Noon"
 (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 1
+[F]::Exe = (Resolve-Path $Exe).Path
 $plain = [F]::Run($false, 'nothing else runs'); $plain; [F]::Run($false, 'nothing else runs, once more')
 $k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\userNotificationListener'
 foreach ($k in $k, "$k\NonPackaged") { New-Item $k -Force -ErrorAction SilentlyContinue | Out-Null; Set-ItemProperty $k Value 'Allow' }
 New-Item -ItemType Directory -Force $data | Out-Null
 # The shortcut opens the first page, or the search when there is one: that also takes the keyboard and looks for the programs.
-$with = foreach ($s in @('off', 'Noon at rest|the island opens and closes|Noon at rest again'), @('on', 'the search opens and closes')) {
+$with = foreach ($s in @('off', 'Noon at rest|the island opens and closes|Noon at rest again'), @('on', 'the search opens and closes|the notes open and close|only a second Noon starts and ends')) {
   Set-Content "$data\settings.txt" "motion $Motion`nwidgets on`nsearch $($s[0])"
   $run = Start-Process $Exe -ArgumentList '--for', '60' -PassThru; Start-Sleep 8; [F]::Run($true, $s[1]); Stop-Process -Id $run.Id -ErrorAction SilentlyContinue; Start-Sleep 2
 }
 $with; [F]::Run($false, 'after Noon ended'); Remove-Item $data -Recurse -Force
 # One in a hundred moves may wait this long, in millionths of a second, more than without Noon.
 function Slow($lines) { ($lines | Select-String '1% above ([\d,.]+)' | ForEach-Object { [double]($_.Matches[0].Groups[1].Value -replace '[,.]', '') } | Measure-Object -Maximum).Maximum }
-$a = Slow $plain; $b = Slow $with; $c = Slow @($with | Where-Object { $_ -notmatch 'search' }); "One move in a hundred waits: $a without Noon, $c with it, $b while the search opens (millionths of a second)"
+$a = Slow $plain; $b = Slow @($with | Where-Object { $_ -notmatch 'second' }); $c = Slow @($with | Where-Object { $_ -notmatch 'search|notes|second' }); "One move in a hundred waits: $a without Noon, $c with it, $b while the search opens (millionths of a second)"
 if ($null -eq $b -or $b -gt $a + 12000) { 'FAILED: the mouse waits for Noon'; exit 1 } else { 'All good.' }

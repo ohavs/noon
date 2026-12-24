@@ -31,6 +31,8 @@ function Shot($name) {
   $g = [System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("$Out/$name.png"); $g.Dispose(); $i.Dispose()
 }
 function Keys([byte[]]$k) { foreach ($x in $k) { [U]::keybd_event($x, 0, 0, 0) }; [array]::Reverse($k); foreach ($x in $k) { [U]::keybd_event($x, 0, 2, 0) } }
+# Writes words with small letters, digits, spaces and dots, one key after the other.
+function Say($words) { foreach ($c in $words.ToUpper().ToCharArray()) { Keys ([byte]$(if ($c -eq '.') { 0xBE } else { $c })); Start-Sleep -Milliseconds 25 } }
 function Point($x, $y) { [U]::SetCursorPos($x, $y) | Out-Null }
 # Private memory in use, as Task Manager counts it, and all private memory including what Windows put aside.
 function Mem($id) {
