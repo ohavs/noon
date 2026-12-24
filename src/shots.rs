@@ -13,7 +13,7 @@ const MANY: usize = 6;
 const ROW: f64 = 90.0;
 
 #[derive(Default)]
-pub struct Shots { pick: Option<Pick>, edit: Option<Retouch>, wait: Option<f64>, way: u8, taken: bool, asked: Option<u32>, next: u32, then: Vec<(u32, Out)>, clean: f64 }
+pub struct Shots { pick: Option<Pick>, edit: Option<Retouch>, wait: Option<f64>, way: u8, taken: bool, asked: Option<u32>, next: u32, then: Vec<(u32, Out)>, clean: f64, shut: bool }
 impl Shots {
     pub fn busy(&self) -> bool { self.pick.is_some() || self.edit.is_some() || self.wait.is_some() }
     pub fn editing(&self) -> bool { self.edit.is_some() }
@@ -42,7 +42,8 @@ impl Shots {
                     match crate::drop::carry(&[s.best()], &s.thumb, || {}) { Ok(_) => {} Err(e) => log(&format!("dragging: {e:?}")) }
                     n.here();
                 },
-                Ask::Clear => { let k = n.d.shots.len().saturating_sub(1); n.d.shots.drain(..k); n.lay(); n.m.close(now) }
+                // What was sent away does not come back beside the next one.
+                Ask::Clear => { self.shut = true; let k = n.d.shots.len().saturating_sub(1); n.d.shots.drain(..k); n.lay(); n.m.close(now) }
             },
             _ => {}
         }
@@ -106,10 +107,10 @@ impl Shots {
             Mail::New { file, size, thumb, copied, ready } => {
                 self.next += 1;
                 let s = Shot { id: self.next, file, made: None, size, thumb, art: None, sheet: None, k: 1.0, at: now, ready };
-                let seen = n.m.view == View::Hud(Hud::Shot);
+                let (seen, shut) = (n.m.view == View::Hud(Hud::Shot), std::mem::take(&mut self.shut));
                 // Windows sometimes puts the same one on the clipboard twice.
                 if copied && n.d.shots.last().is_some_and(|l| now - l.at < 1.5 && l.size == s.size && l.sheet.is_none()) { n.d.shots.pop(); }
-                else if !seen && !self.editing() && n.d.shots.last().is_some_and(|l| now - l.at > ROW) { n.d.shots.clear() }
+                else if !seen && !self.editing() && n.d.shots.last().is_some_and(|l| shut || now - l.at > ROW) { n.d.shots.clear() }
                 else if n.d.shots.len() >= MANY { n.d.shots.remove(0); }
                 if ready && set.shot_file { snap::save(n.post.clone(), s.file.clone()) }
                 self.taken = false;
