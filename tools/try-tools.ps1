@@ -93,7 +93,7 @@ Keys 0x11, 0x12, 0x56; Start-Sleep -Milliseconds 900; Keys 0x11, 0x12, 0x56; Sta
 # The sound of programs. The build machines have no speakers: the page says that nothing plays.
 Point $mid 1; Start-Sleep 1; At ($mid + 92) 25; Start-Sleep 1; Shot 'c-sound'; Point $mid 700
 # The settings of all this.
-Start-Process $noon; Start-Sleep 3; Pref 640 357; Shot 'd-page'; Keys 0x1B
+Start-Process $noon; Start-Sleep 3; Page 'tools'; Shot 'd-page'; Keys 0x1B
 
 # Long after.
 Start-Sleep 26; Note 'Resting afterwards' (Mem $run.Id)

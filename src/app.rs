@@ -9,6 +9,7 @@ use crate::day::Day;
 use crate::tools::Tools;
 use crate::studio::{End, Studio};
 use crate::win::{self, Ev, Item, Manner, Notch};
+use crate::board::{Wall, Wish};
 use crate::card::{self, Answer, Ask};
 use crate::game::{self, Watch};
 use crate::picture::{self, Cut, Ready};
@@ -59,8 +60,10 @@ pub struct Settings { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub click: 
     /// The calendar, whether by the week, and a word before a meeting; things to do, their shortcut, and reminders; the weather, and a word before rain.
     pub cal: bool, pub week: bool, pub meet: bool, pub todo: bool, pub todo_key: bool, pub mind: bool, pub sky: bool, pub wet: bool,
     /// The order of the pages and which are hidden, what the first one shows, and whether the island always begins there.
-    pub order: Order, pub tiles: Tiles, pub home: bool }
-impl Default for Settings { fn default() -> Self { Self { rtl: true, pill: false, tuck: Tuck::Line, click: false, volume: true, lang: true, caps: true, num: true, power: true, song: true, stay: 1, game: true, desk: true, pic: Pic::Scene("dawn"), last: "dawn", follow: false, motion: false, auto: true, card: false, large: false, looks: [0, 1], shots: true, shot_key: true, shot_file: false, toasts: true, veil: false, hush: false, blue: true, light: true, mic: true, uses: true, bars: 0, shelf: true, list: false, clips: true, clips_stay: true, mixer: true, cal: true, week: false, meet: true, todo: true, todo_key: true, mind: true, sky: true, wet: true, order: Order::default(), tiles: Tiles::default(), home: false } } }
+    pub order: Order, pub tiles: Tiles, pub home: bool,
+    /// The widgets on the desktop.
+    pub wall: bool }
+impl Default for Settings { fn default() -> Self { Self { rtl: true, pill: false, tuck: Tuck::Line, click: false, volume: true, lang: true, caps: true, num: true, power: true, song: true, stay: 1, game: true, desk: true, pic: Pic::Scene("dawn"), last: "dawn", follow: false, motion: false, auto: true, card: false, large: false, looks: [0, 1], shots: true, shot_key: true, shot_file: false, toasts: true, veil: false, hush: false, blue: true, light: true, mic: true, uses: true, bars: 0, shelf: true, list: false, clips: true, clips_stay: true, mixer: true, cal: true, week: false, meet: true, todo: true, todo_key: true, mind: true, sky: true, wet: true, order: Order::default(), tiles: Tiles::default(), home: false, wall: false } } }
 /// How large backgrounds are shown to choose from, in the small window and in the large one.
 const SIZES: [&str; 3] = ["small", "middle", "large"];
 /// How the bars of the music look.
@@ -118,6 +121,7 @@ impl Settings {
                 "pages" => s.order = Order::read(v),
                 "home" => s.tiles = Tiles::read(v),
                 "always-home" => s.home = v == "on",
+                "widgets" => s.wall = v == "on",
                 "music-bars" => s.bars = BARS.iter().position(|b| *b == v).unwrap_or(0) as u8,
                 "view" => s.looks[0] = size(v),
                 "view-large" => s.looks[1] = size(v),
@@ -136,11 +140,11 @@ impl Settings {
             ("language", if self.rtl { "he" } else { "en" }), ("shape", if self.pill { "pill" } else { "attached" }), ("rest", match self.tuck { Tuck::Line => "line", Tuck::Gone => "hidden", Tuck::Full => "full" }), ("opens", if self.click { "click" } else { "hover" }),
             ("messages", on(self.toasts)), ("messages-hidden", on(self.veil)), ("messages-only-here", on(self.hush)), ("bluetooth", on(self.blue)), ("brightness", on(self.light)), ("microphone", on(self.mic)), ("camera", on(self.uses)), ("shelf", on(self.shelf)), ("shelf-look", if self.list { "list" } else { "cards" }), ("copies", on(self.clips)), ("copies-stay", on(self.clips_stay)), ("program-sound", on(self.mixer)), ("calendar", on(self.cal)), ("calendar-look", if self.week { "week" } else { "month" }), ("meetings", on(self.meet)), ("tasks", on(self.todo)), ("task-key", on(self.todo_key)), ("reminders", on(self.mind)), ("weather", on(self.sky)), ("rain", on(self.wet)), ("pages", &order), ("home", &tiles), ("always-home", on(self.home)), ("music-bars", BARS[self.bars.min(3) as usize]),
             ("volume", on(self.volume)), ("keyboard", on(self.lang)), ("caps", on(self.caps)), ("num", on(self.num)), ("stay", ["short", "usual", "long"][self.stay as usize]), ("power", on(self.power)), ("song", on(self.song)), ("game", on(self.game)),
-            ("desk", on(self.desk)), ("picture", match self.pic { Pic::Scene(id) => id, Pic::Own => "own" }), ("background", self.last), ("into-windows", on(self.follow)), ("motion", on(self.motion)), ("updates", on(self.auto)), ("card", on(self.card)), ("large", on(self.large)), ("view", SIZES[self.looks[0] as usize]), ("view-large", SIZES[self.looks[1] as usize]), ("shots", on(self.shots)), ("shot-key", on(self.shot_key)), ("shot-file", on(self.shot_file)),
+            ("widgets", on(self.wall)), ("desk", on(self.desk)), ("picture", match self.pic { Pic::Scene(id) => id, Pic::Own => "own" }), ("background", self.last), ("into-windows", on(self.follow)), ("motion", on(self.motion)), ("updates", on(self.auto)), ("card", on(self.card)), ("large", on(self.large)), ("view", SIZES[self.looks[0] as usize]), ("view-large", SIZES[self.looks[1] as usize]), ("shots", on(self.shots)), ("shot-key", on(self.shot_key)), ("shot-file", on(self.shot_file)),
         ].iter().map(|(k, v)| format!("{k} {v}\n")).collect()
     }
     fn write(&self) { keep("settings.txt", &self.text()) }
-    fn manner(&self) -> Manner { Manner { rtl: self.rtl, pill: self.pill, tuck: self.tuck, by_click: self.click, volume: self.volume, lang: self.lang, caps: self.caps, num: self.num, power: self.power, song: self.song, stay: [0.65, 1.0, 1.9][self.stay as usize], toasts: self.toasts, veil: self.veil, blue: self.blue, light: self.light, mic: self.mic, uses: self.uses, look: self.bars, tools: [self.shelf, self.clips, self.mixer, self.cal, self.todo, self.sky], list: self.list, task_key: self.todo_key, order: self.order, tiles: self.tiles, home: self.home } }
+    fn manner(&self) -> Manner { Manner { rtl: self.rtl, pill: self.pill, tuck: self.tuck, by_click: self.click, volume: self.volume, lang: self.lang, caps: self.caps, num: self.num, power: self.power, song: self.song, stay: [0.65, 1.0, 1.9][self.stay as usize], toasts: self.toasts, veil: self.veil, blue: self.blue, light: self.light, mic: self.mic, uses: self.uses, look: self.bars, tools: [self.shelf, self.clips, self.mixer, self.cal, self.todo, self.sky], list: self.list, task_key: self.todo_key, order: self.order, tiles: self.tiles, home: self.home, around: false } }
     /// The switch of a page that can be left out.
     fn page(&mut self, p: Page) -> Option<&mut bool> { Some(match p { Page::Shelf => &mut self.shelf, Page::Clips => &mut self.clips, Page::Sound => &mut self.mixer, Page::Cal => &mut self.cal, Page::Todo => &mut self.todo, Page::Sky => &mut self.sky, _ => return None }) }
 }
@@ -166,7 +170,7 @@ struct App {
     /// The programs that send messages, how to learn who they are, and whether Windows' own window for them is off now.
     writers: Vec<(String, String)>, find: Option<std::sync::mpsc::Receiver<Vec<(String, String)>>>, hushing: bool,
     /// The background editor, and screenshots.
-    easel: Option<Easel>, shots: Shots, tools: Tools, day: Day,
+    easel: Option<Easel>, shots: Shots, tools: Tools, day: Day, wall: Wall,
     /// Why the link that was pasted is of no use.
     why: Option<&'static str>,
     /// A background being fetched and drawn aside, when to try again after it failed, and what the layer was made from.
@@ -179,6 +183,14 @@ struct App {
     rest: Option<(usize, usize)>, looked: f64, lost: f64,
 }
 impl App {
+    /// How the island behaves, and what the widgets need of it.
+    fn manner(&self) -> Manner { Manner { around: self.wall.shows(self.set.wall, noon::widget::Kind::Power), ..self.set.manner() } }
+    /// Brings the widgets up to date with the settings.
+    fn widgets(&mut self, n: &mut Notch) {
+        self.wall.set(self.set.wall, self.set.rtl, n.m.calm, n.now());
+        let m = self.manner();
+        if m != n.manner() { n.behave(m) }
+    }
     /// What the desktop layer depends on. Windows reports many changes; only these matter.
     fn key(&self) -> (i32, i32, u32, String) { unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), windows::Win32::UI::HiDpi::GetDpiForSystem(), if self.set.pic == Pic::Own { own::shown() } else { String::new() }) } }
     fn screen() -> ((f32, f32), f32) { unsafe { ((GetSystemMetrics(SM_CXSCREEN) as f32, GetSystemMetrics(SM_CYSCREEN) as f32), windows::Win32::UI::HiDpi::GetDpiForSystem() as f32 / 96.0) } }
@@ -446,7 +458,7 @@ impl App {
     fn facts(&self, n: &Notch) -> Facts {
         // All that is ours, also what Windows put aside: the strict number. Whole tenths, so the window is drawn again only when a number on it really changes.
         let round = |b: usize| b / 104_857 * 104_857;
-        Facts { set: self.set, startup: self.here.as_ref().map(|_| setup::starts_with_windows()), updates: self.ask.is_some(), ready: n.d.update.clone(), rest: self.rest.map(|r| round(r.1)), free: n.free, mic_free: n.mic_free, clips_free: n.clips_free, task_free: n.task_free, why: self.why,
+        Facts { cells: std::array::from_fn(|i| self.wall.board.get(noon::widget::KINDS[i]).on), set: self.set, startup: self.here.as_ref().map(|_| setup::starts_with_windows()), updates: self.ask.is_some(), ready: n.d.update.clone(), rest: self.rest.map(|r| round(r.1)), free: n.free, mic_free: n.mic_free, clips_free: n.clips_free, task_free: n.task_free, why: self.why,
             cals: { let d = &n.d.kit.diary; d.keys.iter().enumerate().map(|(i, k)| { let c = d.book.cals.iter().find(|c| c.key == *k); (c.map_or(String::new(), |c| c.name.clone()), crate::view::day::COLOURS[i % 6], c.map_or(0, |c| c.ok), c.is_some_and(|c| c.failed)) }).collect() },
             place: n.d.kit.diary.place.as_ref().map(|p| p.name.clone()), dim: self.day.dim(), places: self.day.places.as_ref().map(|l| l.iter().map(|p| (p.name.clone(), p.area.clone())).collect()), searching: self.day.searching(), access: crate::ears::ACCESS.load(std::sync::atomic::Ordering::Relaxed), making: self.making.is_some(), cannot: !self.cannot.is_empty(), writers: self.writers.iter().map(|w| (w.1.clone(), n.choice.lets(&w.0))).collect(), games: self.games.clone(), now: round(services::memory().1) }
     }
@@ -495,6 +507,10 @@ impl App {
         let s = &mut self.set;
         match w {
             Want::Page(_) => {}
+            Want::Wall => s.wall ^= true,
+            // One that was pressed is to be seen, also when all were off until now.
+            Want::Cell(i) => { let k = noon::widget::KINDS[i as usize]; if std::mem::replace(&mut s.wall, true) || !self.wall.board.get(k).on { self.wall.turn(k, now) } if was.wall { self.widgets(n) } }
+            Want::Tidy => self.wall.tidy(now),
             Want::Toasts => s.toasts ^= true,
             Want::Veil => s.veil ^= true,
             Want::Hush => s.hush ^= true,
@@ -577,7 +593,8 @@ impl App {
         let set = self.set;
         if set == was { return }
         set.write();
-        if set.manner() != was.manner() { n.behave(set.manner()) }
+        if set.manner() != was.manner() { n.behave(self.manner()) }
+        if (set.wall, set.rtl) != (was.wall, was.rtl) { self.widgets(n) }
         n.listen(set.shots || set.clips, set.shot_key);
         if set.clips != was.clips { self.tools.begin(n, &set, false) }
         if (set.cal, set.week, set.sky, set.todo) != (was.cal, was.week, was.sky, was.todo) { self.day.choose(n, &set) }
@@ -641,6 +658,7 @@ pub fn start() -> Result<()> {
     if a.get(1).is_some_and(|k| k == "--own") { own::work(&a[2..], set.rtl); return Ok(()) }
     if let Some(i) = has("--shot") { return shot::run(get(i + 1), get(i + 2).parse().unwrap_or(1.0), get(i + 3).parse().ok()) }
     if let Some(i) = has("--desk") { return shot::desk(get(i + 1)) }
+    if let Some(i) = has("--widgets-shot") { return shot::widgets(get(i + 1), get(i + 2).parse().unwrap_or(1.0)) }
     if let Some(i) = has("--settings-shot") { return prefs::shots(get(i + 1), get(i + 2).parse().unwrap_or(1.0)) }
     let set = if setup::follow_first_test() { Settings::read(&std::fs::read_to_string(folder().join("settings.txt")).unwrap_or_default()) } else { set };
     CARD.store(set.card, std::sync::atomic::Ordering::Relaxed);
@@ -664,7 +682,7 @@ pub fn start() -> Result<()> {
     let mut n = Notch::new(set.manner(), plain)?;
     let into = own::followed().filter(|_| set.follow && set.pic == Pic::Own).map(|f| f.0);
     let (look, doc) = App::kept(into.map_or(set.pic, |s| Pic::Scene(s.id)), &Desk::default());
-    let mut app = App { set, doc, look, writers: vec![], find: None, hushing: false, easel: None, shots: Shots::default(), tools: Tools::default(), day: Day::default(), why: None, job: None, retry: None, shows: None, redone: false, into, making: None, began: 0.0, cannot: String::new(), layer: None, tried: vec![], minute: (99, 99), plain, frames: vec![], studio: None, prefs: None, key: Default::default(), here, ask: None, leaving: false, watch: if has("--back-by-hand").is_some() { Watch::but_not_this() } else { Watch::default() }, games: game::notes(), bye: None, lost: -99.0, rest: None, looked: 0.0 };
+    let mut app = App { set, doc, look, writers: vec![], find: None, hushing: false, easel: None, shots: Shots::default(), tools: Tools::default(), day: Day::default(), wall: Wall::new(), why: None, job: None, retry: None, shows: None, redone: false, into, making: None, began: 0.0, cannot: String::new(), layer: None, tried: vec![], minute: (99, 99), plain, frames: vec![], studio: None, prefs: None, key: Default::default(), here, ask: None, leaving: false, watch: if has("--back-by-hand").is_some() { Watch::but_not_this() } else { Watch::default() }, games: game::notes(), bye: None, lost: -99.0, rest: None, looked: 0.0 };
     n.listen(app.set.shots || app.set.clips, app.set.shot_key);
     // Coming back from a game or an update is not a new start of Windows.
     app.tools.begin(&mut n, &set, has("--wait").is_none());
@@ -693,6 +711,7 @@ pub fn start() -> Result<()> {
     #[cfg(debug_assertions)]
     let mut script_menu = has("--menu").is_some();
     app.layer(n.now());
+    app.widgets(&mut n);
     app.report(&n);
     let mut errors = 0;
     let r = loop {
@@ -717,6 +736,7 @@ pub fn start() -> Result<()> {
                 app.shots.on(n, &set, e, plain);
                 app.tools.on(n, &set, e);
                 app.day.on(n, &set, e);
+                match app.wall.on(n, e) { Some(Wish::Settings) => app.settings(Some(prefs::WALL)), Some(Wish::Changed) => app.widgets(n), None => {} }
                 match e {
                     Ev::Tray => { app.menu(n); again = Some(0.0) }
                     Ev::Settings => app.settings(None),
@@ -767,6 +787,7 @@ pub fn start() -> Result<()> {
             if let Some(a) = app.shots.run(n, &set, plain) { again = Some(again.unwrap_or(1.0).min(a)) }
             if let Some(a) = app.tools.run(n, &set) { again = Some(again.unwrap_or(1.0).min(a)) }
             app.day.run(n, &set);
+            if let Some(a) = app.wall.run(n) { again = Some(again.unwrap_or(1.0).min(a)) }
             // Turned over on the page itself: it stays so.
             if n.m.view == noon::model::View::Page(Page::Cal) && n.d.kit.diary.turned.take().is_some_and(|w| w != app.set.week) { app.set.week ^= true; app.set.write() }
             if let Some(a) = app.easel(n, now) { again = Some(again.unwrap_or(1.0).min(a)) }

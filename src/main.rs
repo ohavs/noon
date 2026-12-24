@@ -2,6 +2,8 @@
 #[cfg(windows)]
 mod app;
 #[cfg(windows)]
+mod board;
+#[cfg(windows)]
 mod card;
 #[cfg(windows)]
 mod day;
@@ -31,6 +33,8 @@ mod mix;
 mod own;
 #[cfg(windows)]
 mod picture;
+#[cfg(windows)]
+mod paper;
 #[cfg(windows)]
 mod pick;
 #[cfg(windows)]

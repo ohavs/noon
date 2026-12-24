@@ -294,12 +294,21 @@ static OURS: AtomicU32 = AtomicU32::new(0);
 const MAKE: u32 = WM_APP + 11;
 const CLOSE: u32 = WM_APP + 12;
 const REST: u32 = WM_APP + 13;
-struct Make { ex: WINDOW_EX_STYLE, r: (i32, i32, i32, i32), parent: HWND, made: Result<HWND> }
+/// `widget`: not a window inside of that one but one that belongs to it, and its number.
+struct Make { ex: WINDOW_EX_STYLE, r: (i32, i32, i32, i32), parent: HWND, widget: Option<usize>, made: Result<HWND> }
 unsafe extern "system" fn keep(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         match m {
             MAKE => {
                 let o = &mut *(lp.0 as *mut Make);
+                if let Some(i) = o.widget {
+                    // Without a desktop it stands alone. That is fine too.
+                    let owner = Some(o.parent).filter(|p| !p.is_invalid());
+                    o.made = GetModuleHandleW(None).and_then(|inst| CreateWindowExW(o.ex | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("NoonWidget"), w!("Noon widget"), WS_POPUP, o.r.0, o.r.1, o.r.2, o.r.3, owner, None, Some(HINSTANCE(inst.0)), None));
+                    if let Ok(h) = &o.made { SetWindowLongPtrW(*h, GWLP_USERDATA, i as isize); }
+                    if let Some(p) = owner { let _ = AttachThreadInput(GetCurrentThreadId(), GetWindowThreadProcessId(p, None), false); }
+                    return LRESULT(1);
+                }
                 o.made = GetModuleHandleW(None).and_then(|i| CreateWindowExW(o.ex | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT, w!("NoonDesk"), w!("Noon desktop"), WS_CHILD | WS_CLIPSIBLINGS, o.r.0, o.r.1, o.r.2, o.r.3, Some(o.parent), None, Some(HINSTANCE(i.0)), None));
                 let _ = AttachThreadInput(GetCurrentThreadId(), GetWindowThreadProcessId(o.parent, None), false);
             }
@@ -317,7 +326,7 @@ fn keeper() -> HWND {
         let (tx, rx) = std::sync::mpsc::channel();
         let _ = std::thread::Builder::new().name("desktop".into()).stack_size(128 << 10).spawn(move || unsafe {
             let inst = GetModuleHandleW(None).map(|i| HINSTANCE(i.0)).unwrap_or_default();
-            for (name, proc) in [(w!("NoonDesk"), proc as unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT), (w!("NoonKeeper"), keep)] { RegisterClassExW(&WNDCLASSEXW { cbSize: size_of::<WNDCLASSEXW>() as u32, lpfnWndProc: Some(proc), hInstance: inst, lpszClassName: name, ..Default::default() }); }
+            for (name, proc) in [(w!("NoonDesk"), proc as unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT), (w!("NoonKeeper"), keep), (w!("NoonWidget"), crate::board::proc)] { RegisterClassExW(&WNDCLASSEXW { cbSize: size_of::<WNDCLASSEXW>() as u32, lpfnWndProc: Some(proc), hInstance: inst, lpszClassName: name, ..Default::default() }); }
             let h = CreateWindowExW(WINDOW_EX_STYLE(0), w!("NoonKeeper"), w!("Noon desktop"), WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, Some(inst), None);
             let _ = tx.send(h.map_or(0, |h| h.0 as isize));
             let mut m = MSG::default();
@@ -326,7 +335,24 @@ fn keeper() -> HWND {
         rx.recv().unwrap_or(0)
     }) as _)
 }
-fn close(h: HWND) { if !h.is_invalid() { unsafe { SendMessageW(keeper(), CLOSE, Some(WPARAM(h.0 as usize)), None); } } }
+/// A small window on the desktop that belongs to `owner`, so that it stays where the icons stay. Number 255 is only a line, which the mouse does not feel.
+pub fn widget(owner: HWND, i: usize, r: (i32, i32, i32, i32)) -> Result<HWND> {
+    let mut m = Make { ex: if i == 255 { WS_EX_TRANSPARENT } else { WINDOW_EX_STYLE(0) }, r, parent: owner, widget: Some(i), made: Err(E_FAIL.into()) };
+    unsafe { SendMessageW(keeper(), MAKE, None, Some(LPARAM(&raw mut m as isize))); }
+    m.made
+}
+/// The window that holds the icons, and whether they begin at the right.
+pub fn icons() -> Option<(HWND, bool)> {
+    unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL { unsafe { if win::class_of(h) == "WorkerW" && child(h, w!("SHELLDLL_DefView")).is_some() { *(l.0 as *mut HWND) = h; return false.into() } } true.into() }
+    unsafe {
+        let mut host = FindWindowW(w!("Progman"), None).ok().filter(|p| child(*p, w!("SHELLDLL_DefView")).is_some()).unwrap_or_default();
+        if host.is_invalid() { let _ = EnumWindows(Some(each), LPARAM(&raw mut host as isize)); }
+        let view = child(host, w!("SHELLDLL_DefView"))?;
+        let list = child(view, w!("SysListView32")).unwrap_or(view);
+        Some((host, GetWindowLongW(list, GWL_EXSTYLE) as u32 & WS_EX_LAYOUTRTL.0 != 0))
+    }
+}
+pub fn close(h: HWND) { if !h.is_invalid() { unsafe { SendMessageW(keeper(), CLOSE, Some(WPARAM(h.0 as usize)), None); } } }
 /// Lives as long as we change things there.
 struct Ours;
 impl Ours { fn new() -> Self { OURS.fetch_add(1, Ordering::SeqCst); Self } }
@@ -362,7 +388,7 @@ impl Room {
     }
     /// A window that takes no part in anything, right below the icons and above whatever was put there before. Place and size are on our screen.
     fn window(&self, ex: WINDOW_EX_STYLE, r: (i32, i32, i32, i32)) -> Result<HWND> {
-        let mut m = Make { ex, r: (self.at.x + r.0, self.at.y + r.1, r.2, r.3), parent: self.place.parent, made: Err(E_FAIL.into()) };
+        let mut m = Make { ex, r: (self.at.x + r.0, self.at.y + r.1, r.2, r.3), parent: self.place.parent, widget: None, made: Err(E_FAIL.into()) };
         unsafe { SendMessageW(keeper(), MAKE, None, Some(LPARAM(&raw mut m as isize))); }
         m.made
     }

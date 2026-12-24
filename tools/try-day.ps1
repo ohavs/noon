@@ -27,7 +27,7 @@ try { Note 'It answers' (Invoke-WebRequest 'https://noon.test:8443/private-try/b
 Point $mid 1; Start-Sleep 1; Shot 'g-home-empty'; Point $mid 700; Start-Sleep 1
 
 # Connecting: copy the link, press the button.
-Start-Process $noon; Start-Sleep 3; Pref 640 170; Shot 'g-pages'; Pref 640 207; Shot 'g-day'
+Start-Process $noon; Start-Sleep 3; Page 'pages'; Shot 'g-pages'; Page 'day'; Shot 'g-day'
 [System.Windows.Forms.Clipboard]::SetText('https://noon.test:8443/private-try/basic.ics'); Pref 90 178; Await 'A calendar read after' 15 { (Size 'meetings.bin') -gt 500 }; Start-Sleep 1; Shot 'g-connected'
 $was = Size 'meetings.bin'; [System.Windows.Forms.Clipboard]::SetText('https://calendar.google.com/calendar/ical/en.usa%23holiday%40group.v.calendar.google.com/public/basic.ics'); Pref 90 234; Await 'A calendar of Google read after' 20 { (Size 'meetings.bin') -gt $was + 100 }; Start-Sleep 1; Shot 'g-both'
 [System.Windows.Forms.Clipboard]::SetText('no link at all'); Pref 90 290; Start-Sleep 1; Shot 'g-wrong'

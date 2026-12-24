@@ -43,7 +43,9 @@ pub enum Ev { Move(i32, i32), Leave, Down, Up, Wheel(f32, bool), Beat, Power, Sc
     /// The pages that can be left out: something pressed there, something pulled off, how loud a program shall be. Then what is dragged over us, and that it was let go; and the keyboard while we have it.
     Tool(Act), Pull(Act), Level(u8, f32), Drag(Option<(i32, i32)>), Dropped, Key(u16), Type(u16), Blur,
     /// The brightness Windows told us, in hundredths; a Bluetooth device came or went; something was plugged in; a message to open.
-    Bright(u32), Radio(u64, bool), Devices }
+    Bright(u32), Radio(u64, bool), Devices,
+    /// Something on one of the widgets of the desktop, and where on the screen.
+    Widget(noon::widget::Kind, crate::board::Say, i32, i32) }
 /// What was pressed on the island about screenshots. Numbers: which of them, or which way to choose.
 #[derive(Clone, Copy, Debug)]
 pub enum Ask { Begin, Edit(u8), Carry(u8), Keep, Clear, Way(u8), Cancel }
@@ -109,6 +111,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             services::WAKE => {}
             SHOW => note(Ev::Settings),
             LOST => note(Ev::Lost),
+            crate::board::TOLD => if let Some(e) = crate::board::heard(wp, lp) { note(e) },
             TRAY => match lp.0 as u32 & 0xffff { WM_LBUTTONUP | 0x401 => note(Ev::Settings), WM_RBUTTONUP | WM_CONTEXTMENU => note(Ev::Tray), _ => {} },
             _ => {
                 if m == taskbar_created() { note(Ev::Colors) }
@@ -312,6 +315,8 @@ pub struct Manner { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub by_click:
     pub toasts: bool, pub veil: bool, pub blue: bool, pub light: bool, pub mic: bool, pub uses: bool, pub look: u8,
     /// Which of the pages that can be left out are there: files, copies, sound, calendar, tasks, weather. Files as a list instead of cards, and a shortcut for a new task.
     pub tools: [bool; 6], pub list: bool, pub task_key: bool,
+    /// Whether the batteries of what is connected are wanted, also without a word when something comes or goes.
+    pub around: bool,
     /// The order of the pages, what the first one shows, and whether it is always the first to open.
     pub order: noon::model::Order, pub tiles: Tiles, pub home: bool }
 
@@ -322,7 +327,7 @@ pub struct Notch {
     line: HWND, line_on: bool,
     feel: HWND, felt: RECT, cut: bool, plain: bool, sharp: bool, how: Manner,
     pub m: Model, pub d: Data, hits: Vec<Hit>, at: (f32, f32), last_move: Option<(f32, f32)>,
-    scale: f32, mid: i32, top: i32, t0: Instant, last: f64, minute: (u16, u16), art: Option<Vec<u8>>, tint: Rgba, tag: f32, looks: u32, shown: bool,
+    scale: f32, mid: i32, top: i32, t0: Instant, last: f64, minute: (u16, u16), art: Option<Vec<u8>>, pub cover: u64, tint: Rgba, tag: f32, looks: u32, shown: bool,
     audio: Option<Audio>, orders: Sender<Order>, pub post: Post, news: Receiver<News>, lang: u16, plugged: Option<(u8, bool)>, dirty: bool, front: isize, seen: bool, beat: f64, level: f32, quiet: Option<f64>, gap: Option<f32>,
     /// When it came to rest, when to give memory back, and what is known about the card.
     /// The body is another window's for now; the clipboard is listened to; the shortcut for screenshots, and whether it is free; what came back about them.
@@ -366,10 +371,10 @@ impl Notch {
             clock: String::new(), date: String::new(), weekday: String::new(), day: String::new(), month: String::new(), hebrew: String::new(), battery, volume, shown_volume: Spring::new(volume), muted,
             lang: Default::default(), caps: locks.0, num: locks.1, game: false, media: None, timer: Timer { total: 600.0, left: 600.0, run: false, mode: 0 }, odo: [Spring::new(1.0), Spring::new(0.0), Spring::new(0.0), Spring::new(0.0)],
             eq: [0.0; 5], update: None, note: ("check", String::new()), shots: vec![], way: 0, count: 0.0, done: (false, false), hover: None, down: None,
-            bars: [0.0; crate::listen::BARS], look: how.look, pile: Default::default(), sign: None, code: None, copied: false, veil: how.veil, blue: None, light: Spring::new(0.5), hushed: false, uses: vec![], sample: false, kit: Default::default(),
+            bars: [0.0; crate::listen::BARS], look: how.look, pile: Default::default(), sign: None, code: None, copied: false, veil: how.veil, blue: None, around: vec![], light: Spring::new(0.5), hushed: false, uses: vec![], sample: false, kit: Default::default(),
         };
         let mut n = Self {
-            stage: None, line, line_on: false, feel, felt: RECT::default(), cut: false, plain, sharp: false, how, m, d, hits: vec![], at: (0.0, -99.0), last_move: None, scale, mid, top, t0: Instant::now(), last: 0.0, minute: (99, 99), art: None, tint: hex(0x8fb4ff, 1.0), tag: 0.0, looks: 0, shown: true,
+            stage: None, line, line_on: false, feel, felt: RECT::default(), cut: false, plain, sharp: false, how, m, d, hits: vec![], at: (0.0, -99.0), last_move: None, scale, mid, top, t0: Instant::now(), last: 0.0, minute: (99, 99), art: None, cover: 0, tint: hex(0x8fb4ff, 1.0), tag: 0.0, looks: 0, shown: true,
             audio, orders: services::music(post.clone()), post, news, lang: services::keyboard().unwrap_or(0), plugged: battery, dirty: true, front: 0, seen: false, beat: 0.0, level: 0.0, quiet: None, gap: None,
             hears: Ears::default(), sound: None, deaf: 0.0, unseen: 0.0, lights: Light::default(), choice: Default::default(), wrote: vec![], turned: false, pressed: None, waits: false, copied_at: None, told: None, bright: None, calm_until: 0.0, key_mic: false, mic_free: true,
             lent: false, ears: false, key: false, free: true, mail: vec![],
@@ -383,6 +388,7 @@ impl Notch {
         Ok(n)
     }
     /// Takes on new settings while it runs.
+    pub fn manner(&self) -> Manner { self.how }
     pub fn behave(&mut self, how: Manner) {
         self.how = how;
         (self.m.rtl, self.m.pill, self.m.tuck, self.m.by_click, self.m.stay) = (how.rtl, how.pill, how.tuck, how.by_click, how.stay);
@@ -397,7 +403,7 @@ impl Notch {
         (self.d.kit.list, self.d.kit.mixer, self.d.kit.diary.has) = (how.list, how.tools[2], [how.tools[3], how.tools[4], how.tools[5]]);
         self.m.grown = self.d.kit.sizes();
         if how.tools[0] != self.takes { self.takes = how.tools[0]; crate::drop::welcome(self.feel, self.takes) }
-        self.hears.want(crate::ears::Wants { toasts: how.toasts, uses: how.uses, blue: how.blue }, &self.post, self.feel);
+        self.hears.want(crate::ears::Wants { toasts: how.toasts, uses: how.uses, blue: how.blue || how.around, around: how.around }, &self.post, self.feel);
         if let Some(a) = &mut self.audio && how.mic != a.hears() { a.hear(how.mic); self.d.hushed = a.hushed().unwrap_or(false) }
         unsafe {
             if how.mic != self.key_mic { self.key_mic = how.mic; if how.mic { self.mic_free = RegisterHotKey(Some(self.feel), KEY_MIC, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_M.0 as u32).is_ok() } else { let _ = UnregisterHotKey(Some(self.feel), KEY_MIC); self.mic_free = true } }
@@ -791,6 +797,21 @@ impl Notch {
         }
         self.dirty = true;
     }
+    /// What plays and what is counted go on while nothing is drawn. Before something changes there, the time until now has to be in it.
+    fn pass(&mut self, now: f64) -> bool {
+        let done = self.d.timer.tick((now - self.beat) as f32);
+        let pos = self.song_at();
+        if let Some(m) = &mut self.d.media { m.pos = pos }
+        self.beat = now;
+        done
+    }
+    /// Where in the song we are, in seconds, and what is left on the timer: also between two pictures.
+    pub fn song_at(&self) -> f32 { self.d.media.as_ref().map_or(0.0, |m| if m.playing && !self.m.drag { let p = m.pos + (self.now() - self.beat).max(0.0) as f32; if m.dur > 0.0 { p.min(m.dur) } else { p } } else { m.pos }) }
+    pub fn left(&self) -> f32 { let t = &self.d.timer; if t.run { (t.left - (self.now() - self.beat).max(0.0) as f32).max(0.0) } else { t.left } }
+    /// The picture of the song as it came.
+    pub fn sleeve(&self) -> Option<&[u8]> { self.art.as_deref() }
+    /// Something pressed that is not on the island.
+    pub fn press(&mut self, a: Act) { let now = self.now(); self.pass(now); self.act(a); self.alive(); self.again() }
     fn act(&mut self, a: Act) {
         let now = self.now();
         match a {
@@ -912,7 +933,9 @@ impl Notch {
                     self.m.aim();
                     self.dirty = true;
                 }
+                News::Around(a) => self.d.around = a,
                 News::Blue(b) => {
+                    if !self.how.blue { continue }
                     use crate::ears::Told;
                     // The battery is often known only a little later: then it joins what is on show, or says nothing.
                     let shown = self.m.view == View::Hud(Hud::Blue) && self.d.blue.as_ref().is_some_and(|o| o.name == b.name);
@@ -935,11 +958,11 @@ impl Notch {
                 }
                 News::Update(crate::update::Found::Newest) => { let v = noon::release::VERSION; self.say("check", if self.m.rtl { format!("הגרסה הכי חדשה, {v}") } else { format!("Up to date, {v}") }) }
                 News::Update(crate::update::Found::Failed) => self.say("globe", if self.m.rtl { "לא הצלחתי לבדוק כרגע" } else { "Could not check right now" }.into()),
-                News::Music(None) => { self.d.media = None; self.art = None; self.quiet = None; self.alive() }
+                News::Music(None) => { self.d.media = None; (self.art, self.cover) = (None, 0); self.quiet = None; self.alive() }
                 News::Music(Some(t)) => {
-                    if t.new { self.art = None }
+                    if t.new { (self.art, self.cover) = (None, 0) }
                     // The picture itself waits as the small file it came in, until there is something to draw it with.
-                    if let Some(a) = t.art { self.tint = Pics::new().and_then(|p| p.decode(&a, 96)).map_or(self.tint, |a| a.accent()); self.art = Some(a) }
+                    if let Some(a) = t.art { self.tint = Pics::new().and_then(|p| p.decode(&a, 96)).map_or(self.tint, |a| a.accent()); self.cover = crate::board::mark(&a); self.art = Some(a) }
                     let was = self.d.media.as_ref().is_some_and(|m| m.playing);
                     let tint = if self.art.is_some() { self.tint } else { hex(0x8fb4ff, 1.0) };
                     let pos = if self.m.drag { self.d.media.as_ref().map_or(t.pos, |m| m.pos) } else { t.pos };
@@ -1000,9 +1023,7 @@ impl Notch {
         self.gap = (self.dirty && self.seen).then_some((now - self.last) as f32 * 1000.0);
         self.last = now;
         let mut moving = self.m.tick(now, step);
-        if self.d.timer.tick((now - self.beat) as f32) { self.m.hud(Hud::TimerDone, now); self.alive(); moving = true; unsafe { let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK); } }
-        if let Some(m) = &mut self.d.media && m.playing && !self.m.drag { m.pos = if m.dur > 0.0 { (m.pos + (now - self.beat) as f32).min(m.dur) } else { m.pos + (now - self.beat) as f32 } }
-        self.beat = now;
+        if self.pass(now) { self.m.hud(Hud::TimerDone, now); self.alive(); moving = true; unsafe { let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK); } }
         // The big digits roll, always the short way round.
         let s = self.d.timer.shown() as u32;
         for (i, d) in [s / 600 % 10, s / 60 % 10, s / 10 % 6, s % 10].into_iter().enumerate() {

@@ -25,7 +25,9 @@ use windows::core::{GUID, HSTRING, PCWSTR, Result, s, w};
 
 /// What to listen to.
 #[derive(Clone, Copy, PartialEq, Default, Debug)]
-pub struct Wants { pub toasts: bool, pub uses: bool, pub blue: bool }
+pub struct Wants { pub toasts: bool, pub uses: bool, pub blue: bool, pub around: bool }
+/// Something connected: its name, what it is, and its battery.
+pub type Near = (String, Kind, u8);
 impl Wants { fn any(self) -> bool { self.toasts || self.uses || self.blue } }
 pub enum Say { Want(Wants), Gone(Vec<u32>), Radio(u64, bool), Devices }
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -123,6 +125,8 @@ fn listen(rx: &Receiver<Say>, bell: Bell, post: &Post, window: isize) {
                     if n.toasts || n.uses { if asked.is_none() { asked = Watch::new(ASKED); check = true } } else { asked = None }
                     if n.blue && !was.blue { air.begin(window) }
                     if !n.blue && was.blue { air.end() }
+                    air.shares = n.around;
+                    if n.around && !was.around { air.round = Some(now) }
                 }
                 Say::Gone(ids) => if let Some(l) = &hears { for i in ids { let _ = l.RemoveNotification(i); } },
                 Say::Radio(a, on) => air.event(a, on),
@@ -321,10 +325,12 @@ const HERE: DEVPROPKEY = prop(0x83da6326_97a6_4088_9453_a1923f573b29, 15);
 const ROUND: Duration = Duration::from_secs(900);
 const LOW: u8 = 20;
 
-struct Dev { addr: u64, name: String, kind: Kind, on: bool, warned: bool, seen: Option<Instant> }
+struct Dev { addr: u64, name: String, kind: Kind, on: bool, level: Option<u8>, warned: bool, seen: Option<Instant> }
 /// What is in the air: the devices we know, and what is to be looked at when.
 #[derive(Default)]
-struct Air { radio: bool, find: Option<Instant>, devs: Vec<Dev>, plan: Vec<(Instant, u64, Told)>, round: Option<Instant> }
+struct Air { radio: bool, find: Option<Instant>, devs: Vec<Dev>, plan: Vec<(Instant, u64, Told)>, round: Option<Instant>,
+    /// Whether all batteries are wanted, and what was told of them last.
+    shares: bool, told: Vec<Near> }
 impl Air {
     /// Holds on to the radio, if there is one. Without one nothing else here ever runs.
     fn begin(&mut self, window: isize) {
@@ -347,7 +353,7 @@ impl Air {
         }
         self.radio = true;
         // Whoever is here already is no news, but its battery may be.
-        self.devs = paired().into_iter().filter(|p| p.2).map(|(addr, node, _)| { let (name, kind) = about(node); Dev { addr, name, kind, on: true, warned: false, seen: Some(Instant::now()) } }).collect();
+        self.devs = paired().into_iter().filter(|p| p.2).map(|(addr, node, _)| { let (name, kind) = about(node); Dev { addr, name, kind, on: true, level: None, warned: false, seen: Some(Instant::now()) } }).collect();
         self.round = Some(Instant::now() + Duration::from_secs(20));
         crate::app::log(&format!("Bluetooth: {} connected", self.devs.len()));
     }
@@ -370,6 +376,8 @@ impl Air {
             self.round = Some(now + ROUND);
             for a in self.devs.iter().filter(|d| d.on).map(|d| d.addr).collect::<Vec<_>>() { self.charge(a, post); }
         }
+        let all: Vec<Near> = if self.shares { self.devs.iter().filter(|d| d.on).filter_map(|d| Some((d.name.clone(), d.kind, d.level?))).collect() } else { vec![] };
+        if all != self.told { self.told = all.clone(); post.send(News::Around(all)) }
     }
     fn look(&mut self, addr: u64, what: Told, now: Instant, post: &Post) {
         let i = match self.devs.iter().position(|d| d.addr == addr) {
@@ -379,7 +387,7 @@ impl Air {
                 let Some(p) = paired().into_iter().find(|p| p.0 == addr) else { return };
                 let (name, kind) = about(p.1);
                 if name.is_empty() { return }
-                self.devs.push(Dev { addr, name, kind, on: false, warned: false, seen: None });
+                self.devs.push(Dev { addr, name, kind, on: false, level: None, warned: false, seen: None });
                 self.devs.len() - 1
             }
         };
@@ -390,6 +398,7 @@ impl Air {
                 d.seen = Some(now);
                 let (name, kind) = (d.name.clone(), d.kind);
                 let battery = charge(addr);
+                d.level = battery.or(d.level);
                 if !was && !nap { post.send(News::Blue(Blue { name, kind, battery, told: Told::On })) }
                 if self.round.is_none() { self.round = Some(now + ROUND) }
             }
@@ -406,6 +415,7 @@ impl Air {
     fn charge(&mut self, addr: u64, post: &Post) -> Option<u8> {
         let b = charge(addr)?;
         let d = self.devs.iter_mut().find(|d| d.addr == addr)?;
+        d.level = Some(b);
         if b >= LOW + 10 { d.warned = false }
         if b < LOW && !d.warned { d.warned = true; post.send(News::Blue(Blue { name: d.name.clone(), kind: d.kind, battery: Some(b), told: Told::Low })) }
         Some(b)

@@ -66,7 +66,7 @@ $data = "$env:LOCALAPPDATA\Noon"
 $plain = [F]::Run($false, 'nothing else runs'); $plain; [F]::Run($false, 'nothing else runs, once more')
 $k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\userNotificationListener'
 foreach ($k in $k, "$k\NonPackaged") { New-Item $k -Force -ErrorAction SilentlyContinue | Out-Null; Set-ItemProperty $k Value 'Allow' }
-New-Item -ItemType Directory -Force $data | Out-Null; Set-Content "$data\settings.txt" "motion $Motion"
+New-Item -ItemType Directory -Force $data | Out-Null; Set-Content "$data\settings.txt" "motion $Motion`nwidgets on"
 $run = Start-Process $Exe -ArgumentList '--for', '60' -PassThru; Start-Sleep 8
 $with = [F]::Run($true, ''); $with
 Stop-Process -Id $run.Id -ErrorAction SilentlyContinue; Start-Sleep 2; [F]::Run($false, 'after Noon ended'); Remove-Item $data -Recurse -Force

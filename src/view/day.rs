@@ -38,7 +38,7 @@ impl Diary {
     pub fn today(&self) -> i64 { self.now.div_euclid(1440) }
     /// What the clock says where the weather is.
     pub fn there(&self) -> i64 { self.now + self.sky.as_ref().map_or(0, |s| s.ahead - self.mine) }
-    fn colour(&self, key: u64) -> Rgba { hex(COLOURS[self.keys.iter().position(|k| *k == key).unwrap_or(0) % COLOURS.len()], 1.0) }
+    pub fn colour(&self, key: u64) -> Rgba { hex(COLOURS[self.keys.iter().position(|k| *k == key).unwrap_or(0) % COLOURS.len()], 1.0) }
     /// How large each of the three pages is.
     pub fn sizes(&self) -> [(f32, f32); 3] {
         let (l, n) = (self.tasks.all.len(), self.tasks.shown(self.now).1);

@@ -32,14 +32,14 @@ if (!(Dark $mid 1)) { $bad += 'the line is gone beside an ordinary window' }
 $pad.Kill(); Start-Sleep 1
 Start-Process $noon; Start-Sleep 3; Shot '4-settings'
 if (!(Dark $mid 1)) { $bad += 'the line is gone while the settings are open' }
-Pref 640 132; Shot '4-island'
+Page 'island'; Shot '4-island'
 # Turning an alert off and on shows it on the island.
-Pref 640 245; Pref 75 256; Pref 75 256; Shot '4-alerts'
+Page 'alerts'; Pref 75 256; Pref 75 256; Shot '4-alerts'
 if (!(Dark $mid 6)) { $bad += 'turning an alert on did not show it' }
 Start-Sleep 3
-Pref 640 170; Shot '4-pages'; Pref 640 207; Shot '4-day'; Pref 640 282; Shot '4-messages'; Pref 640 320; Shot '4-shots'
-Pref 640 395; Pref 75 200; Start-Sleep 2; Shot '4-own'; Pref 440 200; Start-Sleep 2; Shot '4-ours'
-Pref 640 432; Shot '4-game'; Pref 640 470; Shot '4-about'
+Page 'pages'; Shot '4-pages'; Page 'day'; Shot '4-day'; Page 'messages'; Shot '4-messages'; Page 'shots'; Shot '4-shots'
+Page 'desktop'; Pref 75 200; Start-Sleep 2; Shot '4-own'; Pref 440 200; Start-Sleep 2; Shot '4-ours'
+Page 'widgets'; Shot '4-widgets'; Page 'game'; Shot '4-game'; Page 'about'; Shot '4-about'
 Note 'Settings open' (Mem $run.Id)
 # As large as the screen, with every page at once.
 Keys 0x7A; Start-Sleep 2; Shot '4-large'; Note 'Settings, as large as the screen' (Mem $run.Id)
@@ -51,7 +51,7 @@ $t = [Diagnostics.Stopwatch]::StartNew(); Click; while ([U]::IsWindowVisible($w)
 Note 'Settings close in' "$($t.ElapsedMilliseconds) ms"
 Start-Sleep 1; Shot '4-closed'
 # The background editor: a photo that has to be fetched, moving the clock by hand, a surprise, and what stays on the desktop.
-Start-Process $noon; Start-Sleep 2; Pref 640 395; Pref 272 231; Start-Sleep 2; Shot '7-backgrounds'
+Start-Process $noon; Start-Sleep 2; Page 'desktop'; Pref 272 231; Start-Sleep 2; Shot '7-backgrounds'
 if ([U]::FindWindow('NoonBackgrounds', 'Noon') -eq [IntPtr]::Zero) { $bad += 'the background editor did not open' }
 Note 'Backgrounds open' (Mem $run.Id)
 Easel 540 585; Click; $t = [Diagnostics.Stopwatch]::StartNew()

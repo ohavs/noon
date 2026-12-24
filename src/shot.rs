@@ -37,7 +37,7 @@ pub fn sample(g: &Gfx, view: &str, he: bool) -> Data {
         bars: std::array::from_fn(|i| { let p = i as f32 / 33.0; (0.95 - 0.55 * p) * (0.45 + 0.55 * (i as f32 * 1.9).sin().abs()) * if i < 5 { 1.0 } else { 0.8 } }),
         look: match view { "music_wave" | "r_wave" => 1, "music_dots" | "r_dots" => 2, _ => 0 }, pile: pile(view), sign: None, copied: view == "t_copied", veil: view == "t_veil",
         code: matches!(view, "t_code" | "t_copied").then(|| "482913".into()),
-        blue: match view {
+        around: vec![("WH-1000XM5".into(), Kind::Ears, 64), ("MX Master 3S".into(), Kind::Mouse, 91), ("Keys".into(), Kind::Keys, 38)], blue: match view {
             "b_on" => Some(("האוזניות שלי", Kind::Ears, Some(86), Told::On)), "b_low" => Some(("MX Master 3S", Kind::Mouse, Some(12), Told::Low)), "b_off" => Some(("האוזניות שלי", Kind::Ears, None, Told::Off)), "b_plain" => Some(("Galaxy S24 Ultra של הבית", Kind::Phone, None, Told::On)), _ => None,
         }.map(|(name, kind, battery, told)| Blue { name: name.into(), kind, battery, told }),
         kit: { let mut k = kit(g, view); k.diary = diary(view, he); k.mixer = true; k }, light: Spring::new(0.7), hushed: view == "h_hushed", sample: false,
@@ -222,6 +222,41 @@ pub fn desk(dir: &str) -> Result<()> {
             (e.font, e.at) = (f.id, Some((if i % 2 == 0 { 0.13 } else { 0.87 }, 0.1 + (i / 2) as f32 * 0.09, 0.035)));
         }
         one(&mut p, "desk-full", 1.0)?;
+    }
+    Ok(())
+}
+
+/// Every widget in both sizes, as they stand on the desktop.
+pub fn widgets(dir: &str, k: f32) -> Result<()> {
+    use noon::face::{Charge, Hit, Paint, draw};
+    use noon::widget::{GAP, KINDS, U};
+    let g = Gfx::new(Device::new(Need::Ui)?, true)?;
+    let ty = Type::new(Need::Ui)?;
+    let art = g.dev.pics.decode(&crate::picture::small("dawn"), 300)?;
+    for he in [true, false] {
+        for empty in [false, true] {
+            let mut d = sample(&g, "home", he);
+            if empty { (d.media, d.kit.diary, d.timer) = (None, Default::default(), Timer { total: 1500.0, left: 1500.0, run: false, mode: 1 }) }
+            let power: Vec<Charge> = if empty { vec![] } else { [("laptop", if he { "מחשב" } else { "Computer" }, 82, true), ("headphones", if he { "אוזניות" } else { "Headphones" }, 64, false), ("mouse", if he { "עכבר" } else { "Mouse" }, 91, false), ("keyboard", if he { "מקלדת" } else { "Keyboard" }, 12, false)].map(|(icon, n, level, fills)| Charge { icon, name: n.into(), level, fills }).to_vec() };
+            let (one, two) = (U + GAP, U * 3.0 + GAP * 2.0);
+            let (w, h) = (((two * 2.0 + GAP * 3.0) * k) as usize, ((one * 4.0 + GAP) * k) as usize);
+            let mut all: Vec<u8> = (0..w * h).flat_map(|i| { let y = (i / w) as f32 / h as f32; [150 - (y * 90.0) as u8, 92, 120 + (y * 80.0) as u8, 255] }).collect();
+            for (i, kind) in KINDS.into_iter().enumerate() {
+                for big in [false, true] {
+                    let (x, y) = (GAP + (i % 2) as f32 * (two + GAP) + if big { one } else { 0.0 }, GAP + (i / 2) as f32 * one);
+                    let sheet = crate::board::news(&d, 74.0, d.timer.left, 1, &power, he, |n| draw(kind, big, n, &Paint::default(), (kind == noon::widget::Kind::Next).then_some(Hit::Join)));
+                    let (x, y, sw, sh) = ((x * k) as usize, (y * k) as usize, ((if big { U * 2.0 + GAP } else { U }) * k) as usize, (U * k) as usize);
+                    let mut out = vec![0u8; sw * sh * 4];
+                    crate::paper::Paper { out: &mut out, w: sw, h: sh, k, dx: 0.0, alpha: 1.0, ty: &ty, cover: Some(&art) }.draw(&sheet.ops);
+                    for (j, p) in out.chunks_exact(4).enumerate() { let o = ((y + j / sw) * w + x + j % sw) * 4; for c in 0..3 { all[o + c] = (p[c] as u32 + all[o + c] as u32 * (255 - p[3] as u32) / 255).min(255) as u8 } }
+                }
+            }
+            let mut out = Vec::with_capacity(all.len() + 54);
+            out.extend(b"BM");
+            for v in [(w * h * 4 + 54) as u32, 0, 54, 40, w as u32, (-(h as i32)) as u32, 1 | 32 << 16, 0, (w * h * 4) as u32, 2835, 2835, 0, 0] { out.extend(v.to_le_bytes()) }
+            out.extend(all);
+            let _ = std::fs::write(format!("{dir}/widgets-{}{}.bmp", if he { "he" } else { "en" }, if empty { "-empty" } else { "" }), out);
+        }
     }
     Ok(())
 }

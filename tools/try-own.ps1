@@ -24,7 +24,7 @@ foreach ($n in 'mesa', 'wren', 'lake') {
 $run = Start-Process $noon '--startup' -PassThru; Start-Sleep 14; Note 'Resting before' (Mem $run.Id)
 
 # The first one: what tells near from far has to be fetched too.
-Start-Process $noon; Start-Sleep 2; Pref 640 395; Pref 272 231; Start-Sleep 3
+Start-Process $noon; Start-Sleep 2; Page 'desktop'; Pref 272 231; Start-Sleep 3
 Easel 1114 585; Click; Start-Sleep 1; Shot 'n-asks'
 Easel 761 376; Click; Await 'The window for files after' 15 { (Front) -eq '#32770' }; Start-Sleep 1
 [System.Windows.Forms.Clipboard]::SetText("$mine\mesa.jpg"); Keys 0x11, 0x56; Start-Sleep 1; Shot 'n-files'; Keys 0x0D
@@ -52,7 +52,7 @@ Start-Sleep 26; Note 'Resting with it' (Mem $run.Id)
 
 # Windows' own wallpaper with the clock in it.
 [W]::SystemParametersInfo(20, 0, "$mine\wren.jpg", 3) | Out-Null; Start-Sleep 2
-Start-Process $noon; Start-Sleep 2; Pref 640 395; Pref 75 200; Start-Sleep 2; Shot 'n-windows-plain'; Pref 63 360; Start-Sleep 1; Shot 'n-switch'
+Start-Process $noon; Start-Sleep 2; Page 'desktop'; Pref 75 200; Start-Sleep 2; Shot 'n-windows-plain'; Pref 63 360; Start-Sleep 1; Shot 'n-switch'
 Await 'In the wallpaper after' 60 { Test-Path "$data\pictures\my.follow" }; Start-Sleep 5; Shot 'n-switched'; Keys 0x1B; Start-Sleep 2; Shot 'n-windows'
 Start-Sleep 26; Note 'Resting, in the wallpaper' (Mem $run.Id)
 # Windows shows another one while Noon is closed.

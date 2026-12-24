@@ -4,6 +4,11 @@
 pub enum Kind { Ears, Mouse, Keys, Pad, Phone, Laptop, Other }
 impl Kind {
     pub fn icon(self) -> &'static str { match self { Self::Ears => "headphones", Self::Mouse => "mouse", Self::Keys => "keyboard", Self::Pad => "gamepad-2", Self::Phone => "smartphone", Self::Laptop => "laptop", Self::Other => "bluetooth" } }
+    /// What it is in one word, or nothing when that is not known.
+    pub fn name(self, he: bool) -> Option<&'static str> {
+        let n = match self { Self::Ears => ("אוזניות", "Headphones"), Self::Mouse => ("עכבר", "Mouse"), Self::Keys => ("מקלדת", "Keyboard"), Self::Pad => ("שלט", "Controller"), Self::Phone => ("טלפון", "Phone"), _ => return None };
+        Some(if he { n.0 } else { n.1 })
+    }
     /// Goes to sleep by itself and wakes with the first touch: no news each time.
     pub fn naps(self) -> bool { matches!(self, Self::Mouse | Self::Keys) }
 }

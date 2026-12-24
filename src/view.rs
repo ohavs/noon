@@ -52,7 +52,7 @@ pub struct Data {
     /// Messages of other programs: the ones on show, the picture of the last, its code, whether that was copied, and whether only the program is told.
     pub pile: noon::toast::Pile, pub sign: Option<(crate::gfx::Pixels, Option<ID2D1Bitmap1>)>, pub code: Option<String>, pub copied: bool, pub veil: bool,
     /// The device that came or went, the brightness, whether the microphone is silenced, and who uses it or the camera.
-    pub blue: Option<crate::ears::Blue>, pub light: Spring, pub hushed: bool, pub uses: Vec<noon::gear::Use>, pub sample: bool,
+    pub blue: Option<crate::ears::Blue>, pub around: Vec<crate::ears::Near>, pub light: Spring, pub hushed: bool, pub uses: Vec<noon::gear::Use>, pub sample: bool,
     /// The pages that can be left out.
     pub kit: kit::Kit,
     pub hover: Option<Act>, pub down: Option<Act>,

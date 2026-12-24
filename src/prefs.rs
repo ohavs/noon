@@ -48,7 +48,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
 
 /// What the user asked for by a press.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Want { Page(usize), Lang(bool), Startup, Auto, Check, Update, Install, Tuck(Tuck), Pill(bool), Click(bool), Volume, Keys, Caps, Num, Power, Song, Stay(u8), Game, Games, Said(bool), Shots, ShotKey, ShotFile, ShotNow, Desk, Pic(Pic), Scenes, Fresh, Follow, Motion, Card, Edit, Report, Remove, Quit, Large, Size(u8), Close,
+pub enum Want { Wall, Cell(u8), Tidy, Page(usize), Lang(bool), Startup, Auto, Check, Update, Install, Tuck(Tuck), Pill(bool), Click(bool), Volume, Keys, Caps, Num, Power, Song, Stay(u8), Game, Games, Said(bool), Shots, ShotKey, ShotFile, ShotNow, Desk, Pic(Pic), Scenes, Fresh, Follow, Motion, Card, Edit, Report, Remove, Quit, Large, Size(u8), Close,
     /// Messages: at all, only who wrote, only here, from one program, and the page of Windows that allows it. Then the other new ones.
     Toasts, Veil, Hush, Writer(u16), Allow, Blue, Light, Mic, Uses, Bars(u8),
     /// Files at hand, and as a list; what was copied, whether it stays, away with it; the sound of each program.
@@ -61,7 +61,7 @@ pub enum Want { Page(usize), Lang(bool), Startup, Auto, Check, Update, Install, 
     Lift(u8), Put(u8, u8), Eye(u8), Tile(u8), Home }
 /// What the pages show. Asked for anew before every drawing.
 #[derive(Clone, PartialEq)]
-pub struct Facts { pub set: Settings, /// Windows' wallpaper is being looked at.
+pub struct Facts { pub cells: [bool; 8], pub set: Settings, /// Windows' wallpaper is being looked at.
     pub making: bool, pub cannot: bool, pub startup: Option<bool>, pub updates: bool, pub ready: Option<String>, pub rest: Option<usize>, pub games: noon::games::Notes, pub now: usize,
     /// Whether the shortcut for screenshots is ours and not another program's.
     pub free: bool, pub mic_free: bool, pub clips_free: bool, pub task_free: bool,
@@ -153,7 +153,7 @@ impl Prefs {
             IN.with(|v| v.borrow_mut().clear());
             Ok(Self {
                 c, g, s, page: 0, turned: 0.0, tab: 0.0, t0: Instant::now(), last: 0.0, hits: vec![], hover: None, down: None, at: (-1.0, -1.0), knobs: vec![], word: None, pics: [None, None, None], ours: "", own: String::new(), busy: true, dirty: true, shown: None,
-                big, stale: false, w: w as f32 / s, h: h as f32 / s, tall: [212.0, 314.0, 330.0, 900.0, 440.0, 420.0, 290.0, 450.0, 960.0, 280.0, 400.0], scroll: 0.0, goal: 0.0, all: vec![], list: vec![], tile: 0.0, begun: 0.0, pressed: None, city: Field::default(), typing: false, held: None, lifted: false,
+                big, stale: false, w: w as f32 / s, h: h as f32 / s, tall: [212.0, 314.0, 330.0, 900.0, 440.0, 420.0, 290.0, 450.0, 960.0, 420.0, 280.0, 400.0], scroll: 0.0, goal: 0.0, all: vec![], list: vec![], tile: 0.0, begun: 0.0, pressed: None, city: Field::default(), typing: false, held: None, lifted: false,
             })
         }
     }
@@ -446,7 +446,7 @@ impl Pen {
     }
 
     /// One page, from its title on. Returns where it ends.
-    fn page(&mut self, g: &mut Gfx, i: usize, f: &Facts, pics: &[Option<ID2D1Bitmap1>; 3]) -> f32 { match i { 0 => self.general(g, f), 1 => self.island(g, f, pics), 2 => self.order(g, f), DAY => self.day(g, f), 4 => self.alerts(g, f), 5 => self.messages(g, f), 6 => self.shots(g, f), 7 => self.tools(g, f), DESK => self.desk(g, f, pics), 9 => self.game(g, f), _ => self.about(g, f) } }
+    fn page(&mut self, g: &mut Gfx, i: usize, f: &Facts, pics: &[Option<ID2D1Bitmap1>; 3]) -> f32 { match i { 0 => self.general(g, f), 1 => self.island(g, f, pics), 2 => self.order(g, f), DAY => self.day(g, f), 4 => self.alerts(g, f), 5 => self.messages(g, f), 6 => self.shots(g, f), 7 => self.tools(g, f), DESK => self.desk(g, f, pics), WALL => self.wall(g, f), 10 => self.game(g, f), _ => self.about(g, f) } }
     /// Large or small, and close, in the far corner. `x`: where that corner is.
     fn corner(&mut self, g: &mut Gfx, x: f32, big: bool) {
         for (want, icon, a) in [(Want::Close, "x", 0.0), (Want::Large, if big { "minimize-2" } else { "maximize-2" }, 34.0)] {
@@ -514,18 +514,18 @@ impl Pen {
         let (l, r) = if self.he { (l + 10.0, r) } else { (l, r - 10.0) };
         let row = |i: f32| 78.0 + i * LINE;
         g.tile(l, row(tab), r - l, LINE - 3.0, 13.0, white(0.11));
-        for (i, (he, en)) in [("כללי", "General"), ("האי", "Island"), ("עמודים", "Pages"), ("יומן ומזג אוויר", "Calendar, tasks"), ("התראות", "Alerts"), ("הודעות", "Messages"), ("צילום מסך", "Screenshots"), ("כלים", "Tools"), ("שולחן העבודה", "Desktop"), ("מצב משחק", "Game mode"), ("אודות", "About")].iter().enumerate() {
+        for (i, (he, en)) in [("כללי", "General"), ("האי", "Island"), ("עמודים", "Pages"), ("יומן ומזג אוויר", "Calendar, tasks"), ("התראות", "Alerts"), ("הודעות", "Messages"), ("צילום מסך", "Screenshots"), ("כלים", "Tools"), ("שולחן העבודה", "Desktop"), ("ווידג׳טים", "Widgets"), ("מצב משחק", "Game mode"), ("אודות", "About")].iter().enumerate() {
             let (y, on, want) = (row(i as f32), i == page, Want::Page(i));
             if self.hover == Some(want) && !on { g.tile(l, y, r - l, LINE - 3.0, 13.0, white(0.05)) }
-            let y = y - 2.5;
+            let y = y - 4.0;
             let c = if on { INK } else { MUTE };
             let x = if self.he { r - 13.0 - 18.0 } else { l + 13.0 };
             match i {
                 1 => { g.frame(x + 1.0, y + 12.5, 16.0, 14.5, 4.0, 1.5, c); g.fill(&shape::notch(x + 9.0, 8.0, 4.0, 2.0, 1.0, y + 12.5), c) }
-                _ => g.icon(["sliders-horizontal", "", "layout-grid", "calendar-days", "bell", "message-circle", "crop", "archive", "image", "gamepad-2", "info"][i], x, y + 11.0, 18.0, c, false),
+                _ => g.icon(["sliders-horizontal", "", "layout-grid", "calendar-days", "bell", "message-circle", "crop", "archive", "image", "layout-dashboard", "gamepad-2", "info"][i], x, y + 11.0, 18.0, c, false),
             }
             g.text(self.t(he, en), if self.he { x - 10.0 } else { x + 28.0 }, y + 20.0, 14.5, 600, c, if self.he { At::Right } else { At::Left }, 126.0);
-            self.hits.push((want, [l, y + 2.5, r - l, LINE - 3.0]));
+            self.hits.push((want, [l, y + 4.0, r - l, LINE - 3.0]));
         }
         let (x, at) = if self.he { (r - 13.0, At::Right) } else { (l + 13.0, At::Left) };
         g.text(&format!("{} {VERSION}", self.t("גרסה", "Version")), x, H - 25.0, 12.5, 400, MUTE, at, 150.0);
@@ -669,6 +669,36 @@ impl Pen {
         y += ROW;
         if s.clips { let (x, at) = self.start(); g.text(self.t("מה שמנהל סיסמאות מסמן כסודי לא נשמר. כיבוי ההיסטוריה מוחק את כולה.", "What password managers mark as secret is not kept. Off deletes it all."), x + if self.he { -4.0 } else { 4.0 }, y + 20.0, 12.5, 400, MUTE, at, 450.0); y += 28.0 }
         y
+    }
+    /// The widgets of the desktop: whether, and which.
+    fn wall(&mut self, g: &mut Gfx, f: &Facts) -> f32 {
+        self.title(g, self.t("ווידג׳טים", "Widgets"));
+        let (mut y, s) = (78.0, &f.set);
+        self.group(g, y, 1);
+        self.toggle(g, y, self.t("ווידג׳טים על שולחן העבודה", "Widgets on the desktop"), self.t("נעלמים במצב משחק ומחזירים את הזיכרון", "Gone in game mode, and their memory with them"), Want::Wall, s.wall);
+        y += ROW + 28.0;
+        self.head(g, y - 8.0, self.t("מה מופיע", "What shows"));
+        y += 8.0;
+        let (w, h) = ((self.r - self.l - 30.0) / 4.0, 82.0);
+        for (i, k) in noon::widget::KINDS.iter().enumerate() {
+            let (x, y, want) = (self.x((i % 4) as f32 * (w + 10.0), w), y + (i / 4) as f32 * (h + 10.0), Want::Cell(i as u8));
+            let on = f.cells[i];
+            // Those that were chosen are remembered while all are off, but nothing shines then.
+            let v = self.knob(want, on);
+            g.tile(x, y, w, h, 18.0, white(if self.hover == Some(want) { 0.10 } else { 0.055 }));
+            g.tile(x, y, w, h, 18.0, fade(if s.wall { WHITE } else { hex(0x8d919d, 1.0) }, v));
+            let ink = blend(hex(0xc3c6cf, 1.0), DARK, v);
+            g.icon(k.icon(), x + w / 2.0 - 11.0, y + 17.0, 22.0, ink, false);
+            g.text(k.name(self.he), x + w / 2.0, y + 59.0, 14.0, 600, ink, At::Mid, w - 12.0);
+            self.hits.push((want, [x, y, w, h]));
+        }
+        y += 2.0 * (h + 10.0) + 6.0;
+        self.group(g, y, 1);
+        self.words(g, y, self.t("סידור מחדש", "Tidy up"), self.t("כולם חוזרים לשורה בתחתית המסך", "All back in a row at the bottom of the screen"), 300.0);
+        self.button(g, y, self.t("סדר", "Tidy"), Want::Tidy, false);
+        y += ROW;
+        self.small(g, y + 20.0, self.t("גוררים לכל מקום, והם נצמדים לשוליים ולשכנים. לחיצה משנה גודל.", "Drag them anywhere: they snap to edges and neighbours. A click changes the size."));
+        y + 34.0
     }
     /// Small words below a group.
     fn small(&self, g: &Gfx, y: f32, w: &str) { let (x, at) = self.start(); g.text(w, x + if self.he { -4.0 } else { 4.0 }, y, 12.5, 400, MUTE, at, self.r - self.l - 8.0); }
@@ -927,13 +957,15 @@ impl Pen {
     }
 }
 const ROW: f32 = 56.0;
-const PAGES: usize = 11;
+const PAGES: usize = 12;
 /// How far one line of the list of pages is from the next.
-const LINE: f32 = 37.5;
+const LINE: f32 = 34.5;
 /// The page with the calendar, things to do and the weather.
 pub const DAY: usize = 3;
 /// The page that shows backgrounds.
 const DESK: usize = 8;
+/// The page of the widgets.
+pub const WALL: usize = 9;
 const PICTURE: f32 = 86.0;
 /// The large window: free space at both sides, between columns, and above the pages.
 const SIDES: f32 = 40.0;
@@ -975,8 +1007,8 @@ pub fn shots(dir: &str, s: f32) -> Result<()> {
     let pics = [pics[0].clone(), pics[1].clone(), None];
     for he in [true, false] {
         for page in 0..PAGES {
-            let set = Settings { rtl: he, pic: Pic::Scene("dune"), last: "dune", ..Default::default() };
-            let f = Facts { set, making: false, cannot: false, startup: Some(true), updates: true, ready: None, rest: Some(9_437_184), games: noon::games::Notes { last: Some(("hades2".into(), true)), took: Some(1_300_000), ..Default::default() }, now: 52 << 20, free: true, mic_free: true, clips_free: true, access: 1, task_free: true, cals: vec![("עבודה".into(), 0x6aa8ff, 29_698_242, false), ("Family".into(), 0xff9a62, 29_698_100, true)], why: None, place: (page != DAY || he).then(|| "חיפה".into()), dim: false, places: (!he).then(|| vec![("Haifa".into(), "Haifa District, Israel".into()), ("Haifa".into(), "Tyre, Lebanon".into())]), searching: false, writers: ["WhatsApp", "Outlook", "Chrome", "Discord", "Telegram Desktop", "Microsoft Teams", "Slack", "Spotify"].iter().enumerate().map(|(i, n)| (n.to_string(), i != 7)).collect() };
+            let set = Settings { rtl: he, wall: he, pic: Pic::Scene("dune"), last: "dune", ..Default::default() };
+            let f = Facts { cells: [false, true, true, true, true, true, false, false], set, making: false, cannot: false, startup: Some(true), updates: true, ready: None, rest: Some(9_437_184), games: noon::games::Notes { last: Some(("hades2".into(), true)), took: Some(1_300_000), ..Default::default() }, now: 52 << 20, free: true, mic_free: true, clips_free: true, access: 1, task_free: true, cals: vec![("עבודה".into(), 0x6aa8ff, 29_698_242, false), ("Family".into(), 0xff9a62, 29_698_100, true)], why: None, place: (page != DAY || he).then(|| "חיפה".into()), dim: false, places: (!he).then(|| vec![("Haifa".into(), "Haifa District, Israel".into()), ("Haifa".into(), "Tyre, Lebanon".into())]), searching: false, writers: ["WhatsApp", "Outlook", "Chrome", "Discord", "Telegram Desktop", "Microsoft Teams", "Slack", "Spotify"].iter().enumerate().map(|(i, n)| (n.to_string(), i != 7)).collect() };
             let (high, (w, h), out) = if page == DAY { (1020.0, sizes[1], &outs[1]) } else { (H, sizes[0], &outs[0]) };
             g.rtl = he;
             let mut p = Pen { he, l: 0.0, r: 0.0, hover: None, down: None, hits: vec![], knobs: vec![], k: 1.0, busy: false, first: true, city: Field::default(), typing: !he, lifted: (page == 2 && !he).then_some(Want::Lift(4)), at: (430.0, 130.0), fixed: false, name: "" };

@@ -27,7 +27,7 @@ pub const fn hex(c: u32, a: f32) -> Rgba {
 }
 pub const fn white(a: f32) -> Rgba { [1.0, 1.0, 1.0, a] }
 /// Whether words are read from the right: by the first letter, or by the mark before it.
-fn leans(s: &str) -> bool { match s.chars().next() { Some('\u{200f}') => true, Some('\u{200e}') => false, _ => s.chars().find(|c| c.is_alphabetic()).is_some_and(|c| ('\u{590}'..='\u{6ff}').contains(&c)) } }
+pub fn leans(s: &str) -> bool { match s.chars().next() { Some('\u{200f}') => true, Some('\u{200e}') => false, _ => s.chars().find(|c| c.is_alphabetic()).is_some_and(|c| ('\u{590}'..='\u{6ff}').contains(&c)) } }
 /// Between two colours.
 pub fn blend(a: Rgba, b: Rgba, k: f32) -> Rgba { std::array::from_fn(|i| a[i] + (b[i] - a[i]) * k) }
 pub fn fade(c: Rgba, a: f32) -> Rgba { [c[0], c[1], c[2], c[3] * a] }
@@ -102,6 +102,31 @@ impl Type {
             }
             let fonts = dwrite.CreateFontCollectionFromFontSet(&set.CreateFontSet()?)?;
             Ok(Self { dwrite, fonts, loader })
+        }
+    }
+    /// One line of words, and how wide it is, `max` at most: what does not fit ends in dots.
+    pub fn line(&self, s: &str, size: f32, weight: u32, max: f32) -> Option<(IDWriteTextLayout, f32)> {
+        unsafe {
+            let f = self.dwrite.CreateTextFormat(w!("Google Sans"), &self.fonts, DWRITE_FONT_WEIGHT(weight as i32), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("he-IL")).ok()?;
+            f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP).ok()?;
+            f.SetReadingDirection(if leans(s) { DWRITE_READING_DIRECTION_RIGHT_TO_LEFT } else { DWRITE_READING_DIRECTION_LEFT_TO_RIGHT }).ok()?;
+            let sign = self.dwrite.CreateEllipsisTrimmingSign(&f).ok();
+            let _ = f.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 }, sign.as_ref());
+            let t: Vec<u16> = s.encode_utf16().collect();
+            let probe = self.dwrite.CreateTextLayout(&t, &f, 4000.0, 0.0).ok()?;
+            // Equal-width digits, so clocks and timers do not jitter.
+            let digits = s.chars().any(|c| c.is_ascii_digit());
+            let even = |l: &IDWriteTextLayout| if digits && let Ok(ty) = self.dwrite.CreateTypography() {
+                let _ = ty.AddFontFeature(DWRITE_FONT_FEATURE { nameTag: DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, parameter: 1 });
+                let _ = l.SetTypography(&ty, DWRITE_TEXT_RANGE { startPosition: 0, length: t.len() as u32 });
+            };
+            even(&probe);
+            let mut tm = DWRITE_TEXT_METRICS::default();
+            probe.GetMetrics(&mut tm).ok()?;
+            let wd = (tm.widthIncludingTrailingWhitespace + 0.6).min(max);
+            let l = self.dwrite.CreateTextLayout(&t, &f, wd, tm.height).ok()?;
+            even(&l);
+            Some((l, wd))
         }
     }
     /// Big desktop text. Returns the layout and its ink: left, top, width and height of what the eye really sees.
@@ -508,32 +533,11 @@ impl Gfx {
     fn layout(&self, s: &str, size: f32, weight: u32, max: f32) -> Option<(IDWriteTextLayout, f32)> {
         let key = (s.to_string(), (size * 10.0) as u32 * 10000 + weight, max as u32);
         if let Some(l) = self.texts.borrow().get(&key) { return Some(l.clone()) }
-        unsafe {
-            let f = self.dev.ty.dwrite.CreateTextFormat(w!("Google Sans"), &self.dev.ty.fonts, DWRITE_FONT_WEIGHT(weight as i32), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("he-IL")).ok()?;
-            f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP).ok()?;
-            let rtl = leans(s);
-            f.SetReadingDirection(if rtl { DWRITE_READING_DIRECTION_RIGHT_TO_LEFT } else { DWRITE_READING_DIRECTION_LEFT_TO_RIGHT }).ok()?;
-            let sign = self.dev.ty.dwrite.CreateEllipsisTrimmingSign(&f).ok();
-            let _ = f.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 }, sign.as_ref());
-            let t: Vec<u16> = s.encode_utf16().collect();
-            let probe = self.dev.ty.dwrite.CreateTextLayout(&t, &f, 4000.0, 0.0).ok()?;
-            // Equal-width digits, so clocks and timers do not jitter.
-            let digits = s.chars().any(|c| c.is_ascii_digit());
-            let even = |l: &IDWriteTextLayout| if digits && let Ok(ty) = self.dev.ty.dwrite.CreateTypography() {
-                let _ = ty.AddFontFeature(DWRITE_FONT_FEATURE { nameTag: DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, parameter: 1 });
-                let _ = l.SetTypography(&ty, DWRITE_TEXT_RANGE { startPosition: 0, length: t.len() as u32 });
-            };
-            even(&probe);
-            let mut tm = DWRITE_TEXT_METRICS::default();
-            probe.GetMetrics(&mut tm).ok()?;
-            let wd = (tm.widthIncludingTrailingWhitespace + 0.6).min(max);
-            let l = self.dev.ty.dwrite.CreateTextLayout(&t, &f, wd, tm.height).ok()?;
-            even(&l);
-            let mut c = self.texts.borrow_mut();
-            if c.len() > 160 { c.clear() }
-            c.insert(key, (l.clone(), wd));
-            Some((l, wd))
-        }
+        let l = self.dev.ty.line(s, size, weight, max)?;
+        let mut c = self.texts.borrow_mut();
+        if c.len() > 160 { c.clear() }
+        c.insert(key, l.clone());
+        Some(l)
     }
     /// Words over a few lines from the reading start of a box, `n` at most. What does not fit ends in dots.
     pub fn block(&self, s: &str, x: f32, y: f32, w: f32, n: usize, size: f32, weight: u32, c: Rgba) { if let Some(l) = self.lines(s, w, n, size, weight) { unsafe { self.dc.DrawTextLayout(v2((x, y)), &l, self.ink(c), D2D1_DRAW_TEXT_OPTIONS_NONE) } } }

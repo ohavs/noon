@@ -2,6 +2,7 @@
 pub mod agenda;
 pub mod copies;
 pub mod dates;
+pub mod face;
 pub mod depth;
 pub mod field;
 pub mod editor;
@@ -27,3 +28,4 @@ pub mod tone;
 pub mod release;
 pub mod scene;
 pub mod voices;
+pub mod widget;
