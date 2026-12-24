@@ -186,9 +186,27 @@ jobs:
         with:
           name: real-widgets
           path: shots
+  find:
+    # The search: programs, files, sums, and what stays of it afterwards.
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Noon
+          path: got
+      - shell: pwsh
+        run: tools/try-find.ps1 got/Noon.exe shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-find
+          path: shots
   release:
     # A new version number in Cargo.toml, once it ran well on Windows, becomes a release. Installed copies then offer it.
-    needs: [build, windows, game, shots, told, tools, day, own, widgets, mouse]
+    needs: [build, windows, game, shots, told, tools, day, own, widgets, find, mouse]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -230,8 +248,8 @@ jobs:
           if-no-files-found: ignore
   pictures:
     # What the real Windows showed, on a branch of its own that always holds only the last run.
-    needs: [windows, game, shots, told, tools, day, own, widgets, update]
-    if: always() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/next') && github.event_name != 'pull_request'
+    needs: [windows, game, shots, told, tools, day, own, widgets, find, update]
+    if: always() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/next' || github.ref == 'refs/heads/hand') && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

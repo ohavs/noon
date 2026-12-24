@@ -42,6 +42,10 @@ mod prefs;
 #[cfg(windows)]
 mod retouch;
 #[cfg(windows)]
+mod scout;
+#[cfg(windows)]
+mod seek;
+#[cfg(windows)]
 mod services;
 #[cfg(windows)]
 mod setup;

@@ -57,7 +57,9 @@ pub enum Want { Wall, Cell(u8), Tidy, Hue(u8), HueClock, Page(usize), Lang(bool)
     /// Things to do, their shortcut, reminders; the weather, a word before rain; the name of a city, looking for it, and one of those found.
     Todo, TodoKey, Mind, Sky, Wet, City, Search, Place(u8),
     /// The pages of the island by their number: one that is held, put somewhere else, shown or hidden. What the first one shows, and beginning there.
-    Lift(u8), Put(u8, u8), Eye(u8), Tile(u8), Home }
+    Lift(u8), Put(u8, u8), Eye(u8), Tile(u8), Home,
+    /// The search, and one of the things it looks for.
+    Find, Seek(u8) }
 /// What the pages show. Asked for anew before every drawing.
 #[derive(Clone, PartialEq)]
 pub struct Facts { pub cells: [bool; 8], pub set: Settings, /// Windows' wallpaper is being looked at.
@@ -152,7 +154,7 @@ impl Prefs {
             IN.with(|v| v.borrow_mut().clear());
             Ok(Self {
                 c, g, s, page: 0, turned: 0.0, tab: 0.0, t0: Instant::now(), last: 0.0, hits: vec![], hover: None, down: None, at: (-1.0, -1.0), knobs: vec![], word: None, pics: [None, None, None], ours: "", own: String::new(), busy: true, dirty: true, shown: None,
-                big, stale: false, w: w as f32 / s, h: h as f32 / s, tall: [212.0, 314.0, 330.0, 900.0, 440.0, 420.0, 290.0, 450.0, 960.0, 420.0, 280.0, 400.0], scroll: 0.0, goal: 0.0, all: vec![], list: vec![], tile: 0.0, begun: 0.0, pressed: None, city: Field::default(), typing: false, held: None, lifted: false,
+                big, stale: false, w: w as f32 / s, h: h as f32 / s, tall: [212.0, 314.0, 330.0, 900.0, 440.0, 420.0, 290.0, 450.0, 430.0, 960.0, 420.0, 280.0, 400.0], scroll: 0.0, goal: 0.0, all: vec![], list: vec![], tile: 0.0, begun: 0.0, pressed: None, city: Field::default(), typing: false, held: None, lifted: false,
             })
         }
     }
@@ -422,7 +424,7 @@ impl Pen {
     }
 
     /// One page, from its title on. Returns where it ends.
-    fn page(&mut self, g: &mut Gfx, i: usize, f: &Facts, pics: &[Option<ID2D1Bitmap1>; 3]) -> f32 { match i { 0 => self.general(g, f), 1 => self.island(g, f, pics), 2 => self.order(g, f), DAY => self.day(g, f), 4 => self.alerts(g, f), 5 => self.messages(g, f), 6 => self.shots(g, f), 7 => self.tools(g, f), DESK => self.desk(g, f, pics), WALL => self.wall(g, f), 10 => self.game(g, f), _ => self.about(g, f) } }
+    fn page(&mut self, g: &mut Gfx, i: usize, f: &Facts, pics: &[Option<ID2D1Bitmap1>; 3]) -> f32 { match i { 0 => self.general(g, f), 1 => self.island(g, f, pics), 2 => self.order(g, f), DAY => self.day(g, f), 4 => self.alerts(g, f), 5 => self.messages(g, f), 6 => self.shots(g, f), 7 => self.tools(g, f), 8 => self.seek(g, f), DESK => self.desk(g, f, pics), WALL => self.wall(g, f), 11 => self.game(g, f), _ => self.about(g, f) } }
     /// Large or small, and close, in the far corner. `x`: where that corner is.
     fn corner(&mut self, g: &mut Gfx, x: f32, big: bool) {
         for (want, icon, a) in [(Want::Close, "x", 0.0), (Want::Large, if big { "minimize-2" } else { "maximize-2" }, 34.0)] {
@@ -483,7 +485,7 @@ impl Pen {
         let row = |i: f32| from + i * line;
         let tall = (line - 3.0).min(42.0);
         g.tile(l, row(tab), r - l, tall, 13.0, white(0.11));
-        for (i, (he, en)) in [("כללי", "General"), ("האי", "Island"), ("עמודים", "Pages"), ("יומן ומזג אוויר", "Calendar, tasks"), ("התראות", "Alerts"), ("הודעות", "Messages"), ("צילום מסך", "Screenshots"), ("כלים", "Tools"), ("שולחן העבודה", "Desktop"), ("ווידג׳טים", "Widgets"), ("מצב משחק", "Game mode"), ("אודות", "About")].iter().enumerate() {
+        for (i, (he, en)) in [("כללי", "General"), ("האי", "Island"), ("עמודים", "Pages"), ("יומן ומזג אוויר", "Calendar, tasks"), ("התראות", "Alerts"), ("הודעות", "Messages"), ("צילום מסך", "Screenshots"), ("כלים", "Tools"), ("חיפוש", "Search"), ("שולחן העבודה", "Desktop"), ("ווידג׳טים", "Widgets"), ("מצב משחק", "Game mode"), ("אודות", "About")].iter().enumerate() {
             let (y, on, want) = (row(i as f32), i == page, Want::Page(i));
             if self.hover == Some(want) && !on { g.tile(l, y, r - l, tall, 13.0, white(0.05)) }
             let y = y + tall / 2.0 - 20.0;
@@ -491,7 +493,7 @@ impl Pen {
             let x = if self.he { r - 13.0 - 18.0 } else { l + 13.0 };
             match i {
                 1 => { g.frame(x + 1.0, y + 12.5, 16.0, 14.5, 4.0, 1.5, c); g.fill(&shape::notch(x + 9.0, 8.0, 4.0, 2.0, 1.0, y + 12.5), c) }
-                _ => g.icon(["sliders-horizontal", "", "layout-grid", "calendar-days", "bell", "message-circle", "crop", "archive", "image", "layout-dashboard", "gamepad-2", "info"][i], x, y + 11.0, 18.0, c, false),
+                _ => g.icon(["sliders-horizontal", "", "layout-grid", "calendar-days", "bell", "message-circle", "crop", "archive", "search", "image", "layout-dashboard", "gamepad-2", "info"][i], x, y + 11.0, 18.0, c, false),
             }
             g.text(self.t(he, en), if self.he { x - 10.0 } else { x + 28.0 }, y + 20.0, 14.5, 600, c, if self.he { At::Right } else { At::Left }, 126.0);
             self.hits.push((want, [l, row(i as f32), r - l, tall]));
@@ -639,6 +641,28 @@ impl Pen {
         if s.clips { let (x, at) = self.start(); g.text(self.t("מה שמנהל סיסמאות מסמן כסודי לא נשמר. כיבוי ההיסטוריה מוחק את כולה.", "What password managers mark as secret is not kept. Off deletes it all."), x + if self.he { -4.0 } else { 4.0 }, y + 20.0, 12.5, 400, MUTE, at, 450.0); y += 28.0 }
         y
     }
+    /// The search, and what it looks for.
+    fn seek(&mut self, g: &mut Gfx, f: &Facts) -> f32 {
+        self.title(g, self.t("חיפוש", "Search"));
+        let (mut y, s) = (78.0, &f.set);
+        self.group(g, y, 1);
+        self.toggle(g, y, self.t("חיפוש והפעלה", "Search and start"), if s.find { self.t("\u{200f}Ctrl+Alt+Space מכל מקום, ומתחילים לכתוב", "Ctrl+Alt+Space from anywhere, and start writing") } else { self.t("כבוי. Ctrl+Alt+Space פותח את האי כרגיל", "Off. Ctrl+Alt+Space opens the island as usual") }, Want::Find, s.find);
+        if !s.find { return y + ROW }
+        y += ROW + 38.0;
+        self.head(g, y - 14.0, self.t("מה מחפשים", "What to look for"));
+        self.group(g, y, 5);
+        for (i, (he, en, he2, en2)) in [
+            ("תוכנות", "Programs", "לפי מה שאתה משתמש בו הכי הרבה", "Those you use most come first"),
+            ("קבצים", "Files", "מהאינדקס של Windows עצמו, אז Noon לא סורק את הדיסק", "From the index of Windows itself, so Noon does not read the disk"),
+            ("הגדרות Windows", "Windows settings", "תצוגה, צליל, Bluetooth ועוד", "Display, sound, Bluetooth and more"),
+            ("חישובים והמרות", "Sums and units", "כותבים 15% מ-240 או 5 ק״מ במייל", "Write 15% of 240, or 5 km in miles"),
+            ("פעולות של Noon", "What Noon does", "טיימר 5, צילום מסך", "Timer 5, screenshot"),
+        ].into_iter().enumerate() { self.toggle(g, y + i as f32 * ROW, self.t(he, en), self.t(he2, en2), Want::Seek(i as u8), s.seeks[i]) }
+        y += 5.0 * ROW;
+        let (x, at) = self.start();
+        g.text(self.t("מה שכותבים בחיפוש לא נשמר ולא יוצא מהמחשב.", "What you write here is not kept and does not leave the computer."), x + if self.he { -4.0 } else { 4.0 }, y + 20.0, 12.5, 400, MUTE, at, 520.0);
+        y + 30.0
+    }
     /// The widgets of the desktop: whether, and which.
     fn wall(&mut self, g: &mut Gfx, f: &Facts) -> f32 {
         self.title(g, self.t("ווידג׳טים", "Widgets"));
@@ -721,7 +745,7 @@ impl Pen {
     }
     /// A page of the island in the list of them.
     fn cell(&self, g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, p: Page, on: bool, over: bool, lifted: bool) {
-        let (icon, name) = match p { Page::Home => ("house", self.t("בית", "Home")), Page::Music => ("music", self.t("מוזיקה", "Music")), Page::Focus => ("timer", self.t("מיקוד", "Focus")), Page::Cal => ("calendar-days", self.t("יומן", "Calendar")), Page::Todo => ("list-todo", self.t("משימות", "Tasks")), Page::Sky => ("cloud-sun", self.t("מזג אוויר", "Weather")), Page::Shelf => ("archive", self.t("קבצים", "Files")), Page::Clips => ("clipboard-list", self.t("העתקות", "Copied")), Page::Sound => ("volume-2", self.t("צליל", "Sound")) };
+        let (icon, name) = match p { Page::Home => ("house", self.t("בית", "Home")), Page::Music => ("music", self.t("מוזיקה", "Music")), Page::Focus => ("timer", self.t("מיקוד", "Focus")), Page::Cal => ("calendar-days", self.t("יומן", "Calendar")), Page::Todo => ("list-todo", self.t("משימות", "Tasks")), Page::Sky => ("cloud-sun", self.t("מזג אוויר", "Weather")), Page::Shelf => ("archive", self.t("קבצים", "Files")), Page::Clips => ("clipboard-list", self.t("העתקות", "Copied")), Page::Sound => ("volume-2", self.t("צליל", "Sound")), Page::Find => ("search", self.t("חיפוש", "Search")) };
         if !lifted { g.tile(x, y, w, h, 16.0, white(if over { 0.10 } else { 0.055 })) }
         let (cy, at) = (y + h / 2.0, |a: f32, s: f32| if self.he { x + w - a - s } else { x + a });
         g.icon("grip-vertical", at(7.0, 14.0), cy - 7.0, 14.0, white(if over || lifted { 0.6 } else { 0.32 }), false);
@@ -932,15 +956,15 @@ impl Pen {
     }
 }
 const ROW: f32 = 56.0;
-const PAGES: usize = 12;
+const PAGES: usize = 13;
 /// How far one line of the list of pages is from the next.
-const LINE: f32 = 34.5;
+const LINE: f32 = 32.0;
 /// The page with the calendar, things to do and the weather.
 pub const DAY: usize = 3;
 /// The page that shows backgrounds.
-const DESK: usize = 8;
+const DESK: usize = 9;
 /// The page of the widgets.
-pub const WALL: usize = 9;
+pub const WALL: usize = 10;
 const PICTURE: f32 = 86.0;
 /// The large window: how wide the list of pages is, and how much lower the open one begins.
 const RAIL: f32 = 252.0;

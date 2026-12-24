@@ -464,7 +464,7 @@ impl Ctx<'_> {
         });
     }
     /// A line that is being written: what does not fit moves aside so that the place of writing is seen.
-    fn line(&mut self, f: &Field, x: f32, cy: f32, room: f32, size: f32, typing: bool, hint: &str) {
+    pub(super) fn line(&mut self, f: &Field, x: f32, cy: f32, room: f32, size: f32, typing: bool, hint: &str) {
         let rtl = self.m.rtl;
         if f.text.is_empty() {
             let end = if rtl { x + room } else { x };

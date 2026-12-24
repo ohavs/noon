@@ -55,7 +55,7 @@ pub fn noted() -> Vec<Ev> { EVENTS.with(|v| std::mem::take(&mut *v.borrow_mut())
 
 const HOVER: u32 = 1;
 const BEAT: usize = 1;
-const KEY_OPEN: i32 = 1;
+pub const KEY_OPEN: i32 = 1;
 const KEY_ESC: i32 = 2;
 pub const KEY_EDIT: i32 = 3;
 pub const KEY_GAME: i32 = 4;
@@ -313,8 +313,8 @@ impl Stage {
 pub struct Manner { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub by_click: bool, pub volume: bool, pub lang: bool, pub caps: bool, pub num: bool, pub power: bool, pub song: bool, pub stay: f32,
     /// Messages of other programs, and whether only the program is told; Bluetooth; the brightness; the microphone; who uses the camera; how the bars look.
     pub toasts: bool, pub veil: bool, pub blue: bool, pub light: bool, pub mic: bool, pub uses: bool, pub look: u8,
-    /// Which of the pages that can be left out are there: files, copies, sound, calendar, tasks, weather. Files as a list instead of cards, and a shortcut for a new task.
-    pub tools: [bool; 6], pub list: bool, pub task_key: bool,
+    /// Which of the pages that can be left out are there: files, copies, sound, calendar, tasks, weather, search. Files as a list instead of cards, and a shortcut for a new task.
+    pub tools: [bool; 7], pub list: bool, pub task_key: bool,
     /// Whether the batteries of what is connected are wanted, also without a word when something comes or goes.
     pub around: bool,
     /// The order of the pages, what the first one shows, and whether it is always the first to open.
@@ -337,7 +337,7 @@ pub struct Notch {
     waits: bool, copied_at: Option<f64>, told: Option<windows::Win32::System::Power::HPOWERNOTIFY>, bright: Option<u32>, calm_until: f64, key_mic: bool, pub mic_free: bool,
     lent: bool, ears: bool, key: bool, pub free: bool, pub mail: Vec<crate::snap::Mail>,
     /// What came back for the pages that can be left out; files can be dropped here; something is being dragged now; the shortcut of the copies; Escape is ours for now; who had the keyboard before us.
-    pub kits: Vec<crate::tools::Mail>, pub days: Vec<crate::day::Mail>, takes: bool, strip: bool, key_clips: bool, pub clips_free: bool, key_task: bool, pub task_free: bool, esc: bool, before: isize,
+    pub kits: Vec<crate::tools::Mail>, pub days: Vec<crate::day::Mail>, pub finds: Vec<crate::scout::Mail>, takes: bool, strip: bool, key_clips: bool, pub clips_free: bool, key_task: bool, pub task_free: bool, esc: bool, before: isize,
     rest_at: Option<f64>, trim_at: Option<f64>, pub card: String, lamps: f64, above: f64, pub woke: Vec<f32>, pub drew: Vec<f32>,
 }
 
@@ -378,7 +378,7 @@ impl Notch {
             audio, orders: services::music(post.clone()), post, news, lang: services::keyboard().unwrap_or(0), plugged: battery, dirty: true, front: 0, seen: false, beat: 0.0, level: 0.0, quiet: None, gap: None,
             hears: Ears::default(), sound: None, deaf: 0.0, unseen: 0.0, lights: Light::default(), choice: Default::default(), wrote: vec![], turned: false, pressed: None, waits: false, copied_at: None, told: None, bright: None, calm_until: 0.0, key_mic: false, mic_free: true,
             lent: false, ears: false, key: false, free: true, mail: vec![],
-            kits: vec![], days: vec![], takes: false, strip: false, key_clips: false, clips_free: true, key_task: false, task_free: true, esc: false, before: 0,
+            kits: vec![], days: vec![], finds: vec![], takes: false, strip: false, key_clips: false, clips_free: true, key_task: false, task_free: true, esc: false, before: 0,
             rest_at: None, trim_at: Some(3.0), card: String::new(), lamps: 0.0, above: 0.0, woke: vec![], drew: vec![],
         };
         n.behave(how);
@@ -689,10 +689,11 @@ impl Notch {
                 let pages: Vec<Page> = self.m.pages().collect();
                 let i = pages.iter().position(|p| *p == self.m.page).unwrap_or(0) as i32 - n.signum() as i32;
                 // A page that is longer than what is seen of it moves; the line of signs above it turns the pages.
-                if self.at.1 > 46.0 && self.d.kit.limit(self.m.page) > 0.5 { self.d.kit.wheel(self.m.page, n); self.dirty = true }
+                if self.m.view == View::Page(Page::Find) {}
+                else if self.at.1 > 46.0 && self.d.kit.limit(self.m.page) > 0.5 { self.d.kit.wheel(self.m.page, n); self.dirty = true }
                 else if now - self.m.born > 0.25 && let Some(p) = pages.get(i as usize) { self.m.open(*p, false, now) }
             } else if let Some(a) = &self.audio { a.set(self.d.volume + n * 0.04) },
-            Ev::Hotkey(KEY_OPEN) => if self.m.is_open() { self.shut() } else { self.m.open(self.m.page, true, now); self.escape(true) },
+            Ev::Hotkey(KEY_OPEN) => if self.how.tools[6] {} else if self.m.is_open() { self.shut() } else { self.m.open(self.m.page, true, now); self.escape(true) },
             Ev::Hotkey(KEY_ESC) => self.shut(),
             Ev::Hotkey(KEY_MIC) => self.hush(),
             Ev::Radio(a, on) => self.hears.say(Say::Radio(a, on)),
@@ -829,7 +830,7 @@ impl Notch {
             Act::Connect(_) | Act::Month(_) | Act::Day(_) | Act::Week | Act::Join(_) | Act::Attend | Act::Write | Act::Check(_) | Act::Erase(_) | Act::Did | Act::Wait => note(Ev::Tool(a)),
             Act::Shut => self.over(false),
             Act::Open => { if let Some(t) = self.d.pile.all.last() && t.id != 0 { crate::ears::open(t.key.clone()) } self.over(true) }
-            Act::Code => if let Some(c) = &self.d.code { self.d.copied = services::copy(self.feel, c); if self.d.copied { self.copied_at = Some(now + 1.1) } },
+            Act::Code => if let Some(c) = &self.d.code { self.d.copied = services::copy(self.feel, c, true); if self.d.copied { self.copied_at = Some(now + 1.1) } },
             Act::Update => note(Ev::Update),
             Act::Shots => { self.d.done = (false, false); self.lay(); self.m.hud(Hud::Shot, now) }
             Act::Shot(i) => note(Ev::Snap(Ask::Edit(i))),
@@ -838,7 +839,7 @@ impl Notch {
             Act::Clear => note(Ev::Snap(Ask::Clear)),
             Act::Way(w) => note(Ev::Snap(Ask::Way(w))),
             Act::Cancel => note(Ev::Snap(Ask::Cancel)),
-            Act::File(_) | Act::Rid(_) | Act::All | Act::Clean | Act::Paste(_) | Act::Pin(_) | Act::Of(_) | Act::Find | Act::Quiet(_) | Act::Out(_) => note(Ev::Tool(a)),
+            Act::File(_) | Act::Rid(_) | Act::All | Act::Clean | Act::Paste(_) | Act::Pin(_) | Act::Of(_) | Act::Find | Act::Quiet(_) | Act::Out(_) | Act::Ask | Act::Take(_) | Act::Used(_) => note(Ev::Tool(a)),
         }
     }
     /// Three times a second: the few things Windows has no message for.
@@ -923,6 +924,7 @@ impl Notch {
                 News::Snap(m) => self.mail.push(m),
                 News::Kit(m) => self.kits.push(m),
                 News::Day(m) => self.days.push(m),
+                News::Find(m) => self.finds.push(m),
                 News::Mic(off) => if off != self.d.hushed { self.d.hushed = off; if self.how.mic { self.m.hud(Hud::Mic, now) } },
                 News::Light(Some(v)) => if self.d.down != Some(Act::Slide) { self.bright = Some((v * 100.0).round() as u32); self.shine(v) },
                 News::Light(None) => self.say("sun", if self.m.rtl { "המסך הזה לא מאפשר" } else { "This screen does not allow it" }.into()),

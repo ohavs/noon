@@ -6,16 +6,18 @@ pub enum Page { Home, Music, Focus,
     /// The calendar, what there is to do, and the weather.
     Cal, Todo, Sky,
     /// Files at hand, what was copied lately, and the sound of each program. Each is there only if it is wanted.
-    Shelf, Clips, Sound }
+    Shelf, Clips, Sound,
+    /// The search. It is called by a shortcut and has no sign in the row.
+    Find }
 /// All of them, in the order they have until the user makes another one.
 pub const PAGES: [Page; 9] = [Page::Home, Page::Music, Page::Focus, Page::Cal, Page::Todo, Page::Sky, Page::Shelf, Page::Clips, Page::Sound];
 /// So many of them are as large as what is on them.
-pub const GROWS: usize = 6;
+pub const GROWS: usize = 7;
 impl Page {
     /// Which of the pages that are as large as what is on them this is.
-    pub fn tool(self) -> Option<usize> { match self { Self::Shelf => Some(0), Self::Clips => Some(1), Self::Sound => Some(2), Self::Cal => Some(3), Self::Todo => Some(4), Self::Sky => Some(5), _ => None } }
+    pub fn tool(self) -> Option<usize> { match self { Self::Shelf => Some(0), Self::Clips => Some(1), Self::Sound => Some(2), Self::Cal => Some(3), Self::Todo => Some(4), Self::Sky => Some(5), Self::Find => Some(6), _ => None } }
     /// The name it has in the settings file.
-    pub fn id(self) -> &'static str { match self { Self::Home => "home", Self::Music => "music", Self::Focus => "focus", Self::Cal => "calendar", Self::Todo => "tasks", Self::Sky => "weather", Self::Shelf => "shelf", Self::Clips => "copies", Self::Sound => "sound" } }
+    pub fn id(self) -> &'static str { match self { Self::Home => "home", Self::Music => "music", Self::Focus => "focus", Self::Cal => "calendar", Self::Todo => "tasks", Self::Sky => "weather", Self::Shelf => "shelf", Self::Clips => "copies", Self::Sound => "sound", Self::Find => "search" } }
 }
 
 /// What can be on the home page: one next to the other, three at most.

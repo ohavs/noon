@@ -40,11 +40,36 @@ pub fn sample(g: &Gfx, view: &str, he: bool) -> Data {
         around: vec![("WH-1000XM5".into(), Kind::Ears, 64), ("MX Master 3S".into(), Kind::Mouse, 91), ("Keys".into(), Kind::Keys, 38)], blue: match view {
             "b_on" => Some(("האוזניות שלי", Kind::Ears, Some(86), Told::On)), "b_low" => Some(("MX Master 3S", Kind::Mouse, Some(12), Told::Low)), "b_off" => Some(("האוזניות שלי", Kind::Ears, None, Told::Off)), "b_plain" => Some(("Galaxy S24 Ultra של הבית", Kind::Phone, None, Told::On)), _ => None,
         }.map(|(name, kind, battery, told)| Blue { name: name.into(), kind, battery, told }),
-        kit: { let mut k = kit(g, view); k.diary = diary(view, he); k.mixer = true; k }, light: Spring::new(0.7), hushed: view == "h_hushed", sample: false,
+        kit: { let mut k = kit(g, view); k.diary = diary(view, he); k.mixer = true; k.ask = ask(g, view, he); k }, light: Spring::new(0.7), hushed: view == "h_hushed", sample: false,
         uses: match view { "h_cam" | "l_cam" | "r_cam" | "g_cam" => noon::gear::uses(vec!["Zoom".into()], vec!["Zoom".into()]), "h_using" | "l_using" => noon::gear::uses(vec![], vec!["Discord".into()]), _ => vec![] },
     }
 }
 
+/// The search, with something found.
+fn ask(g: &Gfx, view: &str, he: bool) -> view::ask::Ask {
+    use view::ask::*;
+    let mut a = Ask { typing: true, sure: true, ..Default::default() };
+    if !view.starts_with("f_") { return a }
+    let names = ["Spotify", "Google Chrome", "WhatsApp", "Adobe Photoshop 2026", "Word", "Excel", "Discord", "Steam", "Visual Studio Code"];
+    a.used = names.iter().take(8).enumerate().map(|(i, n)| (i as u16, n.to_string())).collect();
+    a.signs = names.iter().enumerate().map(|(i, n)| (i as u16, format!("{n}.key"), (i % 3 == 0).then(|| ["dawn", "dune", "lake"][i / 3]).and_then(|s| g.dev.pics.decode(&crate::picture::small(s), 128).ok()).and_then(|p| g.bitmap(&p).ok()))).collect();
+    let t = |a: &'static str, b: &'static str| if he { a } else { b };
+    let icon = |i: &'static str, c: u32, name: &str, sub: &str| Row { sign: Sign::Icon(i, c), name: name.into(), sub: sub.into(), large: false };
+    let app = |i: u16, sub: &str| Row { sign: Sign::Program(i), name: names[i as usize].into(), sub: sub.into(), large: false };
+    let file = |p: &str, sub: &str| Row { sign: Sign::File(p.into(), false), name: p.rsplit('\\').next().unwrap().into(), sub: sub.into(), large: false };
+    let (q, rows) = match view {
+        "f_word" => (t("מסך", "ch"), vec![app(1, t("תוכנה", "Program")), icon("camera", ORANGE, t("צילום מסך", "Screenshot"), "Noon"), icon("monitor", GREY, t("תצוגה", "Display"), t("הגדרות Windows", "Windows settings")), icon("bluetooth", GREY, t("Bluetooth ומכשירים", "Bluetooth and devices"), t("הגדרות Windows", "Windows settings")), file("D:\\תקציב 2027.xlsx", t("מסמכים", "Documents"))]),
+        "f_sum" => (t("15% מ-240", "15% of 240"), vec![Row { large: true, ..icon("calculator", ORANGE, "36", t("Enter מעתיק את התוצאה", "Enter copies it")) }]),
+        "f_timer" => ("טיימר 5", vec![icon("timer", ORANGE, "טיימר ל-5 דקות", "Noon"), app(8, "תוכנה")]),
+        "f_file" => ("תקציב", vec![file("D:\\תקציב 2027.xlsx", "מסמכים"), file("D:\\תקציב משפחתי.pdf", "הורדות"), Row { sign: Sign::File("D:\\תקציב".into(), true), name: "תקציב".into(), sub: "שולחן העבודה".into(), large: false }]),
+        "f_long" => ("שם ארוך מאוד שממשיך וממשיך ולא נגמר בכלל עד שאין יותר מקום בשורה הזאת", vec![file("D:\\סיכום ישיבת הנהלה מורחבת עם כל המשתתפים מהרבעון האחרון של השנה גרסה סופית.docx", "תיקייה עם שם ארוך במיוחד שלא נגמר"), app(3, "תוכנה")]),
+        "f_none" => ("קשקוש", vec![]),
+        _ => ("", vec![]),
+    };
+    a.field.put(q);
+    a.rows = rows;
+    a
+}
 /// The pages that can be left out, with something on them.
 fn kit(g: &Gfx, view: &str) -> view::kit::Kit {
     use noon::copies::{Copies, Kind::*};
@@ -138,7 +163,8 @@ fn shots(g: &Gfx, view: &str) -> Vec<crate::snap::Shot> {
 }
 
 /// `--shot DIR [scale] [milliseconds after the change]`
-pub fn run(dir: &str, scale: f32, after: Option<f64>) -> Result<()> {
+/// `only`: the pictures whose names begin like this, or all.
+pub fn run(dir: &str, scale: f32, after: Option<f64>, only: &str) -> Result<()> {
     let mut g = Gfx::new(Device::new(Need::Ui)?, true)?;
     println!("gpu: {}  blur: {}", g.dev.gpu.name, g.can_blur());
     let (w, h) = ((view::W * scale) as u32, (view::H * scale) as u32);
@@ -147,9 +173,10 @@ pub fn run(dir: &str, scale: f32, after: Option<f64>) -> Result<()> {
         "music_wave", "music_dots", "r_wave", "r_dots", "t_long", "t_mixed", "t_short", "t_many", "t_veil", "t_code", "t_copied", "b_on", "b_low", "b_off", "b_plain", "h_light", "h_mic", "h_hushed", "h_cam", "h_using", "l_cam", "l_using", "r_cam", "g_cam",
         "k_drop", "k_over", "k_none", "k_shelf", "k_many", "k_list", "k_list_many", "k_clip", "k_clip_find", "k_clip_none", "k_clip_few", "k_clip_kind", "k_mix", "k_mix_long", "k_mix_none", "k_music", "e_k_drop", "e_k_shelf", "e_k_list", "e_k_clip", "e_k_mix",
         "home_sky", "home_none", "home_two", "home_one", "d_cal", "d_cal_other", "d_cal_empty", "d_cal_many", "d_cal_none", "d_week", "d_todo", "d_todo_type", "d_todo_none", "d_sky", "d_sky_rain", "d_sky_night", "d_sky_clouds", "d_sky_some", "d_sky_snow", "d_sky_storm", "d_sky_fog", "d_sky_none", "h_meet", "h_mind", "h_wet",
-        "e_home", "e_home_sky", "e_d_cal", "e_d_week", "e_d_todo_type", "e_d_sky", "e_d_sky_none", "e_d_cal_none", "e_h_meet", "e_h_mind", "e_h_wet", "e_t_mixed", "e_t_many", "e_t_code", "e_b_on", "e_b_off", "e_h_light", "e_h_mic", "e_h_using", "e_l_cam", "e_music"] {
+        "f_empty", "f_word", "f_sum", "f_timer", "f_file", "f_none", "f_long", "e_f_empty", "e_f_word", "e_f_sum", "e_home", "e_home_sky", "e_d_cal", "e_d_week", "e_d_todo_type", "e_d_sky", "e_d_sky_none", "e_d_cal_none", "e_h_meet", "e_h_mind", "e_h_wet", "e_t_mixed", "e_t_many", "e_t_code", "e_b_on", "e_b_off", "e_h_light", "e_h_mic", "e_h_using", "e_l_cam", "e_music"] {
         // The same in English, from left to right.
         let (file, name) = (name, name.strip_prefix("e_").unwrap_or(name));
+        if !file.starts_with(only) { continue }
         let he = file == name;
         g.rtl = he;
         let d = sample(&g, name, he);
@@ -159,7 +186,7 @@ pub fn run(dir: &str, scale: f32, after: Option<f64>) -> Result<()> {
         if let Some(b) = &d.blue { m.blue = match b.told { Told::Off => (300.0, 58.0), _ if b.battery.is_none() => (310.0, 74.0), _ => (360.0, 82.0) } }
         if name == "g_cam" { m.tuck = Tuck::Gone; m.settle() }
         if name.starts_with('l') { m.tuck = Tuck::Line; m.pill = name == "l_pill"; m.settle() }
-        if name.starts_with("k_") || name.starts_with("d_") || name.starts_with("home") { m.row = noon::model::PAGES.to_vec(); m.grown = d.kit.sizes() }
+        if name.starts_with("k_") || name.starts_with("d_") || name.starts_with("f_") || name.starts_with("home") { m.row = noon::model::PAGES.to_vec(); m.grown = d.kit.sizes() }
         if name == "k_clip_few" { m.row = vec![Page::Home, Page::Music, Page::Focus, Page::Shelf, Page::Clips] }
         m.tiles = Tiles::read(match name { "home" => "song meeting tasks", "home_two" => "date weather", "home_one" => "tasks", _ => "song meeting weather" });
         let mut t = 0.0;
@@ -170,6 +197,7 @@ pub fn run(dir: &str, scale: f32, after: Option<f64>) -> Result<()> {
             "k_drop" | "k_over" => m.hud(Hud::Drop, now), "k_music" => m.open(Page::Music, true, now),
             n if n.starts_with("k_clip") => m.open(Page::Clips, true, now),
             n if n.starts_with("k_mix") => m.open(Page::Sound, true, now),
+            n if n.starts_with("f_") => m.open(Page::Find, true, now),
             n if n.starts_with("k_") => m.open(Page::Shelf, true, now),
             "home" | "home_sky" | "home_none" | "home_two" | "home_one" | "quiet" => m.open(Page::Home, true, now),
             n if n.starts_with("d_cal") || n == "d_week" => m.open(Page::Cal, true, now),

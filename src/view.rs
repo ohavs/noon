@@ -5,6 +5,7 @@ use noon::motion::*;
 use noon::shape;
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 
+pub mod ask;
 pub mod day;
 pub mod kit;
 
@@ -31,7 +32,9 @@ pub enum Act { Go(Page), Play, Next, Prev, Seek, Timer, Mode(u8), Ruler, Update,
     /// Another month, a day, and the other way to see them; a line of the open page; a meeting to go to, there or as it is said.
     Month(i8), Day(i32), Week, Row(u8), Join(u16), Attend,
     /// To write something to do, do it, and take it away; and what a reminder is answered with.
-    Write, Check(u8), Erase(u8), Did, Wait }
+    Write, Check(u8), Erase(u8), Did, Wait,
+    /// The line of the search, one of what was found, and one of the programs that are used most.
+    Ask, Take(u8), Used(u8) }
 #[derive(Clone, Copy)]
 pub struct Hit { pub x: f32, pub y: f32, pub w: f32, pub h: f32, pub act: Act }
 
@@ -184,7 +187,7 @@ impl Ctx<'_> {
     }
     /// The sign and the name of a page.
     fn label(&self, p: Page) -> (&'static str, &'static str) {
-        let (icon, he, en) = match p { Page::Home => ("house", "בית", "Home"), Page::Music => ("music", "מוזיקה", "Music"), Page::Focus => ("timer", "מיקוד", "Focus"), Page::Cal => ("calendar-days", "יומן", "Calendar"), Page::Todo => ("list-todo", "משימות", "Tasks"), Page::Sky => ("cloud-sun", "מזג אוויר", "Weather"), Page::Shelf => ("archive", "קבצים", "Files"), Page::Clips => ("clipboard-list", "העתקות", "Copied"), Page::Sound => ("volume-2", "צליל", "Sound") };
+        let (icon, he, en) = match p { Page::Home => ("house", "בית", "Home"), Page::Music => ("music", "מוזיקה", "Music"), Page::Focus => ("timer", "מיקוד", "Focus"), Page::Cal => ("calendar-days", "יומן", "Calendar"), Page::Todo => ("list-todo", "משימות", "Tasks"), Page::Sky => ("cloud-sun", "מזג אוויר", "Weather"), Page::Shelf => ("archive", "קבצים", "Files"), Page::Clips => ("clipboard-list", "העתקות", "Copied"), Page::Sound => ("volume-2", "צליל", "Sound"), Page::Find => ("search", "חיפוש", "Search") };
         (icon, if self.m.rtl { he } else { en })
     }
     fn header(&mut self) {
@@ -639,9 +642,11 @@ impl Ctx<'_> {
     }
     fn body(&mut self) {
         match self.v {
+            // It has a look of its own, without the row of signs.
+            View::Page(Page::Find) => self.search(),
             View::Page(p) => {
                 if self.m.from_rest && self.out.is_none() { let w = self.w; self.piece(How::Rise, w / 2.0, 25.0, |c| c.header()) } else if self.out.is_none() || !self.m.is_open() { self.header() }
-                match p { Page::Home => self.home(), Page::Music => self.music(), Page::Focus => self.focus(), Page::Cal => self.calendar(), Page::Todo => self.tasks(), Page::Sky => self.forecast(), Page::Shelf => self.shelf(), Page::Clips => self.clips(), Page::Sound => self.sound() }
+                match p { Page::Home => self.home(), Page::Music => self.music(), Page::Focus => self.focus(), Page::Cal => self.calendar(), Page::Todo => self.tasks(), Page::Sky => self.forecast(), Page::Shelf => self.shelf(), Page::Clips => self.clips(), Page::Sound => self.sound(), Page::Find => {} }
             }
             View::Rest(r) => self.rest(r),
             View::Hud(h) => self.hud(h),

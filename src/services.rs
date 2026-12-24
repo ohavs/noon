@@ -22,7 +22,7 @@ pub static UI: AtomicIsize = AtomicIsize::new(0);
 pub fn wake() { let h = UI.load(Ordering::Relaxed); if h != 0 { unsafe { let _ = PostMessageW(Some(HWND(h as _)), WAKE, WPARAM(0), LPARAM(0)); } } }
 
 pub struct Track { pub title: String, pub artist: String, pub playing: bool, pub pos: f32, pub dur: f32, pub art: Option<Vec<u8>>, pub new: bool }
-pub enum News { Volume(f32, bool), Device, Music(Option<Track>), Update(crate::update::Found), Snap(crate::snap::Mail), Kit(crate::tools::Mail), Day(crate::day::Mail),
+pub enum News { Volume(f32, bool), Device, Music(Option<Track>), Update(crate::update::Found), Snap(crate::snap::Mail), Kit(crate::tools::Mail), Day(crate::day::Mail), Find(crate::scout::Mail),
     /// The microphone was silenced or not; the brightness now, if any screen lets us; a message of another program with its picture; who uses the camera; a Bluetooth device.
     Mic(bool), Light(Option<f32>), Toast(noon::toast::Toast, Option<crate::gfx::Pixels>), Uses(Vec<noon::gear::Use>), Blue(crate::ears::Blue),
     /// Everything connected that tells its battery.
@@ -226,8 +226,8 @@ fn picture(r: &windows::Storage::Streams::IRandomAccessStreamReference) -> Resul
     Ok(v)
 }
 
-/// Puts words on the clipboard. A code is kept out of what Windows remembers of it.
-pub fn copy(h: HWND, text: &str) -> bool {
+/// Puts words on the clipboard. A code is a `secret`: it is kept out of what Windows remembers of it.
+pub fn copy(h: HWND, text: &str, secret: bool) -> bool {
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::System::DataExchange::*;
     use windows::Win32::System::Memory::*;
@@ -245,7 +245,7 @@ pub fn copy(h: HWND, text: &str) -> bool {
         if !(0..5).any(|i| { if i > 0 { std::thread::sleep(Duration::from_millis(8)) } OpenClipboard(Some(h)).is_ok() }) { return false }
         let _ = EmptyClipboard();
         let ok = put(13, &text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<u8>>());
-        for n in [w!("CanIncludeInClipboardHistory"), w!("CanUploadToCloudClipboard")] { put(RegisterClipboardFormatW(n), &[0; 4]); }
+        if secret { for n in [w!("CanIncludeInClipboardHistory"), w!("CanUploadToCloudClipboard")] { put(RegisterClipboardFormatW(n), &[0; 4]); } }
         let _ = CloseClipboard();
         ok
     }

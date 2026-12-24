@@ -159,6 +159,8 @@ pub fn fit(q: &str, name: &str, more: &str) -> Option<u8> {
         // Every word that was typed begins one of its words.
         if q.split_whitespace().all(|w| starts(&n, w)) { return Some(2) }
         if q.split_whitespace().all(|w| starts(&n, w) || starts(&m, w)) { return Some(3) }
+        // "wifi" for Wi-Fi, "7zip" for 7-Zip.
+        if q.chars().count() > 2 && n.replace(['-', '.', ' ', '\''], "").starts_with(&q.replace(' ', "")) { return Some(3) }
         (q.chars().count() > 2 && n.contains(q)).then_some(4)
     };
     if let Some(v) = straight(&q) { return Some(v) }
@@ -173,6 +175,93 @@ pub fn fit(q: &str, name: &str, more: &str) -> Option<u8> {
     }
     None
 }
+
+/// What of all this is looked for: programs, files, the settings of Windows, sums, and what Noon does.
+pub const KINDS: [&str; 5] = ["programs", "files", "windows", "sums", "noon"];
+pub fn kinds(text: &str) -> [bool; 5] { let w: Vec<&str> = text.split(' ').collect(); KINDS.map(|k| w.contains(&k)) }
+pub fn write(on: &[bool; 5]) -> String { let s: Vec<&str> = KINDS.iter().zip(on).filter(|k| *k.1).map(|k| *k.0).collect(); if s.is_empty() { "none".into() } else { s.join(" ") } }
+
+/// A page in the settings of Windows: how to get there, its sign, its name in both languages and what else people call it.
+pub struct Place { pub to: &'static str, pub icon: &'static str, pub he: &'static str, pub en: &'static str, pub more: &'static str }
+const fn p(to: &'static str, icon: &'static str, he: &'static str, en: &'static str, more: &'static str) -> Place { Place { to, icon, he, en, more } }
+pub const PLACES: [Place; 40] = [
+    p("bluetooth", "bluetooth", "Bluetooth ומכשירים", "Bluetooth and devices", "בלוטות בלוטוס אוזניות headphones pair"),
+    p("printers", "printer", "מדפסות וסורקים", "Printers and scanners", "הדפסה print scan"),
+    p("mousetouchpad", "mouse", "עכבר", "Mouse", "סמן מהירות pointer cursor speed"),
+    p("devices-touchpad", "mouse", "משטח מגע", "Touchpad", "טאצ'פד מחוות gestures"),
+    p("typing", "keyboard", "הקלדה", "Typing", "מקלדת תיקון שגיאות keyboard"),
+    p("regionlanguage", "globe", "שפה ואזור", "Language and region", "עברית אנגלית מקלדת keyboard"),
+    p("display", "monitor", "תצוגה", "Display", "מסך רזולוציה קנה מידה בהירות screen resolution scale brightness"),
+    p("nightlight", "moon", "תאורת לילה", "Night light", "מסך חם עיניים"),
+    p("display-advancedgraphics", "zap", "גרפיקה", "Graphics", "כרטיס מסך gpu"),
+    p("sound", "volume-2", "צליל", "Sound", "שמע רמקולים אוזניות קול ווליום audio speakers volume"),
+    p("apps-volume", "sliders-horizontal", "מערבל עוצמת קול", "Volume mixer", "ווליום תוכנות"),
+    p("notifications", "bell", "הודעות", "Notifications", "התראות נא לא להפריע alerts do not disturb"),
+    p("quiethours", "moon", "מיקוד", "Focus", "נא לא להפריע"),
+    p("powersleep", "battery", "חשמל וסוללה", "Power and battery", "שינה כיבוי חיסכון sleep energy"),
+    p("storagesense", "archive", "אחסון", "Storage", "דיסק מקום פנוי ניקוי disk space cleanup"),
+    p("multitasking", "layout-grid", "ריבוי משימות", "Multitasking", "חלונות הצמדה snap windows alt tab"),
+    p("clipboard", "clipboard-list", "לוח", "Clipboard", "העתקה הדבקה copy paste"),
+    p("remotedesktop", "monitor", "שולחן עבודה מרוחק", "Remote desktop", "rdp"),
+    p("about", "info", "אודות המחשב", "About this computer", "מערכת מפרט זיכרון מעבד שם system specs ram processor"),
+    p("network-wifi", "wifi", "Wi-Fi", "Wi-Fi", "וויפיי אלחוטי רשת אינטרנט wireless network"),
+    p("network-status", "globe", "רשת ואינטרנט", "Network and internet", "חיבור network"),
+    p("network-vpn", "lock", "VPN", "VPN", "רשת"),
+    p("network-airplanemode", "plane", "מצב טיסה", "Airplane mode", "אלחוטי"),
+    p("network-mobilehotspot", "smartphone", "נקודה חמה", "Mobile hotspot", "שיתוף אינטרנט share"),
+    p("network-ethernet", "globe", "Ethernet", "Ethernet", "רשת כבל כתובת ip cable"),
+    p("personalization-background", "image", "רקע", "Background", "תמונה טפט wallpaper"),
+    p("personalization-colors", "palette", "צבעים", "Colors", "מצב כהה בהיר dark light mode theme"),
+    p("themes", "palette", "ערכות נושא", "Themes", "עיצוב"),
+    p("lockscreen", "lock", "מסך נעילה", "Lock screen", "תמונה"),
+    p("taskbar", "app-window", "שורת המשימות", "Taskbar", "סרגל אייקונים icons"),
+    p("personalization-start", "layout-grid", "התחל", "Start", "תפריט menu"),
+    p("fonts", "type", "גופנים", "Fonts", "פונטים"),
+    p("appsfeatures", "archive", "אפליקציות מותקנות", "Installed apps", "הסרת תוכנות uninstall remove programs"),
+    p("defaultapps", "app-window", "אפליקציות ברירת מחדל", "Default apps", "דפדפן browser"),
+    p("startupapps", "play", "הפעלה עם Windows", "Startup apps", "אתחול autostart"),
+    p("yourinfo", "info", "החשבון שלך", "Your account", "משתמש user"),
+    p("signinoptions", "lock", "אפשרויות כניסה", "Sign-in options", "סיסמה פין טביעת אצבע פנים password pin hello"),
+    p("dateandtime", "clock", "תאריך ושעה", "Date and time", "שעון אזור זמן clock time zone"),
+    p("gaming-gamemode", "gamepad-2", "מצב משחק של Windows", "Windows game mode", "משחקים gaming"),
+    p("windowsupdate", "download", "Windows Update", "Windows Update", "עדכונים updates"),
+];
+/// The folder a file is in, by the name people know it by.
+pub fn folder(path: &str, he: bool) -> String {
+    let all: Vec<&str> = path.split(['\\', '/']).filter(|p| !p.is_empty()).collect();
+    let Some(n) = all.len().checked_sub(2).map(|i| all[i]) else { return String::new() };
+    let known = [("Documents", "מסמכים"), ("Downloads", "הורדות"), ("Pictures", "תמונות"), ("Desktop", "שולחן העבודה"), ("Music", "מוזיקה"), ("Videos", "סרטונים")];
+    known.iter().find(|k| he && k.0 == n).map_or(n, |k| k.1).to_string()
+}
+/// The words asked of the index of Windows: names in which every word begins like this. None when nothing is left to look for.
+pub fn words(q: &str) -> Option<Vec<String>> { let w: Vec<String> = q.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).take(6).map(|w| w.chars().take(40).collect()).collect(); (w.iter().map(|w| w.chars().count()).sum::<usize>() > 1).then_some(w) }
+/// What the index of Windows is asked. `part`: also names that have the words somewhere inside, which takes longer.
+pub fn query(q: &str, part: bool) -> Option<String> {
+    let w = words(q)?;
+    let how = if part { w.iter().map(|w| format!("System.FileName LIKE '%{w}%'")).collect::<Vec<_>>().join(" AND ") } else { format!("CONTAINS(System.FileName, '{}')", w.iter().map(|w| format!("\"{w}*\"")).collect::<Vec<_>>().join(" AND ")) };
+    Some(format!("SELECT TOP 24 System.ItemPathDisplay FROM SystemIndex WHERE SCOPE='file:' AND {how} ORDER BY System.DateModified DESC"))
+}
+/// Files that are parts of programs and not what anybody looks for.
+pub fn dull(path: &str) -> bool { let e = path.rsplit('.').next().unwrap_or("").to_lowercase(); matches!(e.as_str(), "lnk" | "ini" | "tmp" | "dll" | "sys" | "log" | "db" | "dat" | "url" | "manifest" | "mui") || path.to_lowercase().contains("\\appdata\\") }
+
+/// How often and how lately Windows saw a program used, as one number: times it was started, minutes in front, days since then.
+pub fn worth(runs: u32, minutes: u32, days: f32) -> u32 { ((runs.min(2000) as f32 * 3.0 + minutes.min(6000) as f32) * 10.0 / (1.0 + days.max(0.0) / 10.0)) as u32 }
+/// Names in the list of Windows are written with every letter moved by thirteen.
+pub fn turned(s: &str) -> String { s.chars().map(|c| match c { 'a'..='z' => ((c as u8 - b'a' + 13) % 26 + b'a') as char, 'A'..='Z' => ((c as u8 - b'A' + 13) % 26 + b'A') as char, c => c }).collect() }
+/// A name as it should be read: from the right when its words are Hebrew, also if it begins or ends with something else.
+pub fn read(name: &str, he: bool) -> String {
+    let hebrew = |s: &str| s.chars().any(|c| ('א'..='ת').contains(&c));
+    if !hebrew(name) { return name.into() }
+    let front = if he { "\u{200f}" } else { "" };
+    match name.rsplit_once(' ') { Some((a, b)) if !hebrew(b) && hebrew(a) => format!("{front}{a} \u{200e}{b}"), _ => format!("{front}{name}") }
+}
+/// A shorter name for the same program, for where there is little room: without who made it, and without its year.
+pub fn brief(name: &str) -> &str {
+    let n = ["Google ", "Microsoft ", "Adobe ", "Mozilla "].iter().find_map(|m| name.strip_prefix(m)).unwrap_or(name);
+    n.rsplit_once(' ').filter(|w| w.1.len() == 4 && w.1.bytes().all(|b| b.is_ascii_digit())).map_or(n, |w| w.0)
+}
+/// Not a program one opens: it removes one, or tells about it.
+pub fn aside(name: &str) -> bool { let n = name.to_lowercase(); ["uninstall", "הסר", "readme", "release notes", "documentation", "website", "license", "changelog"].iter().any(|w| n.contains(w)) }
 
 #[cfg(test)]
 mod tests {
@@ -219,5 +308,31 @@ mod tests {
         // Hebrew words for foreign names.
         for (q, n) in [("ספוטיפיי", "Spotify"), ("כרום", "Google Chrome"), ("ווטסאפ", "WhatsApp"), ("פוטושופ", "Adobe Photoshop 2026"), ("אקסל", "Excel"), ("דיסקורד", "Discord"), ("סטים", "Steam"), ("פיירפוקס", "Firefox"), ("טלגרם", "Telegram Desktop"), ("נוטפד", "Notepad"), ("זום", "Zoom Workplace"), ("טימס", "Microsoft Teams")] { assert!(fit(q, n, "").is_some(), "{q} {n} {} {}", bones(q), bones(n)) }
         for (q, n) in [("כרום", "Spotify"), ("xyz", "Spotify"), ("ab", "Spotify"), ("", "Spotify"), ("דיסקורד", "Discover"), ("ז", "Zoom")] { assert_eq!(fit(q, n, ""), None, "{q} {n}") }
+    }
+    #[test]
+    fn asks_the_index_only_for_words() {
+        assert_eq!(query("תקציב 20", false).unwrap(), "SELECT TOP 24 System.ItemPathDisplay FROM SystemIndex WHERE SCOPE='file:' AND CONTAINS(System.FileName, '\"תקציב*\" AND \"20*\"') ORDER BY System.DateModified DESC");
+        // Nothing that was typed can end the question and begin another one.
+        let q = query("a'; DROP \"x\" %_ --b", true).unwrap();
+        assert!(q.contains("LIKE '%a%' AND System.FileName LIKE '%DROP%' AND System.FileName LIKE '%x%' AND System.FileName LIKE '%b%' ORDER"), "{q}");
+        for q in ["", "a", "'", "- _", "%"] { assert_eq!(query(q, false), None, "{q}") }
+        assert!(query(&"xy ".repeat(900), true).unwrap().len() < 600);
+    }
+    #[test]
+    fn places_and_the_rest() {
+        for (i, a) in PLACES.iter().enumerate() { assert!(PLACES[..i].iter().all(|b| b.to != a.to && b.en != a.en && b.he != a.he), "{}", a.to); assert!(crate::icons::ICONS.iter().any(|k| k.0 == a.icon), "{}", a.icon) }
+        let first = |q: &str| PLACES.iter().filter_map(|p| Some((fit(q, p.he, &format!("{} {}", p.en, p.more))?, p.to))).min_by_key(|p| p.0).map(|p| p.1);
+        for (q, to) in [("בלוטות", "bluetooth"), ("bluet", "bluetooth"), ("מסך נע", "lockscreen"), ("רזולוציה", "display"), ("wifi", "network-wifi"), ("display", "display"), ("גופנים", "fonts"), ("dark mode", "personalization-colors"), ("uninstall", "appsfeatures")] { assert_eq!(first(q), Some(to), "{q}") }
+        assert_eq!(folder("C:\\Users\\x\\Documents\\a.txt", true), "מסמכים");
+        assert_eq!(folder("C:\\Users\\x\\Documents\\Work\\a.txt", true), "Work");
+        assert_eq!((folder("a.txt", true), folder("C:\\a.txt", false)), (String::new(), "C:".into()));
+        assert_eq!(kinds(&write(&[true, false, true, false, true])), [true, false, true, false, true]);
+        assert_eq!(kinds(&write(&[false; 5])), [false; 5]);
+        assert_eq!((brief("Google Chrome"), brief("Adobe Photoshop 2026"), brief("Word"), brief("Paint 3D")), ("Chrome", "Photoshop", "Word", "Paint 3D"));
+        assert_eq!((read("a.txt", true), read("תקציב 2027.xlsx", true), read("Bluetooth ומכשירים", true), read("תקציב", false)), ("a.txt".into(), "\u{200f}תקציב \u{200e}2027.xlsx".into(), "\u{200f}Bluetooth ומכשירים".into(), "תקציב".into()));
+        assert_eq!(turned(&turned("Chrome {1AC1}")), "Chrome {1AC1}");
+        assert_eq!(turned("Puebzr"), "Chrome");
+        assert!(worth(10, 50, 1.0) > worth(10, 50, 60.0) && worth(9, 0, 0.0) > worth(1, 0, 0.0));
+        assert!(dull("C:\\x\\a.LNK") && !dull("C:\\x\\a.docx") && dull("C:\\Users\\x\\AppData\\y\\a.txt"));
     }
 }

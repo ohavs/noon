@@ -6,6 +6,7 @@ use crate::gfx::{CARD, Device, Need};
 use crate::prefs::{self, Facts, Prefs, Want};
 use crate::shots::Shots;
 use crate::day::Day;
+use crate::seek::Seek;
 use crate::tools::Tools;
 use crate::studio::{End, Studio};
 use crate::win::{self, Ev, Item, Manner, Notch};
@@ -40,7 +41,7 @@ pub fn log(s: &str) {
     if std::fs::metadata(&p).is_ok_and(|m| m.len() > 200_000) { let _ = std::fs::remove_file(&p); }
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) { let _ = writeln!(f, "{:02}:{:02}:{:02}.{:03} {s}", n.h, n.m, n.s, n.ms); }
     #[cfg(debug_assertions)]
-    println!("{s}");
+    eprintln!("{s}");
 }
 pub fn sorry(e: &windows::core::Error) { tell(&format!("Noon could not start.\n\n{e}")) }
 fn tell(s: &str) { unsafe { MessageBoxW(None, &HSTRING::from(s), w!("Noon"), MB_OK | MB_ICONERROR); } }
@@ -62,11 +63,13 @@ pub struct Settings { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub click: 
     pub shelf: bool, pub list: bool, pub clips: bool, pub clips_stay: bool, pub mixer: bool,
     /// The calendar, whether by the week, and a word before a meeting; things to do, their shortcut, and reminders; the weather, and a word before rain.
     pub cal: bool, pub week: bool, pub meet: bool, pub todo: bool, pub todo_key: bool, pub mind: bool, pub sky: bool, pub wet: bool,
+    /// The search, and what it looks for: programs, files, settings of Windows, sums, what Noon does.
+    pub find: bool, pub seeks: [bool; 5],
     /// The order of the pages and which are hidden, what the first one shows, and whether the island always begins there.
     pub order: Order, pub tiles: Tiles, pub home: bool,
     /// The widgets on the desktop. What the colour of the wallpaper reaches: them and the island, only them, nothing; and whether the big clock too.
     pub wall: bool, pub hue: u8, pub hue_clock: bool }
-impl Default for Settings { fn default() -> Self { Self { rtl: true, pill: false, tuck: Tuck::Line, click: false, volume: true, lang: true, caps: true, num: true, power: true, song: true, stay: 1, game: true, desk: true, pic: Pic::Scene("dawn"), last: "dawn", follow: false, motion: false, auto: true, card: false, large: false, looks: [0, 1], shots: true, shot_key: true, shot_file: false, toasts: true, veil: false, hush: false, blue: true, light: true, mic: true, uses: true, bars: 0, shelf: true, list: false, clips: true, clips_stay: true, mixer: true, cal: true, week: false, meet: true, todo: true, todo_key: true, mind: true, sky: true, wet: true, order: Order::default(), tiles: Tiles::default(), home: false, wall: false, hue: 0, hue_clock: false } } }
+impl Default for Settings { fn default() -> Self { Self { rtl: true, pill: false, tuck: Tuck::Line, click: false, volume: true, lang: true, caps: true, num: true, power: true, song: true, stay: 1, game: true, desk: true, pic: Pic::Scene("dawn"), last: "dawn", follow: false, motion: false, auto: true, card: false, large: false, looks: [0, 1], shots: true, shot_key: true, shot_file: false, toasts: true, veil: false, hush: false, blue: true, light: true, mic: true, uses: true, bars: 0, shelf: true, list: false, clips: true, clips_stay: true, mixer: true, cal: true, week: false, meet: true, todo: true, todo_key: true, mind: true, sky: true, wet: true, find: true, seeks: [true; 5], order: Order::default(), tiles: Tiles::default(), home: false, wall: false, hue: 0, hue_clock: false } } }
 /// The colour of Windows' own wallpaper: which picture it is of, whether to look which one shows now, and the one that is being read; and what was done with the colour last.
 #[derive(Default)]
 struct Dye { own: Option<Tone>, of: String, look: bool, minute: u16, asks: Option<std::sync::mpsc::Receiver<Tone>>, done: Option<(u8, bool, Option<Tone>)> }
@@ -125,6 +128,8 @@ impl Settings {
                 "reminders" => s.mind = on,
                 "weather" => s.sky = on,
                 "rain" => s.wet = on,
+                "search" => s.find = on,
+                "search-in" => s.seeks = noon::find::kinds(v),
                 "pages" => s.order = Order::read(v),
                 "home" => s.tiles = Tiles::read(v),
                 "always-home" => s.home = v == "on",
@@ -144,16 +149,16 @@ impl Settings {
     }
     fn text(&self) -> String {
         let on = |v| if v { "on" } else { "off" };
-        let (order, tiles) = (self.order.text(), self.tiles.text());
+        let (order, tiles, seeks) = (self.order.text(), self.tiles.text(), noon::find::write(&self.seeks));
         [
             ("language", if self.rtl { "he" } else { "en" }), ("shape", if self.pill { "pill" } else { "attached" }), ("rest", match self.tuck { Tuck::Line => "line", Tuck::Gone => "hidden", Tuck::Full => "full" }), ("opens", if self.click { "click" } else { "hover" }),
-            ("messages", on(self.toasts)), ("messages-hidden", on(self.veil)), ("messages-only-here", on(self.hush)), ("bluetooth", on(self.blue)), ("brightness", on(self.light)), ("microphone", on(self.mic)), ("camera", on(self.uses)), ("shelf", on(self.shelf)), ("shelf-look", if self.list { "list" } else { "cards" }), ("copies", on(self.clips)), ("copies-stay", on(self.clips_stay)), ("program-sound", on(self.mixer)), ("calendar", on(self.cal)), ("calendar-look", if self.week { "week" } else { "month" }), ("meetings", on(self.meet)), ("tasks", on(self.todo)), ("task-key", on(self.todo_key)), ("reminders", on(self.mind)), ("weather", on(self.sky)), ("rain", on(self.wet)), ("pages", &order), ("home", &tiles), ("always-home", on(self.home)), ("music-bars", BARS[self.bars.min(3) as usize]),
+            ("messages", on(self.toasts)), ("messages-hidden", on(self.veil)), ("messages-only-here", on(self.hush)), ("bluetooth", on(self.blue)), ("brightness", on(self.light)), ("microphone", on(self.mic)), ("camera", on(self.uses)), ("shelf", on(self.shelf)), ("shelf-look", if self.list { "list" } else { "cards" }), ("copies", on(self.clips)), ("copies-stay", on(self.clips_stay)), ("program-sound", on(self.mixer)), ("calendar", on(self.cal)), ("calendar-look", if self.week { "week" } else { "month" }), ("meetings", on(self.meet)), ("tasks", on(self.todo)), ("task-key", on(self.todo_key)), ("reminders", on(self.mind)), ("weather", on(self.sky)), ("rain", on(self.wet)), ("search", on(self.find)), ("search-in", &seeks), ("pages", &order), ("home", &tiles), ("always-home", on(self.home)), ("music-bars", BARS[self.bars.min(3) as usize]),
             ("volume", on(self.volume)), ("keyboard", on(self.lang)), ("caps", on(self.caps)), ("num", on(self.num)), ("stay", ["short", "usual", "long"][self.stay as usize]), ("power", on(self.power)), ("song", on(self.song)), ("game", on(self.game)),
             ("widgets", on(self.wall)), ("colour", HUES[self.hue as usize]), ("colour-clock", on(self.hue_clock)), ("desk", on(self.desk)), ("picture", match self.pic { Pic::Scene(id) => id, Pic::Own => "own" }), ("background", self.last), ("into-windows", on(self.follow)), ("motion", on(self.motion)), ("updates", on(self.auto)), ("card", on(self.card)), ("large", on(self.large)), ("view", SIZES[self.looks[0] as usize]), ("view-large", SIZES[self.looks[1] as usize]), ("shots", on(self.shots)), ("shot-key", on(self.shot_key)), ("shot-file", on(self.shot_file)),
         ].iter().map(|(k, v)| format!("{k} {v}\n")).collect()
     }
     fn write(&self) { keep("settings.txt", &self.text()) }
-    fn manner(&self) -> Manner { Manner { rtl: self.rtl, pill: self.pill, tuck: self.tuck, by_click: self.click, volume: self.volume, lang: self.lang, caps: self.caps, num: self.num, power: self.power, song: self.song, stay: [0.65, 1.0, 1.9][self.stay as usize], toasts: self.toasts, veil: self.veil, blue: self.blue, light: self.light, mic: self.mic, uses: self.uses, look: self.bars, tools: [self.shelf, self.clips, self.mixer, self.cal, self.todo, self.sky], list: self.list, task_key: self.todo_key, order: self.order, tiles: self.tiles, home: self.home, around: false } }
+    fn manner(&self) -> Manner { Manner { rtl: self.rtl, pill: self.pill, tuck: self.tuck, by_click: self.click, volume: self.volume, lang: self.lang, caps: self.caps, num: self.num, power: self.power, song: self.song, stay: [0.65, 1.0, 1.9][self.stay as usize], toasts: self.toasts, veil: self.veil, blue: self.blue, light: self.light, mic: self.mic, uses: self.uses, look: self.bars, tools: [self.shelf, self.clips, self.mixer, self.cal, self.todo, self.sky, self.find], list: self.list, task_key: self.todo_key, order: self.order, tiles: self.tiles, home: self.home, around: false } }
     /// The switch of a page that can be left out.
     fn page(&mut self, p: Page) -> Option<&mut bool> { Some(match p { Page::Shelf => &mut self.shelf, Page::Clips => &mut self.clips, Page::Sound => &mut self.mixer, Page::Cal => &mut self.cal, Page::Todo => &mut self.todo, Page::Sky => &mut self.sky, _ => return None }) }
 }
@@ -179,7 +184,7 @@ struct App {
     /// The programs that send messages, how to learn who they are, and whether Windows' own window for them is off now.
     writers: Vec<(String, String)>, find: Option<std::sync::mpsc::Receiver<Vec<(String, String)>>>, hushing: bool,
     /// The background editor, and screenshots.
-    easel: Option<Easel>, shots: Shots, tools: Tools, day: Day, wall: Wall, dye: Dye,
+    easel: Option<Easel>, shots: Shots, tools: Tools, day: Day, seek: Seek, wall: Wall, dye: Dye,
     /// Why the link that was pasted is of no use.
     why: Option<&'static str>,
     /// A background being fetched and drawn aside, when to try again after it failed, and what the layer was made from.
@@ -583,6 +588,8 @@ impl App {
             Want::Mind => s.mind ^= true,
             Want::Sky => s.sky ^= true,
             Want::Wet => s.wet ^= true,
+            Want::Find => s.find ^= true,
+            Want::Seek(i) => s.seeks[i as usize] ^= true,
             Want::Home => s.home ^= true,
             Want::Tile(i) => s.tiles.turn(TILES[i as usize]),
             Want::Put(p, to) => s.order.put(PAGES[p as usize], to as usize),
@@ -698,6 +705,7 @@ pub fn start() -> Result<()> {
     let a: Vec<String> = std::env::args().collect();
     let has = |k: &str| a.iter().position(|x| x == k);
     let get = |i: usize| a.get(i).map_or("", |s| s.as_str());
+    if a.get(1).is_some_and(|k| k == "--find") { crate::scout::work(); return Ok(()) }
     // The user's own pictures are backgrounds like all others, so they have to be known before anything else is read.
     own::gather();
     let set = Settings::read(&std::fs::read_to_string(folder().join("settings.txt")).unwrap_or_default());
@@ -706,7 +714,7 @@ pub fn start() -> Result<()> {
     if let Some(i) = has("--game") { return if setup::only(10_000)? { game::rest(get(i + 1).parse().unwrap_or(0), set.rtl, timer) } else { Ok(()) } }
     unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? }
     if a.get(1).is_some_and(|k| k == "--own") { own::work(&a[2..], set.rtl); return Ok(()) }
-    if let Some(i) = has("--shot") { return shot::run(get(i + 1), get(i + 2).parse().unwrap_or(1.0), get(i + 3).parse().ok()) }
+    if let Some(i) = has("--shot") { return shot::run(get(i + 1), get(i + 2).parse().unwrap_or(1.0), get(i + 3).parse().ok(), get(i + 4)) }
     if let Some(i) = has("--desk") { return shot::desk(get(i + 1)) }
     if let Some(i) = has("--widgets-shot") { return shot::widgets(get(i + 1), get(i + 2).parse().unwrap_or(1.0)) }
     if let Some(i) = has("--settings-shot") { return prefs::shots(get(i + 1), get(i + 2).parse().unwrap_or(1.0)) }
@@ -732,7 +740,7 @@ pub fn start() -> Result<()> {
     let mut n = Notch::new(set.manner(), plain)?;
     let into = own::followed().filter(|_| set.follow && set.pic == Pic::Own).map(|f| f.0);
     let (look, doc) = App::kept(into.map_or(set.pic, |s| Pic::Scene(s.id)), &Desk::default());
-    let mut app = App { set, doc, look, writers: vec![], find: None, hushing: false, easel: None, shots: Shots::default(), tools: Tools::default(), day: Day::default(), wall: Wall::new(), dye: Dye { look: true, ..Default::default() }, why: None, job: None, retry: None, shows: None, redone: false, into, making: None, began: 0.0, cannot: String::new(), layer: None, tried: vec![], minute: (99, 99), plain, frames: vec![], studio: None, prefs: None, key: Default::default(), here, ask: None, leaving: false, watch: if has("--back-by-hand").is_some() { Watch::but_not_this() } else { Watch::default() }, games: game::notes(), bye: None, lost: -99.0, rest: None, looked: 0.0 };
+    let mut app = App { set, doc, look, writers: vec![], find: None, hushing: false, easel: None, shots: Shots::default(), tools: Tools::default(), day: Day::default(), seek: Seek::default(), wall: Wall::new(), dye: Dye { look: true, ..Default::default() }, why: None, job: None, retry: None, shows: None, redone: false, into, making: None, began: 0.0, cannot: String::new(), layer: None, tried: vec![], minute: (99, 99), plain, frames: vec![], studio: None, prefs: None, key: Default::default(), here, ask: None, leaving: false, watch: if has("--back-by-hand").is_some() { Watch::but_not_this() } else { Watch::default() }, games: game::notes(), bye: None, lost: -99.0, rest: None, looked: 0.0 };
     n.listen(app.set.shots || app.set.clips, app.set.shot_key);
     // Coming back from a game or an update is not a new start of Windows.
     app.tools.begin(&mut n, &set, has("--wait").is_none());
@@ -786,6 +794,7 @@ pub fn start() -> Result<()> {
                 app.shots.on(n, &set, e, plain);
                 app.tools.on(n, &set, e);
                 app.day.on(n, &set, e);
+                app.seek.on(n, &set, e);
                 match app.wall.on(n, e) { Some(Wish::Settings) => app.settings(Some(prefs::WALL)), Some(Wish::Changed) => app.widgets(n), None => {} }
                 match e {
                     Ev::Tray => { app.menu(n); again = Some(0.0) }
@@ -838,6 +847,7 @@ pub fn start() -> Result<()> {
             if let Some(a) = app.shots.run(n, &set, plain) { again = Some(again.unwrap_or(1.0).min(a)) }
             if let Some(a) = app.tools.run(n, &set) { again = Some(again.unwrap_or(1.0).min(a)) }
             app.day.run(n, &set);
+            if let Some(a) = app.seek.run(n, &set) { again = Some(again.unwrap_or(1.0).min(a)) }
             app.tint(n);
             if let Some(a) = app.wall.run(n) { again = Some(again.unwrap_or(1.0).min(a)) }
             // Turned over on the page itself: it stays so.
