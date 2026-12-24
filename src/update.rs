@@ -42,7 +42,8 @@ pub fn pull(url: &str, max: usize, take: &mut dyn FnMut(&[u8])) -> Result<usize,
         let r = open(WinHttpOpenRequest(c.0, w!("GET"), &HSTRING::from(format!("/{path}")), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), if safe { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) }))?;
         let no = |e: windows::core::Error| e.to_string();
         // Packed on the way it is a tenth of the size. Where Windows cannot, it comes as it is.
-        let _ = WinHttpSetOption(Some(r.0), WINHTTP_OPTION_DECOMPRESSION, Some(&(WINHTTP_DECOMPRESSION_FLAG_GZIP | WINHTTP_DECOMPRESSION_FLAG_DEFLATE).to_ne_bytes()));
+        // Only gzip: "deflate" means two different things, and Windows gives up on the one that the weather sends.
+        let _ = WinHttpSetOption(Some(r.0), WINHTTP_OPTION_DECOMPRESSION, Some(&WINHTTP_DECOMPRESSION_FLAG_GZIP.to_ne_bytes()));
         WinHttpSendRequest(r.0, None, None, 0, 0, 0).map_err(no)?;
         WinHttpReceiveResponse(r.0, std::ptr::null_mut()).map_err(no)?;
         let (mut code, mut n, mut i) = (0u32, 4u32, 0u32);
