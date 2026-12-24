@@ -46,7 +46,9 @@ pub fn sorry(e: &windows::core::Error) { tell(&format!("Noon could not start.\n\
 fn tell(s: &str) { unsafe { MessageBoxW(None, &HSTRING::from(s), w!("Noon"), MB_OK | MB_ICONERROR); } }
 
 /// Writes to a side file first, so a crash or a full disk never leaves half a file.
-pub fn keep(name: &str, text: &str) { let p = folder().join(name); let t = p.with_extension("new"); if std::fs::write(&t, text).is_ok() { let _ = std::fs::rename(&t, &p); } }
+/// While another program has the file open Windows does not let it be replaced, only written to.
+pub fn put(p: &std::path::Path, b: &[u8]) { let t = p.with_extension("new"); if std::fs::write(&t, b).is_ok() && std::fs::rename(&t, p).is_err() && std::fs::write(p, b).is_ok() { let _ = std::fs::remove_file(&t); } }
+pub fn keep(name: &str, text: &str) { put(&folder().join(name), text.as_bytes()) }
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct Settings { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub click: bool, pub volume: bool, pub lang: bool, pub caps: bool, pub num: bool, pub power: bool, pub song: bool, pub stay: u8, pub game: bool, pub desk: bool, pub pic: Pic, pub last: &'static str, pub follow: bool, pub motion: bool, pub auto: bool, pub card: bool, pub large: bool, pub looks: [u8; 2],

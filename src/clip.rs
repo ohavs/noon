@@ -52,9 +52,9 @@ pub fn crypt(b: &[u8], seal: bool) -> Option<Vec<u8>> {
 fn many() -> usize { std::fs::read(folder().join("list")).ok().and_then(|b| b.first_chunk().map(|n| u32::from_le_bytes(*n) as usize)).unwrap_or(0) }
 fn load() -> Copies { std::fs::read(folder().join("list")).ok().and_then(|b| crypt(b.get(4..)?, false)).and_then(|b| Copies::read(&b)).unwrap_or_default() }
 fn store(c: &Copies) {
-    let (dir, new) = (folder(), folder().join("list.new"));
+    let dir = folder();
     let _ = std::fs::create_dir_all(&dir);
-    if let Some(b) = crypt(&c.write(), true) && std::fs::write(&new, [&(c.all.len() as u32).to_le_bytes()[..], &b].concat()).is_ok() { let _ = std::fs::rename(new, dir.join("list")); }
+    if let Some(b) = crypt(&c.write(), true) { crate::app::put(&dir.join("list"), &[&(c.all.len() as u32).to_le_bytes()[..], &b].concat()) }
 }
 /// A picture is kept as two: a small one to show, and the whole.
 fn keep(id: u64, thumb: &[u8], full: &[u8]) {
