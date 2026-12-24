@@ -3,12 +3,70 @@ use crate::motion::{FLY, Spring, lerp, progress};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page { Home, Music, Focus,
+    /// The calendar, what there is to do, and the weather.
+    Cal, Todo, Sky,
     /// Files at hand, what was copied lately, and the sound of each program. Each is there only if it is wanted.
     Shelf, Clips, Sound }
-pub const PAGES: [Page; 6] = [Page::Home, Page::Music, Page::Focus, Page::Shelf, Page::Clips, Page::Sound];
+/// All of them, in the order they have until the user makes another one.
+pub const PAGES: [Page; 9] = [Page::Home, Page::Music, Page::Focus, Page::Cal, Page::Todo, Page::Sky, Page::Shelf, Page::Clips, Page::Sound];
+/// So many of them are as large as what is on them.
+pub const GROWS: usize = 6;
 impl Page {
-    /// Which of the pages that can be left out this is.
-    pub fn tool(self) -> Option<usize> { match self { Self::Shelf => Some(0), Self::Clips => Some(1), Self::Sound => Some(2), _ => None } }
+    /// Which of the pages that are as large as what is on them this is.
+    pub fn tool(self) -> Option<usize> { match self { Self::Shelf => Some(0), Self::Clips => Some(1), Self::Sound => Some(2), Self::Cal => Some(3), Self::Todo => Some(4), Self::Sky => Some(5), _ => None } }
+    /// The name it has in the settings file.
+    pub fn id(self) -> &'static str { match self { Self::Home => "home", Self::Music => "music", Self::Focus => "focus", Self::Cal => "calendar", Self::Todo => "tasks", Self::Sky => "weather", Self::Shelf => "shelf", Self::Clips => "copies", Self::Sound => "sound" } }
+}
+
+/// What can be on the home page: one next to the other, three at most.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tile { Song, Date, Next, Todo, Sky, Volume }
+pub const TILES: [Tile; 6] = [Tile::Song, Tile::Date, Tile::Next, Tile::Todo, Tile::Sky, Tile::Volume];
+impl Tile { pub fn id(self) -> &'static str { match self { Self::Song => "song", Self::Date => "date", Self::Next => "meeting", Self::Todo => "tasks", Self::Sky => "weather", Self::Volume => "volume" } } }
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Tiles { all: [Tile; 3], n: usize }
+impl Default for Tiles { fn default() -> Self { Self { all: [Tile::Song, Tile::Next, Tile::Sky], n: 3 } } }
+impl Tiles {
+    pub fn all(&self) -> &[Tile] { &self.all[..self.n] }
+    pub fn read(text: &str) -> Self { let mut s = Self { n: 0, ..Self::default() }; for t in text.split(' ').filter_map(|w| TILES.iter().find(|t| t.id() == w)) { if s.n < 3 && !s.all().contains(t) { s.all[s.n] = *t; s.n += 1 } } if s.n == 0 { Self::default() } else { s } }
+    pub fn text(&self) -> String { self.all().iter().map(|t| t.id()).collect::<Vec<_>>().join(" ") }
+    /// Puts one there or takes it away. A fourth one takes the place of the first, and the last one stays.
+    pub fn turn(&mut self, t: Tile) {
+        match self.all().iter().position(|o| *o == t) {
+            Some(_) if self.n == 1 => {}
+            Some(i) => { self.all[i..].rotate_left(1); self.n -= 1 }
+            None => { if self.n == 3 { self.all.rotate_left(1); self.n = 2 } self.all[self.n] = t; self.n += 1 }
+        }
+    }
+    /// How wide the home page is.
+    pub fn wide(&self) -> f32 { [500.0, 560.0, 650.0][self.n.clamp(1, 3) - 1] }
+    /// Where a tile begins, from the reading start, and how wide it is.
+    pub fn place(&self, i: usize) -> (f32, f32) { let w = (self.wide() - 36.0 + 12.0) / self.n as f32 - 12.0; (18.0 + i as f32 * (w + 12.0), w) }
+}
+
+/// The order of the pages, and which of them are not in the row of signs.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Order { pub all: [Page; 9], pub off: u16 }
+impl Default for Order { fn default() -> Self { Self { all: PAGES, off: 0 } } }
+impl Order {
+    /// `home music -focus …`: a dash before those that are not shown. Pages that are not named come where they always were.
+    pub fn read(text: &str) -> Self {
+        let mut all: Vec<Page> = vec![];
+        let mut off = 0;
+        for w in text.split(' ') { let (hide, w) = match w.strip_prefix('-') { Some(w) => (true, w), None => (false, w) }; if let Some(p) = PAGES.iter().find(|p| p.id() == w && !all.contains(p)) { all.push(*p); if hide && *p != Page::Home { off |= 1 << *p as u16 } } }
+        for (i, p) in PAGES.iter().enumerate() { if !all.contains(p) { all.insert(i.min(all.len()), *p) } }
+        Self { all: all.try_into().unwrap_or(PAGES), off }
+    }
+    pub fn text(&self) -> String { self.all.iter().map(|p| format!("{}{}", if self.hides(*p) { "-" } else { "" }, p.id())).collect::<Vec<_>>().join(" ") }
+    pub fn hides(&self, p: Page) -> bool { self.off & 1 << p as u16 != 0 }
+    /// Home stays: from there one gets to all the others.
+    pub fn turn(&mut self, p: Page) { if p != Page::Home { self.off ^= 1 << p as u16 } }
+    /// Puts one of them in the place of another. Those between move over.
+    pub fn put(&mut self, p: Page, to: usize) {
+        let Some(from) = self.all.iter().position(|q| *q == p) else { return };
+        let to = to.min(self.all.len() - 1);
+        if from < to { self.all[from..=to].rotate_left(1) } else { self.all[to..=from].rotate_right(1) }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -20,6 +78,8 @@ pub enum Hud { Volume, Charge, Unplugged, LowBattery, Lang, Caps, Num, Game, Tim
     Shot, Pick, Count,
     /// A message of another program; a Bluetooth device; the brightness; the microphone; who uses it or the camera.
     Toast, Blue, Light, Mic, Using,
+    /// A meeting that begins soon; something to do whose time has come; rain on its way.
+    Meet, Mind, Wet,
     /// Something is being dragged here and can be let go.
     Drop }
 
@@ -28,7 +88,7 @@ pub enum View { Rest(Rest), Page(Page), Hud(Hud) }
 
 impl View {
     /// Has buttons of its own: the mouse on it opens no page, and it stays as long as the mouse does.
-    pub fn asks(self) -> bool { matches!(self, View::Hud(Hud::Update | Hud::Shot | Hud::Pick | Hud::Count | Hud::Toast | Hud::Light | Hud::Mic | Hud::Using | Hud::Drop)) }
+    pub fn asks(self) -> bool { matches!(self, View::Hud(Hud::Update | Hud::Shot | Hud::Pick | Hud::Count | Hud::Toast | Hud::Light | Hud::Mic | Hud::Using | Hud::Drop | Hud::Meet | Hud::Mind | Hud::Wet)) }
 }
 
 /// Elements that fly from one view to the next instead of fading.
@@ -90,8 +150,8 @@ pub struct Model {
     pub toast: (f32, f32), pub blue: (f32, f32), pub using: f32, pub band: f32,
     /// The little drop beside the island: somebody uses the camera or the microphone.
     pub dot: bool, pub p: Spring,
-    /// Which of the pages that can be left out are there, how high they are now, and whether the open one is being written in: then it stays.
-    pub tools: [bool; 3], pub tall: [f32; 3], pub held: bool,
+    /// The pages in the row of signs, in their order; how large those that grow are now; and whether the open one is being written in: then it stays.
+    pub row: Vec<Page>, pub tiles: Tiles, pub grown: [(f32, f32); GROWS], pub held: bool,
     /// The page to come back to, after one that was opened for a moment.
     back: Option<Page>,
     up: Option<f64>,
@@ -107,7 +167,7 @@ impl Model {
             w: Spring::new(184.0), h: Spring::new(0.0), r: Spring::new(10.0), e: Spring::new(10.0), y: Spring::new(0.0), b: Spring::new(0.0), o: Spring::new(0.0),
             view: View::Rest(Rest::Idle), born: -9.0, dir: 0.0, from_rest: false, old: None, fly: [None; 2],
             page: Page::Home, prev_page: None, rest: Rest::Idle, split: false, pill: false, rtl, hidden: false, calm: false,
-            inside: false, drag: false, turned: -9.0, tuck: Tuck::Full, by_click: false, stay: 1.0, shots: 470.0, toast: (470.0, 88.0), blue: (360.0, 82.0), using: 340.0, band: 0.0, dot: false, p: Spring::new(0.0), tools: [false; 3], tall: [176.0, 290.0, 234.0], held: false, back: None, up: None, pinned: false, open_at: None, close_at: None, hud_until: None,
+            inside: false, drag: false, turned: -9.0, tuck: Tuck::Full, by_click: false, stay: 1.0, shots: 470.0, toast: (470.0, 88.0), blue: (360.0, 82.0), using: 340.0, band: 0.0, dot: false, p: Spring::new(0.0), row: vec![Page::Home, Page::Music, Page::Focus], tiles: Tiles::default(), grown: [(620.0, 176.0); GROWS], held: false, back: None, up: None, pinned: false, open_at: None, close_at: None, hud_until: None,
         };
         m.aim();
         m
@@ -117,12 +177,10 @@ impl Model {
             View::Rest(Rest::Idle) => (184.0, 34.0),
             View::Rest(Rest::Music) => (236.0, 36.0),
             View::Rest(Rest::Timer) => (212.0, 36.0),
-            View::Page(Page::Home) => (650.0, 226.0),
+            View::Page(Page::Home) => (self.tiles.wide(), 226.0),
             View::Page(Page::Music) => (470.0, 236.0 + self.band),
             View::Page(Page::Focus) => (560.0, 214.0),
-            View::Page(Page::Shelf) => (620.0, self.tall[0]),
-            View::Page(Page::Clips) => (690.0, self.tall[1]),
-            View::Page(Page::Sound) => (600.0, self.tall[2]),
+            View::Page(p) => self.grown[p.tool().unwrap_or(0)],
             View::Hud(Hud::Volume) => (320.0, 46.0),
             View::Hud(Hud::Lang) => (200.0, 40.0),
             View::Hud(Hud::Caps | Hud::Num) => (216.0, 40.0),
@@ -138,18 +196,19 @@ impl Model {
             View::Hud(Hud::Mic) => (286.0, 50.0),
             View::Hud(Hud::Using) => (self.using, 58.0),
             View::Hud(Hud::Drop) => (470.0, 132.0),
+            View::Hud(Hud::Meet | Hud::Mind) => (520.0, 82.0),
+            View::Hud(Hud::Wet) => (380.0, 82.0),
             View::Hud(_) => (268.0, 40.0),
         }
     }
-    /// The pages that are there, in their order.
-    pub fn pages(&self) -> impl Iterator<Item = Page> { let t = self.tools; PAGES.into_iter().filter(move |p| p.tool().is_none_or(|i| t[i])) }
-    /// Which of the pages that can be left out are there from now on.
-    pub fn offer(&mut self, tools: [bool; 3], now: f64) {
-        self.tools = tools;
-        let gone = |p: Page| p.tool().is_some_and(|i| !tools[i]);
-        if gone(self.page) { self.page = Page::Home }
-        self.back = self.back.filter(|p| !gone(*p));
-        if let View::Page(p) = self.view && gone(p) { self.close(now) }
+    /// The pages in the row of signs. One that is open without being there comes last.
+    pub fn pages(&self) -> impl Iterator<Item = Page> { let more = match self.view { View::Page(p) if !self.row.contains(&p) => Some(p), _ => None }; self.row.iter().copied().chain(more) }
+    /// Which pages are in the row from now on. `gone`: those that are not there at all any more.
+    pub fn offer(&mut self, row: Vec<Page>, gone: &[Page], now: f64) {
+        if !row.contains(&self.page) { self.page = Page::Home }
+        self.back = self.back.filter(|p| row.contains(p));
+        self.row = row;
+        if let View::Page(p) = self.view && gone.contains(&p) { self.close(now) }
     }
     pub fn is_open(&self) -> bool { matches!(self.view, View::Page(_)) }
     /// Out of the way: only the line, or nothing.
@@ -198,7 +257,7 @@ impl Model {
         let live = if matches!(v, View::Rest(_)) { self.w.v } else { self.size(v).0 };
         let (start, y, s) = match (v, what) {
             (View::Rest(Rest::Music), Shared::Cover) => (8.0, 6.5, 23.0),
-            (View::Page(Page::Home), Shared::Cover) => (20.0, 74.5, 112.0),
+            (View::Page(Page::Home), Shared::Cover) => (self.tiles.place(self.tiles.all().iter().position(|t| *t == Tile::Song)?).0 + 14.0, 68.0, 52.0),
             (View::Page(Page::Music), Shared::Cover) => (20.0, 60.5, 150.0),
             (View::Rest(Rest::Timer), Shared::Ring) => (9.0, 7.5, 21.0),
             (View::Page(Page::Focus), Shared::Ring) => (448.0, 78.5, 92.0),
@@ -219,7 +278,7 @@ impl Model {
         if v == self.view { return }
         let seen = [self.shared(Shared::Cover, now), self.shared(Shared::Ring, now)];
         self.dir = match (self.view, v) {
-            (View::Page(a), View::Page(b)) => (b as i32 - a as i32).signum() as f32 * if self.rtl { -1.0 } else { 1.0 },
+            (View::Page(a), View::Page(b)) => { let at = |p| self.row.iter().position(|q| *q == p).unwrap_or(99) as i32; (at(b) - at(a)).signum() as f32 * if self.rtl { -1.0 } else { 1.0 } }
             _ => 0.0,
         };
         self.from_rest = !matches!(self.view, View::Page(_));
@@ -255,11 +314,11 @@ impl Model {
         let small = matches!(h, Hud::Lang | Hud::Caps | Hud::Num);
         // Screenshots are asked for, so they may take the place of a page. While one is being taken nothing else talks.
         let shot = matches!(h, Hud::Shot | Hud::Pick | Hud::Count | Hud::Drop);
-        if self.is_open() && !shot || self.hidden && small || matches!(self.view, View::Hud(Hud::Pick | Hud::Count | Hud::Drop)) && !shot || matches!(self.view, View::Hud(Hud::Shot | Hud::Toast)) && small { return }
+        if self.is_open() && !shot || self.hidden && small || matches!(self.view, View::Hud(Hud::Pick | Hud::Count | Hud::Drop)) && !shot || matches!(self.view, View::Hud(Hud::Shot | Hud::Toast | Hud::Meet | Hud::Mind | Hud::Wet)) && small { return }
         // Nor does one that the mouse is on give way to one that comes by itself.
-        if self.inside && self.view.asks() && View::Hud(h) != self.view && matches!(h, Hud::Toast | Hud::Blue | Hud::Using) { return }
+        if self.inside && self.view.asks() && View::Hud(h) != self.view && matches!(h, Hud::Toast | Hud::Blue | Hud::Using | Hud::Meet | Hud::Mind | Hud::Wet) { return }
         if shot { (self.open_at, self.close_at, self.pinned) = (None, None, false) }
-        self.hud_until = Some(now + match h { h if self.inside && View::Hud(h).asks() && h != Hud::Update => 1e9, Hud::Toast => 6.0 * self.stay.max(1.0) as f64, Hud::Blue => 4.0 * self.stay.max(1.0) as f64, Hud::Using => 3.2, Hud::Mic => 2.2, Hud::Shot => 6.5 * self.stay.max(1.0) as f64, Hud::Pick | Hud::Count | Hud::Drop => 1e9, Hud::TimerDone => 6.0, Hud::Update => 9.0, Hud::Note => 3.2, Hud::Game => GAME_SAYS, Hud::Lang | Hud::Caps | Hud::Num => 1.4 * self.stay as f64, Hud::Volume => 1.7 * self.stay as f64, _ => 2.6 * self.stay as f64 });
+        self.hud_until = Some(now + match h { h if self.inside && View::Hud(h).asks() && h != Hud::Update => 1e9, Hud::Toast => 6.0 * self.stay.max(1.0) as f64, Hud::Meet | Hud::Mind => 12.0 * self.stay.max(1.0) as f64, Hud::Wet => 7.0 * self.stay.max(1.0) as f64, Hud::Blue => 4.0 * self.stay.max(1.0) as f64, Hud::Using => 3.2, Hud::Mic => 2.2, Hud::Shot => 6.5 * self.stay.max(1.0) as f64, Hud::Pick | Hud::Count | Hud::Drop => 1e9, Hud::TimerDone => 6.0, Hud::Update => 9.0, Hud::Note => 3.2, Hud::Game => GAME_SAYS, Hud::Lang | Hud::Caps | Hud::Num => 1.4 * self.stay as f64, Hud::Volume => 1.7 * self.stay as f64, _ => 2.6 * self.stay as f64 });
         self.show(View::Hud(h), now);
     }
     /// Picks what the closed notch shows from what is really going on.
@@ -590,8 +649,7 @@ mod tests {
     fn a_page_opened_for_a_moment_leaves_the_one_before() {
         let (mut m, mut t) = (Model::new(true), 0.0);
         run(&mut m, &mut t, 1.0);
-        m.offer([true, false, true], t);
-        assert_eq!(m.pages().collect::<Vec<_>>(), [Page::Home, Page::Music, Page::Focus, Page::Shelf, Page::Sound]);
+        m.offer(vec![Page::Home, Page::Music, Page::Focus, Page::Shelf, Page::Sound], &[Page::Clips], t);
         m.open(Page::Music, false, t);
         m.close(t);
         m.visit(Page::Shelf, true, t);
@@ -604,13 +662,48 @@ mod tests {
         m.close(t);
         assert_eq!(m.page, Page::Shelf);
         m.open(Page::Shelf, false, t);
-        m.offer([false; 3], t);
+        m.offer(vec![Page::Music, Page::Home], &[Page::Shelf], t);
         assert_eq!((m.page, m.is_open()), (Page::Home, false));
+        // One that is not in the row can still be opened, and has its sign there meanwhile.
+        m.visit(Page::Cal, true, t);
+        assert_eq!(m.pages().collect::<Vec<_>>(), [Page::Music, Page::Home, Page::Cal]);
+        m.close(t);
+        assert_eq!((m.page, m.pages().count()), (Page::Home, 2));
+        // The way they move follows the row.
+        m.open(Page::Music, true, t);
+        m.open(Page::Home, true, t);
+        assert_eq!(m.dir, -1.0);
+    }
+    #[test]
+    fn tiles_of_the_home_page() {
+        let mut t = Tiles::default();
+        assert_eq!((Tiles::read(&t.text()), t.text().as_str()), (t, "song meeting weather"));
+        t.turn(Tile::Volume);
+        assert_eq!(t.text(), "meeting weather volume");
+        t.turn(Tile::Sky);
+        t.turn(Tile::Next);
+        t.turn(Tile::Volume);
+        assert_eq!((t.text().as_str(), t.wide()), ("volume", 500.0));
+        for n in ["song", "song date", "song date tasks"] { let t = Tiles::read(n); let (a, w) = t.place(t.all().len() - 1); assert!((a + w + 18.0 - t.wide()).abs() < 0.01) }
+        assert_eq!((Tiles::read("x"), Tiles::read("song song tasks date volume").text().as_str()), (Tiles::default(), "song tasks date"));
+    }
+    #[test]
+    fn the_order_is_kept_as_it_was_made() {
+        let mut o = Order::default();
+        assert_eq!(Order::read(&o.text()), o);
+        o.put(Page::Sound, 1);
+        o.turn(Page::Focus);
+        o.turn(Page::Home);
+        assert_eq!(o.text(), "home sound music -focus calendar tasks weather shelf copies");
+        o.put(Page::Home, 99);
+        assert_eq!((Order::read(&o.text()), o.all[8], o.all[0]), (o, Page::Home, Page::Sound));
+        // What an older version wrote, or somebody by hand.
+        assert_eq!(Order::read("music home rubbish music -home").text(), "music home focus calendar tasks weather shelf copies sound");
+        assert_eq!(Order::read("").all, PAGES);
     }
     #[test]
     fn written_in_it_stays_and_a_drag_is_not_disturbed() {
         let (mut m, mut t) = (Model::new(true), 0.0);
-        m.offer([true; 3], t);
         m.open(Page::Clips, false, t);
         run(&mut m, &mut t, 1.0);
         m.pointer(Some((0.0, 20.0)), t);

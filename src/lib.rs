@@ -1,19 +1,25 @@
 //! Everything that does not touch Windows: motion, shapes, state, depth cutting. Tested on any system.
+pub mod agenda;
 pub mod copies;
 pub mod dates;
+pub mod field;
 pub mod editor;
 pub mod games;
 pub mod gear;
 pub mod grid;
+pub mod ics;
 pub mod icons;
+pub mod json;
 pub mod layout;
 pub mod marks;
 pub mod model;
 pub mod motion;
 pub mod raster;
 pub mod shape;
+pub mod sky;
 pub mod sound;
 pub mod stash;
+pub mod tasks;
 pub mod toast;
 pub mod release;
 pub mod scene;
