@@ -98,7 +98,7 @@ fn heaven(g: &mut Gfx, (x, y, w, h): (f32, f32, f32, f32), r: f32, code: u8, day
     g.push(x, y, w, h);
     if matches!(look, Look::Clear | Look::Some) {
         if !day { for i in 0..if small { 14 } else { 30 } { let blink = 0.62 + 0.3 * ((t * 0.7 + i as f64 * 1.7).sin() as f32); g.dot(x + w * ((i * 41) % 100) as f32 / 100.0, y + ((i * 67) % 230) as f32 * if small { 0.6 } else { 1.0 } + 4.0, 1.0, white(blink)) } }
-        let (s, cx, cy) = if small { (23.75, x + 40.0, y + 40.0) } else { (40.0, x + w * 0.36 + 40.0, y + 96.0) };
+        let (s, cx, cy) = if small { (23.75, x + 40.0, y + 40.0) } else { (38.0, x + w * 0.36 + 40.0, y + 86.0) };
         let cx = if rtl { cx } else { 2.0 * x + w - cx };
         if day {
             for (k, a) in [(1.72, 0.12), (1.32, 0.22), (1.0, 1.0)] { g.dot(cx, cy, s * k, hex(0xffd56b, a)) }
