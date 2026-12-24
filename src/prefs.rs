@@ -64,8 +64,8 @@ pub enum Want { Page(usize), Lang(bool), Startup, Auto, Check, Update, Install, 
 pub struct Facts { pub set: Settings, pub startup: Option<bool>, pub updates: bool, pub ready: Option<String>, pub rest: Option<usize>, pub games: noon::games::Notes, pub now: usize,
     /// Whether the shortcut for screenshots is ours and not another program's.
     pub free: bool, pub mic_free: bool, pub clips_free: bool, pub task_free: bool,
-    /// The calendars: name, colour, when it was read, whether it could not be; and why a link was of no use. The city of the weather, those found, and whether they are being looked for.
-    pub cals: Vec<(String, u32, i64, bool)>, pub why: Option<&'static str>, pub place: Option<String>, pub places: Option<Vec<(String, String)>>, pub searching: bool,
+    /// The calendars: name, colour, when it was read, whether it could not be; and why a link was of no use. The city of the weather, whether its forecast could not be read, the cities found, and whether they are being looked for.
+    pub cals: Vec<(String, u32, i64, bool)>, pub why: Option<&'static str>, pub place: Option<String>, pub dim: bool, pub places: Option<Vec<(String, String)>>, pub searching: bool,
     /// Whether Windows lets us hear messages (1 yes, 2 no), and the programs that send them: name, and whether they show.
     pub access: u8, pub writers: Vec<(String, bool)> }
 
@@ -375,12 +375,14 @@ impl Pen {
         g.tile(self.l, y, self.r - self.l, ROW * rows as f32, 18.0, white(0.055));
         for i in 1..rows { g.bar(self.l + 16.0, y + ROW * i as f32 - 0.5, self.r - self.l - 32.0, 1.0, 0.0, white(0.06)) }
     }
-    fn words(&self, g: &Gfx, y: f32, name: &str, sub: &str, max: f32) {
+    fn words(&self, g: &Gfx, y: f32, name: &str, sub: &str, max: f32) { self.told(g, y, name, sub, max, false) }
+    /// The same, in the colour of something that did not go well.
+    fn told(&self, g: &Gfx, y: f32, name: &str, sub: &str, max: f32, bad: bool) {
         let (x, at) = self.start();
         let x = x + if self.he { -16.0 } else { 16.0 };
         if sub.is_empty() { g.text(name, x, y + ROW / 2.0, 14.5, 600, INK, at, max); } else {
             g.text(name, x, y + 19.0, 14.5, 600, INK, at, max);
-            g.text(sub, x, y + 37.5, 12.5, 400, MUTE, at, max);
+            g.text(sub, x, y + 37.5, 12.5, 400, if bad { hex(0xffb1a5, 1.0) } else { MUTE }, at, max);
         }
     }
     fn switch(&mut self, g: &Gfx, x: f32, y: f32, want: Want, on: bool) {
@@ -780,7 +782,7 @@ impl Pen {
         y += ROW;
         if s.sky {
             match &f.place {
-                Some(p) if !writes => { self.words(g, y, p, self.t("בלי מעקב אחרי המיקום. רק העיר נשלחת", "Your location is not followed. Only the city is sent"), 330.0); self.button(g, y, self.t("עיר אחרת", "Another city"), Want::City, false) }
+                Some(p) if !writes => { self.told(g, y, p, if f.dim { self.t("התחזית לא נקראה. ננסה שוב עוד מעט", "The forecast could not be read. Will try again soon") } else { self.t("בלי מעקב אחרי המיקום. רק העיר נשלחת", "Your location is not followed. Only the city is sent") }, 330.0, f.dim); self.button(g, y, self.t("עיר אחרת", "Another city"), Want::City, false) }
                 _ => {
                     let word = if f.searching { self.t("מחפש…", "Looking…") } else { self.t("חיפוש", "Search") };
                     self.button(g, y, word, Want::Search, true);
@@ -947,7 +949,7 @@ pub fn shots(dir: &str, s: f32) -> Result<()> {
     for he in [true, false] {
         for page in 0..PAGES {
             let set = Settings { rtl: he, pic: Pic::Scene("dune"), last: "dune", ..Default::default() };
-            let f = Facts { set, startup: Some(true), updates: true, ready: None, rest: Some(9_437_184), games: noon::games::Notes { last: Some(("hades2".into(), true)), took: Some(1_300_000), ..Default::default() }, now: 52 << 20, free: true, mic_free: true, clips_free: true, access: 1, task_free: true, cals: vec![("עבודה".into(), 0x6aa8ff, 29_698_242, false), ("Family".into(), 0xff9a62, 29_698_100, true)], why: None, place: (page != DAY || he).then(|| "חיפה".into()), places: (!he).then(|| vec![("Haifa".into(), "Haifa District, Israel".into()), ("Haifa".into(), "Tyre, Lebanon".into())]), searching: false, writers: ["WhatsApp", "Outlook", "Chrome", "Discord", "Telegram Desktop", "Microsoft Teams", "Slack", "Spotify"].iter().enumerate().map(|(i, n)| (n.to_string(), i != 7)).collect() };
+            let f = Facts { set, startup: Some(true), updates: true, ready: None, rest: Some(9_437_184), games: noon::games::Notes { last: Some(("hades2".into(), true)), took: Some(1_300_000), ..Default::default() }, now: 52 << 20, free: true, mic_free: true, clips_free: true, access: 1, task_free: true, cals: vec![("עבודה".into(), 0x6aa8ff, 29_698_242, false), ("Family".into(), 0xff9a62, 29_698_100, true)], why: None, place: (page != DAY || he).then(|| "חיפה".into()), dim: false, places: (!he).then(|| vec![("Haifa".into(), "Haifa District, Israel".into()), ("Haifa".into(), "Tyre, Lebanon".into())]), searching: false, writers: ["WhatsApp", "Outlook", "Chrome", "Discord", "Telegram Desktop", "Microsoft Teams", "Slack", "Spotify"].iter().enumerate().map(|(i, n)| (n.to_string(), i != 7)).collect() };
             let (high, (w, h), out) = if page == DAY { (1020.0, sizes[1], &outs[1]) } else { (H, sizes[0], &outs[0]) };
             g.rtl = he;
             let mut p = Pen { he, l: 0.0, r: 0.0, hover: None, down: None, hits: vec![], knobs: vec![], k: 1.0, busy: false, first: true, city: Field::default(), typing: !he, lifted: (page == 2 && !he).then_some(Want::Lift(4)), at: (430.0, 130.0), fixed: false, name: "" };

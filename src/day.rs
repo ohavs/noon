@@ -318,6 +318,8 @@ impl Day {
         n.size_up();
     }
     pub fn searching(&self) -> bool { self.busy[2] }
+    /// The forecast could not be read, last time.
+    pub fn dim(&self) -> bool { self.fails[1] > 0 }
     pub fn search(&mut self, n: &Notch, set: &Settings, words: &str) {
         if words.trim().is_empty() || self.busy[2] { return }
         (self.busy[2], self.places) = (true, None);

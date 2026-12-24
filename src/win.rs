@@ -327,7 +327,7 @@ pub struct Notch {
     /// When it came to rest, when to give memory back, and what is known about the card.
     /// The body is another window's for now; the clipboard is listened to; the shortcut for screenshots, and whether it is free; what came back about them.
     /// What listens to Windows, to the music and to the screens, and only when there is a reason to; whose messages stay away; and the programs that wrote just now.
-    hears: Ears, sound: Option<Listen>, deaf: f64, unseen: f64, lights: Light, pub choice: noon::toast::Choice, pub wrote: Vec<String>, pub turned: bool,
+    hears: Ears, sound: Option<Listen>, deaf: f64, unseen: f64, lights: Light, pub choice: noon::toast::Choice, pub wrote: Vec<String>, pub turned: bool, pressed: Option<(POINT, bool)>,
     /// A message that waits for its turn; when a copied code may go; since when Windows tells the brightness, and what it said last; the shortcut of the microphone.
     waits: bool, copied_at: Option<f64>, told: Option<windows::Win32::System::Power::HPOWERNOTIFY>, bright: Option<u32>, calm_until: f64, key_mic: bool, pub mic_free: bool,
     lent: bool, ears: bool, key: bool, pub free: bool, pub mail: Vec<crate::snap::Mail>,
@@ -371,7 +371,7 @@ impl Notch {
         let mut n = Self {
             stage: None, line, line_on: false, feel, felt: RECT::default(), cut: false, plain, sharp: false, how, m, d, hits: vec![], at: (0.0, -99.0), last_move: None, scale, mid, top, t0: Instant::now(), last: 0.0, minute: (99, 99), art: None, tint: hex(0x8fb4ff, 1.0), tag: 0.0, looks: 0, shown: true,
             audio, orders: services::music(post.clone()), post, news, lang: services::keyboard().unwrap_or(0), plugged: battery, dirty: true, front: 0, seen: false, beat: 0.0, level: 0.0, quiet: None, gap: None,
-            hears: Ears::default(), sound: None, deaf: 0.0, unseen: 0.0, lights: Light::default(), choice: Default::default(), wrote: vec![], turned: false, waits: false, copied_at: None, told: None, bright: None, calm_until: 0.0, key_mic: false, mic_free: true,
+            hears: Ears::default(), sound: None, deaf: 0.0, unseen: 0.0, lights: Light::default(), choice: Default::default(), wrote: vec![], turned: false, pressed: None, waits: false, copied_at: None, told: None, bright: None, calm_until: 0.0, key_mic: false, mic_free: true,
             lent: false, ears: false, key: false, free: true, mail: vec![],
             kits: vec![], days: vec![], takes: false, strip: false, key_clips: false, clips_free: true, key_task: false, task_free: true, esc: false, before: 0,
             rest_at: None, trim_at: Some(3.0), card: String::new(), lamps: 0.0, above: 0.0, woke: vec![], drew: vec![],
@@ -521,7 +521,21 @@ impl Notch {
     /// What the island needs to know about the screenshots at hand: how wide it gets, and their small pictures.
     pub fn lay(&mut self) { self.hits.clear(); self.m.shots = view::shots(&self.d); self.m.aim(); self.upload(); self.again() }
     /// The pages that can be left out are as high now as what is on them.
-    pub fn size_up(&mut self) { let t = self.d.kit.sizes(); if t != self.m.grown { self.m.grown = t; if self.m.is_open() { self.m.aim(); self.again() } } }
+    pub fn size_up(&mut self) {
+        let t = self.d.kit.sizes();
+        // It may have become smaller than where the mouse stands: that is not leaving, just as when a page is turned.
+        if t != self.m.grown { self.m.grown = t; if self.m.is_open() { if self.m.inside { self.m.turned = self.now() } self.m.aim(); self.again() } }
+    }
+    /// The mouse is not on us. When it did not move since it pressed something, it was us who moved: then it is given time to come back.
+    fn gone(&mut self, now: f64) {
+        if let Some((at, kept)) = &mut self.pressed && self.m.is_open() {
+            if *at == cursor() { *kept = true; return }
+            if *kept { self.m.turned = now }
+        }
+        self.pressed = None;
+        self.m.pointer(None, now);
+        self.dirty |= self.d.hover.take().is_some();
+    }
     /// A picture as it is drawn. None while nothing is.
     pub fn art(&self, p: &Pixels) -> Option<ID2D1Bitmap1> { self.stage.as_ref()?.g.bitmap(p).ok() }
     /// Whether a point of the screen is on the body.
@@ -619,6 +633,7 @@ impl Notch {
                 // What was dragged is gone, and with it the wider place: nothing of ours is there.
                 if self.strip && unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) | GetAsyncKeyState(VK_RBUTTON.0 as i32) } >= 0 { self.strip = false; self.touch(); if !has(&self.felt, POINT { x, y }) { return } }
                 self.at = ((x - self.mid) as f32 / self.scale, (y - self.top) as f32 / self.scale);
+                if self.pressed.is_some_and(|p| p.0 != POINT { x, y }) { self.pressed = None }
                 if let Some((x, y, w, h)) = self.m.drop() && self.d.down.is_none() && (x..x + w).contains(&self.at.0) && (y..y + h).contains(&self.at.1) && !self.d.uses.is_empty() { self.m.using = view::using(&self.d, self.m.rtl); self.m.hud(Hud::Using, now) }
                 self.m.pointer(Some(self.at), now);
                 self.drag();
@@ -628,10 +643,11 @@ impl Notch {
                 let h = self.find();
                 if h != self.d.hover { self.d.hover = h; self.dirty = true }
             }
-            Ev::Leave => { if !self.m.drag { self.m.pointer(None, now); self.dirty |= self.d.hover.take().is_some() } }
+            Ev::Leave => if !self.m.drag { self.gone(now) },
             Ev::Down => {
                 self.d.down = self.find();
                 self.last_move = Some(self.at);
+                self.pressed = Some((cursor(), false));
                 match self.d.down {
                     Some(Act::Seek) => { self.m.drag = true; self.drag() }
                     Some(Act::Ruler) => { self.m.drag = true; self.d.timer.run = false; if self.d.timer.mode == 2 { self.d.timer.choose(0) } self.tag = self.d.timer.left / 60.0 }
@@ -823,7 +839,7 @@ impl Notch {
                 self.felt = RECT::default();
             }
             // Windows does not always say that the mouse left, when the window changed under it.
-            if self.m.inside && !self.m.drag && !has(&self.felt, { let mut p = POINT::default(); let _ = GetCursorPos(&mut p); p }) { self.m.pointer(None, now); self.d.hover = None; self.dirty = true }
+            if self.m.inside && !self.m.drag && !has(&self.felt, cursor()) { self.gone(now) }
             // Opened from the keyboard: a click anywhere else closes it.
             let (left, right) = (GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16, GetAsyncKeyState(VK_RBUTTON.0 as i32) as u16);
             let click = left & 1 != 0;
@@ -1052,6 +1068,7 @@ impl Notch {
     pub fn scale(&self) -> f32 { self.scale }
 }
 
+fn cursor() -> POINT { let mut p = POINT::default(); let _ = unsafe { GetCursorPos(&mut p) }; p }
 fn has(r: &RECT, p: POINT) -> bool { p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom }
 /// Scale, centre and top of the main screen.
 fn place() -> (f32, i32, i32) {

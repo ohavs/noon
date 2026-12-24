@@ -38,7 +38,9 @@ Note 'With the settings open' (Mem $run.Id); Keys 0x1B; Start-Sleep 1
 
 # The pages.
 Point $mid 1; Start-Sleep 2; Shot 'g-home'; At ($mid + 168) 25; Start-Sleep 2; Shot 'g-month'; Note 'With the calendar open' (Mem $run.Id)
-At ($mid - 314) 25; Start-Sleep 2; Shot 'g-week'; At ($mid - 348) 25; Start-Sleep 1; At ($mid + 120) 25; Start-Sleep 2; Shot 'g-weather'
+At ($mid - 314) 25; Start-Sleep 2; Shot 'g-week'
+# The month is narrower than the week: it stays, although the mouse is now beside it.
+At ($mid - 352) 25; Start-Sleep 4; if (!(Dark $mid 200)) { $bad += 'it closed when the month came back' }; At ($mid + 120) 25; Start-Sleep 2; Shot 'g-weather'
 Point $mid 700; Start-Sleep 1
 
 # A task from anywhere: the shortcut, free words, Enter, and the keyboard goes back.
