@@ -1,6 +1,7 @@
 //! A second, short Noon for one thing: what Windows loads for it goes away with it, and it can end without harm to the first one.
 //! It is told what to do in lines, and answers in pieces: one letter, the length, and what there is to say.
 use std::io::{BufRead, BufReader, Read, Write};
+use std::os::windows::process::CommandExt;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
@@ -11,7 +12,8 @@ pub struct Second { child: Option<Child>, to: ChildStdin }
 impl Second {
     /// `each` hears what comes back, on a thread of its own, and none once it has ended.
     pub fn start(flag: &str, mut each: impl FnMut(Option<(u8, Vec<u8>)>) + Send + 'static) -> std::io::Result<Self> {
-        let mut c = Command::new(std::env::current_exe()?).arg(flag).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
+        // Whatever else runs comes first: the mouse, and the program somebody works in.
+        let mut c = Command::new(std::env::current_exe()?).arg(flag).creation_flags(windows::Win32::System::Threading::BELOW_NORMAL_PRIORITY_CLASS.0).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
         let (to, from) = (c.stdin.take().ok_or(std::io::ErrorKind::BrokenPipe)?, c.stdout.take().ok_or(std::io::ErrorKind::BrokenPipe)?);
         std::thread::Builder::new().name(flag.trim_start_matches('-').into()).stack_size(128 << 10).spawn(move || { let mut r = BufReader::new(from); while let Some(m) = read(&mut r) { each(Some(m)) } each(None) })?;
         Ok(Self { child: Some(c), to })

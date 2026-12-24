@@ -26,6 +26,8 @@ mod easel;
 #[cfg(windows)]
 mod ears;
 #[cfg(windows)]
+mod give;
+#[cfg(windows)]
 mod lens;
 #[cfg(windows)]
 mod light;
