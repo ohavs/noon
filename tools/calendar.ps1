@@ -1,9 +1,10 @@
 # A calendar on this computer to connect to, over https like the real ones. Writes down who asked for what.
 param([string]$Out, [string]$Starts)
+$ErrorActionPreference = 'Stop'; trap { "$_" | Add-Content "$Out/calendar.txt"; exit 1 }
 $name = 'noon.test'; $port = 8443
 $cert = New-SelfSignedCertificate -DnsName $name -CertStoreLocation Cert:\LocalMachine\My
 $to = New-Object System.Security.Cryptography.X509Certificates.X509Store 'Root', 'LocalMachine'; $to.Open('ReadWrite'); $to.Add((New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 (, $cert.RawData))); $to.Close()
-netsh http add sslcert "ipport=0.0.0.0:$port" "certhash=$($cert.Thumbprint)" 'appid={6f0c3d0e-3b1c-4a53-9d3e-0a1f7a5c2b11}' | Out-Null
+netsh http add sslcert "ipport=0.0.0.0:$port" "certhash=$($cert.Thumbprint)" 'appid={6f0c3d0e-3b1c-4a53-9d3e-0a1f7a5c2b11}' | Out-Null; if ($LASTEXITCODE) { throw 'no certificate for the port' }
 Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`r`n127.0.0.1 $name"
 $s = [DateTime]::Parse($Starts).ToUniversalTime()
 function When($t) { $t.ToString("yyyyMMdd'T'HHmmss'Z'") }

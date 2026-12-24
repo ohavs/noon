@@ -8,33 +8,32 @@ function Await($what, $seconds, [scriptblock]$is) {
   $t = [Diagnostics.Stopwatch]::StartNew(); while (!(& $is) -and $t.ElapsedMilliseconds -lt $seconds * 1000) { Start-Sleep -Milliseconds 50 }
   Note $what "$($t.ElapsedMilliseconds) ms"; if ($t.ElapsedMilliseconds -ge $seconds * 1000) { $script:bad += "${what}: never" }
 }
-function Hidden($file, $more) {
+function Hidden($file, $more, $with = 'powershell.exe') {
   # Without a console, and not as a hidden process: Windows would hide its first window too.
-  $s = [Diagnostics.ProcessStartInfo]::new('powershell.exe', "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\$file`" -Out `"$Out`" $more"); $s.CreateNoWindow = $true; $s.UseShellExecute = $false; [Diagnostics.Process]::Start($s)
+  $s = [Diagnostics.ProcessStartInfo]::new($with, "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\$file`" -Out `"$Out`" $more"); $s.CreateNoWindow = $true; $s.UseShellExecute = $false; [Diagnostics.Process]::Start($s)
 }
-function Type($words) { foreach ($c in $words.ToUpper().ToCharArray()) { Keys ([byte]$c); Start-Sleep -Milliseconds 25 } }
+function Say($words) { foreach ($c in $words.ToUpper().ToCharArray()) { Keys ([byte]$c); Start-Sleep -Milliseconds 25 } }
 function Typed { try { [IO.File]::ReadAllText("$Out/typed.txt") } catch { '' } }
 function Size($f) { if (Test-Path "$data\$f") { (Get-Item "$data\$f").Length } else { 0 } }
 function Tasks { @(Get-Content "$data\tasks.txt" -Encoding UTF8 -ErrorAction SilentlyContinue | Where-Object { $_ }) }
 function Down10 { foreach ($i in 1..12) { [U]::mouse_event(0x800, 0, 0, [uint32]4294966936, 0); Start-Sleep -Milliseconds 40 }; Start-Sleep 1 }
 
 $starts = [DateTime]::UtcNow.AddSeconds(30); $starts = $starts.AddSeconds(-$starts.Second).AddMinutes(12)
-$server = Hidden 'calendar.ps1' "-Starts $($starts.ToString("yyyy-MM-ddTHH:mm:00Z"))"
+$server = Hidden 'calendar.ps1' "-Starts $($starts.ToString("yyyy-MM-ddTHH:mm:00Z"))" 'pwsh.exe'
 (Start-Process $Exe '--install', '--quiet' -PassThru -Wait).ExitCode | Out-Null
-$mine = "$env:USERPROFILE\Documents\Noon try"; New-Item -ItemType Directory -Force $mine | Out-Null
-$board = Hidden 'board.ps1' "-From `"$mine`""
 $run = Start-Process $noon '--startup' -PassThru; Start-Sleep 12; Note 'Resting, nothing connected' (Mem $run.Id)
 Await 'The calendar to connect to, after' 30 { Test-Path "$Out/calendar.txt" }
+try { Note 'It answers' (Invoke-WebRequest 'https://noon.test:8443/private-try/basic.ics' -TimeoutSec 10).StatusCode } catch { Note 'It answers' "$_"; Get-Content "$Out/calendar.txt" }
 Point $mid 1; Start-Sleep 1; Shot 'g-home-empty'; Point $mid 700; Start-Sleep 1
 
 # Connecting: copy the link, press the button.
 Start-Process $noon; Start-Sleep 3; Pref 640 170; Shot 'g-pages'; Pref 640 207; Shot 'g-day'
-[System.Windows.Forms.Clipboard]::SetText('https://noon.test:8443/private-try/basic.ics'); Pref 90 178; Await 'A calendar read after' 15 { (Size 'meetings.bin') -gt 100 }; Start-Sleep 1; Shot 'g-connected'
+[System.Windows.Forms.Clipboard]::SetText('https://noon.test:8443/private-try/basic.ics'); Pref 90 178; Await 'A calendar read after' 15 { (Size 'meetings.bin') -gt 500 }; Start-Sleep 1; Shot 'g-connected'
 $was = Size 'meetings.bin'; [System.Windows.Forms.Clipboard]::SetText('https://calendar.google.com/calendar/ical/en.usa%23holiday%40group.v.calendar.google.com/public/basic.ics'); Pref 90 234; Await 'A calendar of Google read after' 20 { (Size 'meetings.bin') -gt $was + 100 }; Start-Sleep 1; Shot 'g-both'
 [System.Windows.Forms.Clipboard]::SetText('no link at all'); Pref 90 290; Start-Sleep 1; Shot 'g-wrong'
 foreach ($f in Get-ChildItem $data -File) { $raw = [IO.File]::ReadAllBytes($f.FullName); foreach ($e in [Text.Encoding]::UTF8, [Text.Encoding]::Unicode) { if ($e.GetString($raw) -match 'private-try|Design review') { $bad += "the calendar can be read in $($f.Name)" } } }
 # The city, by its name.
-Point ($mid - 60) 700; Down10; Pref 300 417; Type 'haifa'; Start-Sleep -Milliseconds 400; Keys 0x0D; Start-Sleep 4; Shot 'g-city'; Pref 300 473; Await 'The city chosen after' 5 { (Size 'city.txt') -gt 5 }; Await 'The weather read after' 20 { (Size 'weather.txt') -gt 100 }; Start-Sleep 1; Shot 'g-city-chosen'
+Point ($mid - 60) 700; Down10; Pref 300 417; Say 'haifa'; Start-Sleep -Milliseconds 400; Keys 0x0D; Start-Sleep 4; Shot 'g-city'; Pref 300 473; Await 'The city chosen after' 5 { (Size 'city.txt') -gt 5 }; Await 'The weather read after' 20 { (Size 'weather.txt') -gt 100 }; Start-Sleep 1; Shot 'g-city-chosen'
 Note 'With the settings open' (Mem $run.Id); Keys 0x1B; Start-Sleep 1
 
 # The pages.
@@ -43,8 +42,10 @@ At ($mid - 314) 25; Start-Sleep 2; Shot 'g-week'; At ($mid - 348) 25; Start-Slee
 Point $mid 700; Start-Sleep 1
 
 # A task from anywhere: the shortcut, free words, Enter, and the keyboard goes back.
+$mine = "$env:USERPROFILE\Documents\Noon try"; New-Item -ItemType Directory -Force $mine | Out-Null; $board = Hidden 'board.ps1' "-From `"$mine`""
+Await 'The board after' 20 { [U]::IsWindowVisible([U]::FindWindow([NullString]::Value, 'Board')) }; Start-Sleep 1
 At 520 740; Start-Sleep -Milliseconds 400; Keys 0x11, 0x12, 0x54; Await 'The tasks after the shortcut' 3 { Dark $mid 30 }; Start-Sleep -Milliseconds 700; Shot 'g-new'
-Type 'drink water in 2 minutes'; Start-Sleep -Milliseconds 400; Shot 'g-typed'; Keys 0x0D; Await 'The task kept after' 3 { (Tasks).Count -eq 1 }; Start-Sleep -Milliseconds 800; Shot 'g-kept'; Note 'Tasks' ((Tasks) -join ' | ')
+Say 'drink water in 2 minutes'; Start-Sleep -Milliseconds 400; Shot 'g-typed'; Keys 0x0D; Await 'The task kept after' 3 { (Tasks).Count -eq 1 }; Start-Sleep -Milliseconds 800; Shot 'g-kept'; Note 'Tasks' ((Tasks) -join ' | ')
 Keys 0x1B; Start-Sleep 1; $was = Typed; Keys 0x5A; Start-Sleep -Milliseconds 500; if ((Typed) -eq $was) { $bad += 'the program did not get the keyboard back' }
 if ("$(Tasks)" -match 'minutes' -or "$(Tasks)" -notmatch 'drink water') { $bad += "the words were not understood: $(Tasks)" }
 Point $mid 700; Await 'The reminder came down after' 150 { Dark $mid 30 }; Start-Sleep 1; Shot 'g-reminder'; Note 'Now' ([DateTime]::Now.ToString('HH:mm:ss'))
