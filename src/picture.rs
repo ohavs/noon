@@ -7,7 +7,7 @@ use crate::update;
 use crate::own;
 use noon::front::Cutter;
 use noon::layout::{Desk, Frame, Kind};
-use noon::scene::{Bake, Look, Paint, Photo, Scene, Sheet};
+use noon::scene::{self, Bake, Look, Paint, Photo, Scene, Sheet};
 use std::borrow::Cow;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -23,7 +23,7 @@ pub const FROM: &str = "https://raw.githubusercontent.com/ohavs/noon/backgrounds
 /// Always there, also without the internet.
 const HERE: [(&str, &[u8]); 2] = [("dawn", include_bytes!("../assets/scenes/dawn.pack")), ("night", include_bytes!("../assets/scenes/night.pack"))];
 macro_rules! small { ($($n:literal)*) => { &[$(($n, include_bytes!(concat!("../assets/scenes/small/", $n, ".jpg")))),*] } }
-const SMALL: &[(&str, &[u8])] = small!("dawn" "day" "night" "dolomites" "lake" "tarn" "dune" "nightdune" "mesa" "arch" "skyline" "frames" "colosseum" "wave" "jelly" "saturn" "earth" "moonrise" "fullmoon" "nebula" "wren" "shrike" "tea" "hills" "sea" "silk");
+const SMALL: &[(&str, &[u8])] = small!("dawn" "hours" "day" "night" "dolomites" "lake" "tarn" "dune" "nightdune" "mesa" "arch" "skyline" "frames" "colosseum" "wave" "jelly" "saturn" "earth" "moonrise" "fullmoon" "nebula" "wren" "shrike" "tea" "hills" "sea" "silk");
 /// A small picture of a background, clock and all.
 pub fn small(id: &str) -> Cow<'static, [u8]> { SMALL.iter().find(|s| s.0 == id).map(|s| s.1.into()).or_else(|| crate::own::small(id).map(Cow::from)).unwrap_or(SMALL[0].1.into()) }
 
@@ -39,14 +39,18 @@ fn path(id: &str) -> PathBuf { folder().join("pictures").join(format!("{id}.pack
 fn built_in(id: &str) -> Option<&'static [u8]> { HERE.iter().find(|h| h.0 == id).map(|h| h.1) }
 /// Whether everything a background needs is on this computer, the front of a picture of the user's own cut where its clock stands.
 pub fn ready(s: &Scene, l: &Look) -> bool { if s.is_windows() { true } else if own::mine(s) { own::fits(s, l.near) } else { have(s) } }
-pub fn have(s: &Scene) -> bool { s.is_windows() || own::mine(s) || s.paint != Paint::Photo || built_in(s.id).is_some() || std::fs::metadata(path(s.id)).is_ok_and(|m| listed(s.id).is_some_and(|l| l.0 as u64 == m.len())) }
+pub fn have(s: &Scene) -> bool { s.is_windows() || own::mine(s) || s.paint != Paint::Photo || s.photos().into_iter().all(here) }
+fn here(id: &str) -> bool { built_in(id).is_some() || std::fs::metadata(path(id)).is_ok_and(|m| listed(id).is_some_and(|l| l.0 as u64 == m.len())) }
 fn fetch(s: &Scene) -> Told<()> {
     if own::mine(s) { return if path(s.id).exists() { Ok(()) } else { Err("the picture is gone".into()) } }
     // One at a time: the desktop and the editor may want the same photo.
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one = ONE.lock();
     if have(s) { return Ok(()) }
-    let id = s.id;
+    for id in s.photos() { if !here(id) { bring(id)? } }
+    Ok(())
+}
+fn bring(id: &str) -> Told<()> {
     let (size, sum) = listed(id).ok_or("no such photo")?;
     #[cfg(debug_assertions)]
     let from = std::env::var("NOON_PACKS").unwrap_or(FROM.into());
@@ -91,23 +95,37 @@ impl Cut {
 }
 /// What a background is drawn from, at the size it is wanted: the photo itself, and what belongs to it.
 pub struct Raw { pub pic: Vec<u8>, pub photo: Option<Photo>, pub moon: Sheet, /// To cut a picture of the user's own again while it is edited, and where it is cut now.
-    pub own: Option<(Arc<Cutter>, f32)> }
+    pub own: Option<(Arc<Cutter>, f32)>,
+    /// To go through the day while it is edited: the picture and the edges of its front, at night, at sunrise and by day.
+    pub day: Vec<(Vec<u8>, Sheet)> }
+impl Raw {
+    /// Another moment of the day.
+    pub fn light(&mut self, day: f32) {
+        let ([a, b, ..], t) = (if day <= 1.0 { &self.day[..] } else { &self.day[1.min(self.day.len())..] }, scene::between(day).2) else { return };
+        self.pic.copy_from_slice(&a.0);
+        if t > 0.0 { scene::blend(&mut self.pic, &b.0, t) }
+        if let Some(p) = &mut self.photo { p.dye(&a.1, &b.1, t) }
+    }
+}
 pub fn moon(p: &Pics) -> Told<Sheet> { let mut m = Sheet { w: 512, h: 512, n: 1, data: vec![0; 512 * 512] }; p.part(include_bytes!("../assets/scenes/moon.jpg"), (512, 512), (0, 0, 512, 512), true, &mut m.data).map_err(said)?; Ok(m) }
 /// A photo that cannot be read goes away, so that the next try fetches it again.
-fn raw(p: &Pics, s: &Scene, c: &Cut, edit: bool) -> Told<Raw> { read_raw(p, s, c, edit).inspect_err(|_| if built_in(s.id).is_none() && !own::mine(s) { let _ = std::fs::remove_file(path(s.id)); }) }
+fn raw(p: &Pics, s: &Scene, l: &Look, c: &Cut, edit: bool) -> Told<Raw> { read_raw(p, s, l, c, edit).inspect_err(|_| if !own::mine(s) { for id in s.photos() { if built_in(id).is_none() { let _ = std::fs::remove_file(path(id)); } } }) }
 pub fn sheet(p: crate::gfx::Pixels) -> Sheet { Sheet { w: p.w as usize, h: p.h as usize, n: 4, data: p.data } }
-fn read_raw(p: &Pics, s: &Scene, c: &Cut, edit: bool) -> Told<Raw> {
+fn read_raw(p: &Pics, s: &Scene, l: &Look, c: &Cut, edit: bool) -> Told<Raw> {
     if s.is_windows() {
         let mut pic = vec![0; (c.size.0 * c.size.1 * 4) as usize];
         let read = std::fs::read(wallpaper()).map_err(said).and_then(|b| p.part(&b, (c.whole.2, c.whole.3), (c.whole.0, c.whole.1, c.size.0, c.size.1), false, &mut pic).map_err(said));
         // Without a picture there is a plain colour behind the icons.
         if read.is_err() { let k = unsafe { GetSysColor(COLOR_BACKGROUND) }; for d in pic.chunks_exact_mut(4) { d.copy_from_slice(&[(k >> 16) as u8, (k >> 8) as u8, k as u8, 255]) } }
-        return Ok(Raw { pic, photo: None, moon: Sheet { w: 1, h: 1, n: 1, data: vec![0] }, own: None });
+        return Ok(Raw { pic, photo: None, moon: Sheet { w: 1, h: 1, n: 1, data: vec![0] }, own: None, day: vec![] });
     }
     let moon = moon(p)?;
     let mut pic = vec![0; (c.size.0 * c.size.1 * 4) as usize];
-    if s.paint != Paint::Photo { return Ok(Raw { pic, photo: None, moon, own: None }) }
-    let (b, at) = pack(s.id)?;
+    if s.paint != Paint::Photo { return Ok(Raw { pic, photo: None, moon, own: None, day: vec![] }) }
+    // Of three photos that differ only in their light no more than two are needed at once, unless one goes through the whole day.
+    let (one, two, t) = scene::between(l.day);
+    let id = if s.hours() { scene::DAY[if t < 1.0 { one } else { two }] } else { s.id };
+    let (b, at) = pack(id)?;
     let part = |i: usize| &b[at[i]..at[i + 1]];
     p.part(part(0), (c.whole.2, c.whole.3), (c.whole.0, c.whole.1, c.size.0, c.size.1), false, &mut pic).map_err(said)?;
     let plate = p.decode(part(1), c.whole.2).map_err(said)?;
@@ -115,19 +133,33 @@ fn read_raw(p: &Pics, s: &Scene, c: &Cut, edit: bool) -> Told<Raw> {
     let (w, h) = if w > c.whole.2 { (c.whole.2, c.whole.3) } else { (w, h) };
     let mut mask = Sheet { w: w as usize, h: h as usize, n: 1, data: vec![0; (w * h) as usize] };
     p.part(part(2), (w, h), (0, 0, w, h), true, &mut mask.data).map_err(said)?;
-    let plate = Sheet { w: plate.w as usize, h: plate.h as usize, n: 4, data: plate.data };
+    let plate = sheet(plate);
     if own::mine(s) {
         let deep = own::deep(s.id)?;
         let all = sheet(p.decode(part(0), 800).map_err(said)?);
         let photo = Photo::with(plate, mask, Sheet { w: deep.w, h: deep.h, n: 1, data: deep.z.clone() }, &all);
-        return Ok(Raw { pic, photo: Some(photo), moon, own: edit.then(|| (Arc::new(Cutter::again(&all, deep)), own::cut(s))) })
+        return Ok(Raw { pic, photo: Some(photo), moon, own: edit.then(|| (Arc::new(Cutter::again(&all, deep)), own::cut(s))), day: vec![] })
     }
-    Ok(Raw { pic, photo: Some(Photo::new(plate, mask)), moon, own: None })
+    let mut r = Raw { pic, photo: Some(Photo::new(plate, mask)), moon, own: None, day: vec![] };
+    if !s.hours() || !edit && matches!(t, 0.0 | 1.0) { return Ok(r) }
+    drop(b);
+    let other = |id: &str| -> Told<(Vec<u8>, Sheet)> {
+        let (b, at) = pack(id)?;
+        let mut pic = vec![0; r.pic.len()];
+        p.part(&b[at[0]..at[1]], (c.whole.2, c.whole.3), (c.whole.0, c.whole.1, c.size.0, c.size.1), false, &mut pic).map_err(said)?;
+        Ok((pic, sheet(p.decode(&b[at[1]..at[2]], c.whole.2).map_err(said)?)))
+    };
+    if edit { r.day = scene::DAY.iter().map(|id| other(id)).collect::<Told<Vec<_>>>()?; r.light(l.day) } else {
+        let (pic, plate) = other(scene::DAY[two])?;
+        scene::blend(&mut r.pic, &pic, t);
+        if let Some(p) = &mut r.photo { p.tint(&plate, t) }
+    }
+    Ok(r)
 }
 /// The background in memory: the picture without letters, and what lies above letters. Without the shade that letters get where they touch the front.
 pub fn apart(p: &Pics, s: &'static Scene, look: &Look, clock_x: f32, w: u32) -> Told<(Vec<u8>, Vec<u8>, Cut)> {
     let c = Cut::all(w);
-    let mut r = raw(p, s, &c, false)?;
+    let mut r = raw(p, s, look, &c, false)?;
     let mut over = vec![0; r.pic.len()];
     Bake::new(s, look, r.photo.as_ref(), Some(&r.moon), c.full(), c.window(), clock_x, false).draw(0, &mut r.pic, &mut over, false);
     Ok((r.pic, over, c))
@@ -137,10 +169,10 @@ pub fn apart(p: &Pics, s: &'static Scene, look: &Look, clock_x: f32, w: u32) -> 
 const HEAD: usize = 1024;
 fn file() -> PathBuf { folder().join("picture.bin") }
 /// Says exactly which picture is meant. The same words, the same picture.
-pub fn key(s: &Scene, look: &Look, c: &Cut, clock_x: f32) -> String { format!("{} {} {:?} {:?} {} {}", s.id, look.write().trim(), c.whole, c.size, s.moon_first(look, clock_x), listed(s.id).map_or("", |l| &l.1[..16])) }
+pub fn key(s: &Scene, look: &Look, c: &Cut, clock_x: f32) -> String { format!("{} {}{} {:?} {:?} {} {}", s.id, look.write().trim(), if s.hours() { format!(" {:.3}", look.day) } else { String::new() }, c.whole, c.size, s.moon_first(look, clock_x), listed(s.id).map_or("", |l| &l.1[..16])) }
 fn make(s: &'static Scene, look: &Look, c: &Cut, clock_x: f32) -> Told<()> {
     let t0 = std::time::Instant::now();
-    let mut r = raw(&Pics::new().map_err(said)?, s, c, false)?;
+    let mut r = raw(&Pics::new().map_err(said)?, s, look, c, false)?;
     let b = Bake::new(s, look, r.photo.as_ref(), Some(&r.moon), c.full(), c.window(), clock_x, true);
     let row = c.size.0 as usize * 4;
     let mut over = vec![0; row * 64];
@@ -206,7 +238,7 @@ pub fn prepare(s: &'static Scene, look: Look, clock_x: f32, still: Option<Cut>) 
     aside(move || { fetch(s)?; if own::mine(s) { own::again(s, look.near)? } still.map_or(Ok(()), |c| make(s, &look, &c, clock_x)) })
 }
 /// The same for the editor: what to draw from, in memory.
-pub fn load(s: &'static Scene, c: Cut) -> Receiver<Told<Raw>> { aside(move || { fetch(s)?; raw(&Pics::new().map_err(said)?, s, &c, true) })
+pub fn load(s: &'static Scene, l: Look, c: Cut) -> Receiver<Told<Raw>> { aside(move || { fetch(s)?; raw(&Pics::new().map_err(said)?, s, &l, &c, true) })
  }
 
 // ---------- what the user made of it ----------

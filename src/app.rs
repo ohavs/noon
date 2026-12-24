@@ -259,13 +259,15 @@ impl App {
     }
     /// What the desktop layer depends on. Windows reports many changes; only these matter.
     fn key(&self) -> (i32, i32, u32, String) { unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), windows::Win32::UI::HiDpi::GetDpiForSystem(), if self.set.pic == Pic::Own { own::shown() } else { String::new() }) } }
+    /// The letters as they are now: on one background their colour goes with the hour.
+    fn worn(&self) -> Desk { self.pic().scene().map_or_else(|| self.doc.clone(), |s| s.worn(&self.look, &self.doc)) }
     fn screen() -> ((f32, f32), f32) { unsafe { ((GetSystemMetrics(SM_CXSCREEN) as f32, GetSystemMetrics(SM_CYSCREEN) as f32), windows::Win32::UI::HiDpi::GetDpiForSystem() as f32 / 96.0) } }
     fn today() -> ((u16, u16), Date) { let n = services::now(); ((n.h, n.m), Date { y: n.y, m: n.mo as u32, d: n.d as u32 }) }
     fn painter(&self) -> Result<Painter> {
         let ((w, h), unit) = Self::screen();
         let dev = Device::new(Need::All)?;
         let scene = Apart::load(&dev.pics, self.pic(), &self.look, &self.doc, ((w.max(h) * 1.05) as u32).max(1600))?;
-        let mut p = Painter::new(dev, scene, (w, h), unit, self.doc.clone(), self.set.rtl)?;
+        let mut p = Painter::new(dev, scene, (w, h), unit, self.worn(), self.set.rtl)?;
         (p.time, p.date) = Self::today();
         if self.set.hue < 2 && self.set.hue_clock { let t = p.hue; p.tint = Some(crate::desk::dyed(&t)) }
         Ok(p)
@@ -287,7 +289,8 @@ impl App {
     /// Brings the desktop up to date: only the letters when the picture is still the same.
     fn show(&mut self, now: f64) {
         if self.shows != Some(self.stands()) { return self.layer(now) }
-        match &mut self.layer { Some(l) => { l.plan().doc = self.doc.clone(); if let Err(e) = l.refresh() { log(&format!("desktop: {e:?}")) } } None => self.layer(now) }
+        let doc = self.worn();
+        match &mut self.layer { Some(l) => { l.plan().doc = doc; if let Err(e) = l.refresh() { log(&format!("desktop: {e:?}")) } } None => self.layer(now) }
     }
     /// Fetches and draws a background aside. The desktop stays as it is until that is done.
     fn prepare(&mut self, still: Option<Cut>) {
@@ -416,6 +419,7 @@ impl App {
         self.retry = None;
         if !self.set.desk { self.layer = None; return }
         self.into(now);
+        if self.pic().scene().is_some_and(|s| s.hours()) { self.look.day = crate::day::light(self.set.rtl, None) }
         // At the start of Windows its desktop may not be there yet. It tells us when it is.
         if crate::desk::find_place().is_none() { log("no desktop yet"); self.layer = None; return }
         let ((size, unit), (time, date)) = (Self::screen(), Self::today());
@@ -431,7 +435,7 @@ impl App {
             }
             let made = match way {
                 Way::Moving => self.painter().and_then(|p| Layer::moving(p, now)),
-                Way::Still => Layer::still(ready, size, unit, self.doc.clone(), self.set.rtl, time, date, (self.set.hue < 2 && self.set.hue_clock, self.dye.own), now),
+                Way::Still => Layer::still(ready, size, unit, self.worn(), self.set.rtl, time, date, (self.set.hue < 2 && self.set.hue_clock, self.dye.own), now),
             };
             match made {
                 Ok(l) => {
@@ -911,6 +915,8 @@ pub fn start() -> Result<()> {
                         let gone = app.layer.as_ref().is_some_and(|l| l.gone());
                         if gone { log("the desktop layer was closed by Windows; back again"); app.layer(now) }
                         if t.m != app.dye.minute { (app.dye.minute, app.dye.look) = (t.m, true) }
+                        // One step further through the day. The old picture stays until the new one is there.
+                        if (t.h, t.m) != app.minute && t.m % 3 == 0 && app.set.desk && app.job.is_none() && app.pic().scene().is_some_and(|s| s.hours()) && crate::day::light(app.set.rtl, None) != app.look.day { app.layer(now) }
                         let other = app.set.follow && app.set.pic == Pic::Own && (t.h, t.m) != app.minute && app.key() != app.key;
                         if let Some(l) = &mut app.layer {
                             if (t.h, t.m) != app.minute {

@@ -21,10 +21,12 @@ pub struct Tally {
     pub last: Option<(String, i64, u8)>,
     /// The kind of what stands in the field now.
     pub guess: u8, pub sign: String,
+    /// Enter came before a number did.
+    pub how_much: bool,
     /// How high the water stands, from 0 to 1.
     pub level: Spring,
 }
-impl Default for Tally { fn default() -> Self { Self { water: Water::default(), goal: 8, has: (false, false), sums: [0; KINDS], before: 0, field: Field::default(), typing: false, last: None, guess: 0, sign: "₪".into(), level: Spring::new(0.0) } } }
+impl Default for Tally { fn default() -> Self { Self { water: Water::default(), goal: 8, has: (false, false), sums: [0; KINDS], before: 0, field: Field::default(), typing: false, last: None, guess: 0, how_much: false, sign: "₪".into(), level: Spring::new(0.0) } } }
 impl Tally {
     pub fn size(&self) -> (f32, f32) { (680.0, TOP + if self.has.1 { HIGH } else { 142.0 } + PAD) }
     pub fn part(&self) -> f32 { (self.water.cups as f32 / self.goal.max(1) as f32).min(1.0) }
@@ -96,6 +98,7 @@ impl Ctx<'_> {
             c.g.icon("wallet", c.x(b + 12.0, 18.0), cy - 9.0, 18.0, MUTE, false);
             let mut room = l - 42.0 - 12.0;
             if let Some((_, n)) = read(&t.field.text) { room -= c.chip(NAMES[t.guess as usize].2, &t.money(n), c.w - a - w + 12.0 + 8.0, cy, (fade(GREEN, 0.2), hex(0x9be8b8, 1.0))) + 8.0 }
+            else if t.how_much { room -= c.chip("wallet", if rtl { "כמה זה עלה?" } else { "How much was it?" }, c.w - a - w + 12.0 + 8.0, cy, (fade(HOT, 0.22), hex(0xffc9a3, 1.0))) + 8.0 }
             let tx = c.x(b + 40.0, room);
             c.line(&t.field, tx, cy, room, 15.5, t.typing, if rtl { "על מה וכמה, למשל: קפה 18" } else { "What for and how much, like: coffee 18" });
             c.hit(bx, cy - 20.0, l, 40.0, Act::Spend);

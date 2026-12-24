@@ -68,7 +68,7 @@ impl Tally {
     }
     fn add(&mut self, n: &mut Notch) {
         let t = &mut n.d.kit.tally;
-        if !self.purse.add(&t.field.text, minutes()) { return }
+        if !self.purse.add(&t.field.text, minutes()) { t.how_much = !t.field.text.trim().is_empty(); return n.again() }
         t.field.clear();
         t.last = self.purse.all.last().map(|s| (s.text.clone(), s.cents, s.kind));
         self.write(n);
@@ -118,7 +118,7 @@ impl Tally {
             _ => {}
         }
     }
-    fn guess(&mut self, n: &mut Notch) { let t = &mut n.d.kit.tally; if let Some((w, _)) = read(&t.field.text) { t.guess = self.purse.guess(&w) } n.again() }
+    fn guess(&mut self, n: &mut Notch) { let t = &mut n.d.kit.tally; t.how_much = false; if let Some((w, _)) = read(&t.field.text) { t.guess = self.purse.guess(&w) } n.again() }
     pub fn run(&mut self, n: &mut Notch, set: &Settings) {
         let shown = n.m.view == View::Page(Page::Tally) && !n.m.hidden;
         if shown == self.shown { return }

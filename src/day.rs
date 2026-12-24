@@ -46,6 +46,16 @@ fn offset(at: i64) -> i64 {
     if unsafe { SystemTimeToTzSpecificLocalTime(None, &from, &mut to) }.is_err() { return 0 }
     Date { y: to.wYear as i32, m: to.wMonth as u32, d: to.wDay as u32 }.days() * 1440 + to.wHour as i64 * 60 + to.wMinute as i64 - at
 }
+/// How light it is outside where the user is, 0 at night to 2 by day, in small steps. Without a city it is about right. `hour`: not now but then, on the clock of the user.
+pub fn light(he: bool, hour: Option<f32>) -> f32 {
+    let city = std::fs::read_to_string(folder().join("city.txt")).ok().and_then(|t| Place::read(&t)).map(|p| (p.lat, p.lon));
+    let now = greenwich();
+    let year = now - now.rem_euclid(525_960);
+    let at = city.unwrap_or_else(|| if he { (32.08, 34.78) } else { (40.0, offset(year).min(offset(year + 262_980)) as f64 / 4.0) });
+    let then = match hour { Some(h) => { let m = minutes(); (m - m.rem_euclid(1440) - offset(now)) as f64 + h as f64 * 60.0 } None => now as f64 };
+    let v = feast::light(then, at);
+    if hour.is_some() { v } else { (v * 12.0).round() / 12.0 }
+}
 
 /// A file that only this user of this computer can read.
 pub fn locked(name: &str) -> Option<String> { let b = std::fs::read(folder().join(name)).ok()?; String::from_utf8(crate::clip::crypt(&b, false)?).ok() }

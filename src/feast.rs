@@ -29,18 +29,31 @@ fn place(at: f64) -> (f64, f64) {
     let ahead = y * (2.0 * mean).sin() - 2.0 * round * m.sin() + 4.0 * round * y * m.sin() * (2.0 * mean).cos() - 0.5 * y * y * (4.0 * mean).sin() - 1.25 * round * round * (2.0 * m).sin();
     ((lean.sin() * long.sin()).asin(), 4.0 * ahead.to_degrees())
 }
-/// When the sun stands so many degrees over the horizon in the evening of that day, in minutes since 1970 in Greenwich. Not every place has such a moment every day.
-fn sun(day: i64, (lat, lon): (f64, f64), degrees: f64) -> Option<f64> {
+/// When the sun stands so many degrees over the horizon in the evening of that day (`side` 1) or in its morning (-1), in minutes since 1970 in Greenwich. Not every place has such a moment every day.
+fn stands(day: i64, (lat, lon): (f64, f64), degrees: f64, side: f64) -> Option<f64> {
     let (noon, lat) = (day as f64 * 1440.0 + 720.0 - 4.0 * lon, lat.to_radians());
-    let mut at = noon + 360.0;
+    let mut at = noon + side * 360.0;
     // The sun moves on while one counts.
     for _ in 0..3 {
         let (north, ahead) = place(at);
         let c = (degrees.to_radians().sin() - lat.sin() * north.sin()) / (lat.cos() * north.cos());
         if c.abs() > 1.0 { return None }
-        at = noon - ahead + 4.0 * c.acos().to_degrees();
+        at = noon - ahead + side * 4.0 * c.acos().to_degrees();
     }
     Some(at)
+}
+fn sun(day: i64, at: (f64, f64), degrees: f64) -> Option<f64> { stands(day, at, degrees, 1.0) }
+/// How light it is there, for a picture that goes through the day: 0 at night, 1 when the sun rises or sets, 2 by day. `now` in minutes since 1970 in Greenwich.
+pub fn light(now: f64, at: (f64, f64)) -> f32 {
+    let day = ((now + 4.0 * at.1) / 1440.0).floor() as i64;
+    let (Some(up), Some(down)) = (stands(day, at, SET, -1.0), stands(day, at, SET, 1.0)) else {
+        // Far in the north or the south: a day or a night that lasts for weeks.
+        return if place(now).0 * at.0 > 0.0 { 2.0 } else { 0.0 };
+    };
+    let along = |s: [(f64, f64); 4], x: f64| { let i = (0..3).find(|i| x < s[i + 1].0).unwrap_or(2); let ((a, u), (b, v)) = (s[i], s[i + 1]); u + (v - u) * ((x - a) / (b - a)).clamp(0.0, 1.0) };
+    let morning = along([(-84.0, 0.0), (6.0, 1.0), (54.0, 1.0), (156.0, 2.0)], now - up);
+    let evening = along([(-84.0, 0.0), (-12.0, 1.0), (24.0, 1.0), (132.0, 2.0)], down - now);
+    morning.min(evening) as f32
 }
 /// How many minutes before sunset candles are lit there.
 pub fn early(at: (f64, f64)) -> i64 { EARLY.iter().find(|e| (e.0 - at.0).abs() < 0.04 && (e.1 - at.1).abs() < 0.04).map_or(18, |e| e.2) }
@@ -70,6 +83,21 @@ mod tests {
     const JERUSALEM: (f64, f64) = (31.76904, 35.21633);
     fn day(y: i32, m: u32, d: u32) -> i64 { Date { y, m, d }.days() }
     fn clock(m: i64) -> (i64, i64, i64) { (m.div_euclid(1440), m.rem_euclid(1440) / 60, m.rem_euclid(60)) }
+    #[test]
+    fn light_follows_the_sun() {
+        let d = day(2026, 12, 24);
+        // Two hours ahead of Greenwich: in Jerusalem the sun rises at 6:35 and sets at 16:41.
+        let at = |h: f64| light(d as f64 * 1440.0 + (h - 2.0) * 60.0, JERUSALEM);
+        assert_eq!([at(0.5), at(3.0), at(12.0), at(19.0), at(23.9)], [0.0, 0.0, 2.0, 0.0, 0.0]);
+        assert!((at(7.0) - 1.0).abs() < 0.01 && (at(16.6) - 1.0).abs() < 0.01, "{} {}", at(7.0), at(16.6));
+        assert!(at(5.8) > 0.2 && at(5.8) < 0.8 && at(8.4) > 1.2 && at(8.4) < 1.9 && at(17.4) > 0.2 && at(17.4) < 0.8);
+        // Never a jump, also over midnight and where days are very short or very long.
+        for (lat, d) in [(31.8, 172), (31.8, 355), (64.1, 355), (64.1, 172), (-35.0, 10), (69.6, 172), (69.6, 355)] {
+            let v: Vec<f32> = (0..2880).map(|m| light(((d + 20450) * 1440 + m) as f64, (lat, 20.0))).collect();
+            assert!(v.windows(2).all(|w| (w[0] - w[1]).abs() < 0.03), "{lat} {d}");
+        }
+        assert_eq!((light(d as f64 * 1440.0, (78.0, 15.0)), light((d - 180) as f64 * 1440.0, (78.0, 15.0))), (0.0, 2.0));
+    }
     #[test]
     fn a_saturday_and_feasts_beside_it_are_one_rest() {
         let r = |d| { let r = rest(d, JERUSALEM, &|_| 120).unwrap(); (r.first, r.last, r.feast(true)) };

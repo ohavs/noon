@@ -53,6 +53,7 @@ const LAND: &[&str] = &["own", "rose", "gold", "dusk", "night"];
 const P: Scene = Scene { id: "", he: "", en: "", group: Group::Mountains, paint: Paint::Photo, font: "tall", skies: OWN, ink: 0xffffff, x: 0.5, y: 0.4, s: 0.5, x_lock: None, dark: false, keep: 0.0, lum: 0.5, haze_y: 0.55, haze: 0.0, orb: false, own_stars: 1.0, stars: 0.0, alpha: 1.0, near: None };
 pub const SCENES: &[Scene] = &[
     Scene { id: "dawn", he: "הר בזריחה", en: "Mountain at sunrise", ink: 0xfff6ec, y: 0.335, haze_y: 0.62, haze: 0.6, ..P },
+    Scene { id: "hours", he: "הר לאורך היום", en: "Mountain through the day", ink: 0xfff4e6, y: 0.335, haze_y: 0.62, haze: 0.6, ..P },
     Scene { id: "day", he: "הר בצהריים", en: "Mountain at noon", ink: 0x173f6e, y: 0.335, haze_y: 0.62, haze: 0.6, ..P },
     Scene { id: "night", he: "הר בלילה", en: "Mountain at night", ink: 0xeaf1ff, y: 0.335, haze_y: 0.62, haze: 0.6, dark: true, ..P },
     Scene { id: "dolomites", he: "מצוק בחורף", en: "Winter cliff", font: "classic", ink: 0x2f2b2a, y: 0.27, s: 0.46, skies: &["own", "rose", "dusk", "night"], keep: 0.7, lum: 0.74, haze_y: 0.52, haze: 0.8, orb: true, ..P },
@@ -100,11 +101,20 @@ pub fn adopt(n: u32, at: &crate::front::Place) -> &'static Scene {
 }
 pub fn forget(id: &str) { if let Ok(mut v) = MINE.write() { v.retain(|s| s.id != id) } }
 
+/// The same mountain at night, at sunrise and by day.
+pub const DAY: [&str; 3] = ["night", "dawn", "day"];
+/// Which two of them make a moment, and how much of the second.
+pub fn between(day: f32) -> (usize, usize, f32) { let d = day.clamp(0.0, 2.0); if d <= 1.0 { (0, 1, d) } else { (1, 2, d - 1.0) } }
+/// Two pictures of one size into the first.
+pub fn blend(a: &mut [u8], b: &[u8], t: f32) { let k = (t * 256.0).round() as u32; for (a, b) in a.iter_mut().zip(b) { *a = ((*a as u32 * (256 - k) + *b as u32 * k + 128) >> 8) as u8 } }
+
 impl PartialEq for Scene { fn eq(&self, o: &Self) -> bool { self.id == o.id } }
 
 /// What was changed in a background. The clock itself is an element of the desktop, like the date.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Look { pub sky: &'static str, pub warm: f32, pub light: f32, pub haze: f32, pub stars: f32, pub moon: bool, pub mx: f32, pub my: f32, pub mr: f32, pub a: f32, pub b: f32, pub d: f32, pub depth: u8, pub seed: u8, pub near: f32 }
+pub struct Look { pub sky: &'static str, pub warm: f32, pub light: f32, pub haze: f32, pub stars: f32, pub moon: bool, pub mx: f32, pub my: f32, pub mr: f32, pub a: f32, pub b: f32, pub d: f32, pub depth: u8, pub seed: u8, pub near: f32,
+    /// For the background that goes through the day: how light it is, 0 to 2, and whether the letters change with it. The first is never kept.
+    pub day: f32, pub lit: bool }
 
 impl Scene {
     pub fn go(&self) -> Go {
@@ -120,13 +130,23 @@ impl Scene {
         }
     }
     pub fn look(&self) -> Look {
-        let l = Look { sky: self.skies[0], warm: 0.0, light: 1.0, haze: 0.0, stars: self.stars, moon: false, mx: 0.85, my: 0.18, mr: 0.06, a: 0.0, b: 0.0, d: 0.0, depth: 0, seed: 1, near: self.near.unwrap_or(0.0) };
+        let l = Look { sky: self.skies[0], warm: 0.0, light: 1.0, haze: 0.0, stars: self.stars, moon: false, mx: 0.85, my: 0.18, mr: 0.06, a: 0.0, b: 0.0, d: 0.0, depth: 0, seed: 1, near: self.near.unwrap_or(0.0), day: 0.0, lit: true };
         match self.paint {
             Paint::Photo => l,
             Paint::Hills => Look { moon: true, mx: 0.87, my: 0.22, mr: 0.05, haze: 0.7, b: 0.72, depth: 2, seed: 4, ..l },
             Paint::Sea => Look { moon: true, mx: 0.5, my: 0.40, mr: 0.13, haze: 0.45, a: 0.45, seed: 2, ..l },
             Paint::Silk => Look { a: 0.62, b: -0.22, d: 0.85, depth: 2, seed: 3, ..l },
         }
+    }
+    /// Whether this is the one that goes through the day.
+    pub fn hours(&self) -> bool { self.id == "hours" }
+    /// The photos it is made of.
+    pub fn photos(&self) -> Vec<&'static str> { if self.hours() { DAY.to_vec() } else { vec![self.id] } }
+    /// The letters with the colour of the hour, unless the user chose another.
+    pub fn worn(&self, l: &Look, d: &Desk) -> Desk {
+        let mut d = d.clone();
+        if self.hours() && l.lit { let (a, b, t) = between(l.day); let of = |i: usize| rgb([0xe2ecff, self.ink, 0xfffefd][i]); let c = mix3(of(a), of(b), t).map(|v| (v * 255.0).round() as u32); for e in d.els.iter_mut().filter(|e| e.color == self.ink) { e.color = c[0] << 16 | c[1] << 8 | c[2] } }
+        d
     }
     /// Whether this is not ours to change.
     pub fn is_windows(&self) -> bool { self.id == WINDOWS.id }
@@ -160,7 +180,7 @@ impl Scene {
         let k = |v: f32, s: Span, or: f32| if v.is_finite() { v.clamp(s.0, s.1) } else { or };
         Look {
             sky: if self.skies.contains(&l.sky) { l.sky } else { self.skies[0] }, warm: k(l.warm, g.warm, 0.0), light: k(l.light, g.light, 1.0), haze: k(l.haze, g.haze, o.haze), stars: k(l.stars, (0.0, 1.0), o.stars), moon: l.moon,
-            mx: k(l.mx, g.mx, o.mx), my: k(l.my, g.my, o.my), mr: k(l.mr, g.mr, o.mr), a: k(l.a, g.a, o.a), b: k(l.b, g.b, o.b), d: k(l.d, g.d, o.d), depth: l.depth.clamp(g.depth.0, g.depth.1), seed: l.seed.clamp(1, 99), near: k(l.near, g.near, o.near),
+            mx: k(l.mx, g.mx, o.mx), my: k(l.my, g.my, o.my), mr: k(l.mr, g.mr, o.mr), a: k(l.a, g.a, o.a), b: k(l.b, g.b, o.b), d: k(l.d, g.d, o.d), depth: l.depth.clamp(g.depth.0, g.depth.1), seed: l.seed.clamp(1, 99), near: k(l.near, g.near, o.near), day: if self.hours() { k(l.day, (0.0, 2.0), 1.0) } else { 0.0 }, lit: l.lit || !self.hours(),
         }
     }
     /// Something else that still looks right: the background's own limits, and a clock near where it belongs.
@@ -187,13 +207,13 @@ impl Scene {
     pub fn clock(&self) -> (f32, f32, f32) { (self.x, self.y, self.s) }
 }
 impl Look {
-    pub fn write(&self) -> String { format!("look {} {:.3} {:.3} {:.3} {:.3} {} {:.4} {:.4} {:.4} {:.3} {:.3} {:.3} {} {} {:.3}\n", self.sky, self.warm, self.light, self.haze, self.stars, self.moon as u8, self.mx, self.my, self.mr, self.a, self.b, self.d, self.depth, self.seed, self.near) }
+    pub fn write(&self) -> String { format!("look {} {:.3} {:.3} {:.3} {:.3} {} {:.4} {:.4} {:.4} {:.3} {:.3} {:.3} {} {} {:.3}{}\n", self.sky, self.warm, self.light, self.haze, self.stars, self.moon as u8, self.mx, self.my, self.mr, self.a, self.b, self.d, self.depth, self.seed, self.near, if self.lit { "" } else { " still" }) }
     /// Reads what `write` made, for one background. Anything damaged or out of bounds is put right.
     pub fn read(s: &str, of: &Scene) -> Self {
         let v: Vec<&str> = s.lines().find(|l| l.starts_with("look ")).unwrap_or("").split(' ').collect();
-        if !matches!(v.len(), 15 | 16) { return of.look() }
+        if !matches!(v.len(), 15..=17) { return of.look() }
         let n = |i: usize| v.get(i).and_then(|v| v.parse::<f32>().ok()).unwrap_or(f32::NAN);
-        of.tame(&Self { sky: of.skies.iter().find(|s| **s == v[1]).copied().unwrap_or(of.skies[0]), warm: n(2), light: n(3), haze: n(4), stars: n(5), moon: v[6] == "1", mx: n(7), my: n(8), mr: n(9), a: n(10), b: n(11), d: n(12), depth: v[13].parse().unwrap_or(2), seed: v[14].parse().unwrap_or(1), near: n(15) })
+        of.tame(&Self { sky: of.skies.iter().find(|s| **s == v[1]).copied().unwrap_or(of.skies[0]), warm: n(2), light: n(3), haze: n(4), stars: n(5), moon: v[6] == "1", mx: n(7), my: n(8), mr: n(9), a: n(10), b: n(11), d: n(12), depth: v[13].parse().unwrap_or(2), seed: v[14].parse().unwrap_or(1), near: n(15), day: 0.0, lit: v.get(16) != Some(&"still") })
     }
 }
 
@@ -254,6 +274,9 @@ impl Photo {
         let c = if n > 0.0 { mul3(c, 1.0 / n) } else { [0.75; 3] };
         Self { deep: Some((deep, [0.27 + c[0] * 0.72, 0.29 + c[1] * 0.72, 0.31 + c[2] * 0.72])), ..Self::new(plate, mask) }
     }
+    /// Other colours along the edge of the front: a moment between two.
+    pub fn dye(&mut self, a: &Sheet, b: &Sheet, t: f32) { self.plate.clone_from(a); if t > 0.0 { self.tint(b, t) } }
+    pub fn tint(&mut self, b: &Sheet, t: f32) { if (self.plate.w, self.plate.h) == (b.w, b.h) { blend(&mut self.plate.data, &b.data, t) } }
     /// Another front of the same picture. Without a plate the old one serves a little longer.
     pub fn wear(&mut self, mask: Sheet, plate: Option<Sheet>) { self.near = mask.small(72, 41); self.mask = mask; if let Some(p) = plate { self.plate = p } }
 }
@@ -619,7 +642,7 @@ mod tests {
     }
     #[test]
     fn every_background_is_whole() {
-        assert_eq!(SCENES.len(), 26);
+        assert_eq!(SCENES.len(), 27);
         for (i, s) in SCENES.iter().enumerate() {
             assert!(SCENES[..i].iter().all(|o| o.id != s.id) && face(s.font).id == s.font, "{}", s.id);
             for k in s.skies { assert_eq!(sky(k).id, *k) }
@@ -649,6 +672,24 @@ mod tests {
         assert!(at(&misty.0, 15) > at(&clear.0, 15) + 8 && at(&misty.0, 0) - at(&clear.0, 0) < 4 && at(&misty.0, 39) - at(&clear.0, 39) < 4);
         assert!(misty.1[3] == 0 && misty.1[(39 * 60 + 30) * 4 + 3] == 255);
         forget("my901"); assert!(scene("my901").is_none()); forget("my902");
+    }
+    #[test]
+    fn a_picture_goes_through_the_day() {
+        let s = scene("hours").unwrap();
+        assert_eq!((between(0.0), between(1.0), between(1.5), between(2.0)), ((0, 1, 0.0), (0, 1, 1.0), (1, 2, 0.5), (1, 2, 1.0)));
+        let (mut a, b) = ([0u8, 100, 255], [255u8, 200, 255]);
+        blend(&mut a, &b, 0.5); assert_eq!(a, [128, 150, 255]);
+        blend(&mut a, &b, 1.0); assert_eq!(a, b);
+        // The letters change with it, but not those with a colour of their own, and not when that is not wanted.
+        let (mut d, mut l) = (s.desk(), s.look());
+        d.els[1].color = 0x123456;
+        let c = |l: &Look, d: &Desk| { let w = s.worn(l, d); (w.els[0].color, w.els[1].color) };
+        assert_eq!([0.0, 1.0, 2.0].map(|day| c(&Look { day, ..l }, &d)), [(0xe2ecff, 0x123456), (0xfff4e6, 0x123456), (0xfffefd, 0x123456)]);
+        l.lit = false;
+        assert_eq!(c(&l, &d), (0xfff4e6, 0x123456));
+        assert_eq!(Look::read(&l.write(), s), l);
+        assert_eq!(Look::read(&Look { lit: true, day: 1.3, ..l }.write(), s), Look { lit: true, ..l });
+        assert_eq!(s.photos(), DAY); assert_eq!(scene("dune").unwrap().photos(), ["dune"]);
     }
     #[test]
     fn luck_never_leaves_the_limits() {

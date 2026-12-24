@@ -30,6 +30,9 @@ if (!((Spent)[1] -match '^\d+ 4 12050 gift for dana$')) { $bad += 'the gift is w
 At ($mid - 100) 250; Shot 't-moved'; if (!((Spent)[1] -match '^\d+ 3 12050 gift for dana$')) { $bad += 'it was not moved to another kind' }
 foreach ($f in Get-ChildItem $data -File) { $raw = [IO.File]::ReadAllBytes($f.FullName); foreach ($e in [Text.Encoding]::UTF8, [Text.Encoding]::Unicode) { if ($e.GetString($raw) -match 'coffee|dana') { $bad += "what was spent can be read in $($f.Name)" } } }
 At ($mid - 268) 128; Shot 't-back'; if ((Spent).Count -ne 1) { $bad += 'the last one was not taken back' }
+# Words that are not finished stay until one clicks elsewhere. After something was written down it leaves by itself.
+At $mid 700; Start-Sleep 2; if (Dark $mid 30) { $bad += 'a click elsewhere did not close it' }
+Open; At ($mid - 100) 86; Say 'tea 5'; Keys 0x0D; Start-Sleep -Milliseconds 700; At ($mid - 268) 128; if ((Spent).Count -ne 1) { $bad += 'the tea was not taken back' }
 Point $mid 700; Start-Sleep 5; if (Dark $mid 30) { $bad += 'the island stayed open' }
 
 # A file for Excel, and away with all of it: only by a second click.

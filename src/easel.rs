@@ -61,9 +61,9 @@ const TEXTS: usize = 8;
 const LONG: usize = 60;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Dial { Near, Size, Sunk, Haze, A, B, D, Moon, Stars, Warm, Light }
+enum Dial { Hour, Near, Size, Sunk, Haze, A, B, D, Moon, Stars, Warm, Light }
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Act { Back, Save, Yes, No, Stay, Luck, Undo, Reset, Sky(&'static str), Moon, Depth(u8), Slide(Dial), Seed, Open(usize), Bar, View,
+enum Act { Back, Save, Yes, No, Stay, Luck, Undo, Reset, Sky(&'static str), Moon, Depth(u8), Slide(Dial), Seed, Ride, Present, Lit, Open(usize), Bar, View,
     /// The clock inside the wallpaper of Windows; a picture of the user's own, and away with it.
     Into, New, Drop,
     /// The letters: which of them, another text, its words, away with it; then what belongs to the chosen one.
@@ -117,6 +117,8 @@ pub struct Easel {
     cutting: Option<Receiver<(f32, Sheet, Sheet)>>, coarse: bool,
     /// White letters get the colour of the picture.
     pub dye: bool,
+    /// For the background that goes through the day: the hour that is looked at, if not the present one, and whether it goes on by itself. Then what time it really is.
+    hour: Option<f32>, ride: bool, real: ((u16, u16), Date),
     all: Vec<u8>, over: Vec<u8>, out: Vec<u8>, shot: Option<ID2D1Bitmap1>, was: Option<ID2D1Bitmap1>, turned: f64, begun: f64,
     hits: Vec<(Act, [f32; 4])>, hover: Option<Act>, down: Option<Act>, hold: Option<Hold>, at: (f32, f32), knobs: Vec<(Act, f32)>, view: [f32; 4], pressed: Option<(Instant, f32, f32)>,
     /// The letters on the picture: which is chosen, where each is now, what is under the mouse, whether words are being written and whether the first one written replaces them all, and whether anything was moved yet.
@@ -142,7 +144,7 @@ impl Easel {
             IN.with(|v| v.borrow_mut().clear());
             let ed = Editor::of(clock(&st.doc).map_or(0, |e| e.id));
             let mut e = Self {
-                c, g, he, t0: Instant::now(), last: 0.0, room, screen, unit, seen: vec![st.clone()], aside: vec![], kept: st.scene.id, asks: vec![], asking: None, deep, step: None, way: None, errand: false, news: None, cutting: None, coarse: false, dye: false, st, past: vec![], plan, cut: Cut::of(&frame), raw: None, half: vec![], load: None, failed: false,
+                c, g, he, t0: Instant::now(), last: 0.0, room, screen, unit, seen: vec![st.clone()], aside: vec![], kept: st.scene.id, asks: vec![], asking: None, deep, step: None, way: None, errand: false, news: None, cutting: None, coarse: false, dye: false, hour: None, ride: false, real: (time, date), st, past: vec![], plan, cut: Cut::of(&frame), raw: None, half: vec![], load: None, failed: false,
                 all: vec![], over: vec![], out: vec![], shot: None, was: None, turned: -1.0, begun: 0.0, hits: vec![], hover: None, down: None, hold: None, at: (-1.0, -1.0), knobs: vec![], view: [0.0; 4], pressed: None,
                 ed, spots: vec![], under: None, typing: false, fresh: false, moved: false,
                 list, small: vec![], dots: vec![], faces: vec![], faces_of: (Kind::Clock, 0, 0, 0), scroll: 0.0, goal: 0.0, bake: false, write: false, rough: false, took: 0.0, busy: true, dirty: true, first: true, shown: Shown::Yes, seed: windows::Win32::System::SystemInformation::GetTickCount(), came: false,
@@ -220,7 +222,24 @@ impl Easel {
     /// True once after a background has arrived.
     pub fn came(&mut self) -> bool { std::mem::take(&mut self.came) }
     pub fn tell(&mut self, s: Shown) { if self.shown != s { (self.shown, self.dirty) = (s, true) } }
-    pub fn time(&mut self, t: (u16, u16), d: Date) { if self.plan.time != t || self.plan.date != d { (self.plan.time, self.plan.date, self.write) = (t, d, true) } }
+    pub fn time(&mut self, t: (u16, u16), d: Date) { self.real = (t, d); if self.hour.is_none() && (self.plan.time != t || self.plan.date != d) { (self.plan.time, self.plan.date, self.write) = (t, d, true) } }
+    /// The hour that is looked at, and the light then.
+    fn moment(&self) -> f32 { self.hour.unwrap_or(self.real.0.0 as f32 + self.real.0.1 as f32 / 60.0) }
+    fn look(&self) -> Look { let l = self.st.look; if self.st.scene.hours() { Look { day: crate::day::light(self.he, self.hour), ..l } } else { l } }
+    fn at(&mut self, hour: Option<f32>) {
+        self.hour = hour;
+        self.plan.time = hour.map_or(self.real.0, |h| ((h as u16).min(23), (h.fract() * 60.0) as u16));
+        let day = self.look().day;
+        if let Some(r) = &mut self.raw { r.light(day) }
+        self.halve();
+        self.moved(true);
+    }
+    /// The picture at half its size, for while something moves.
+    fn halve(&mut self) {
+        let (w, h) = (self.cut.size.0 as usize, self.cut.size.1 as usize);
+        let Some(r) = &mut self.raw else { return };
+        self.half = if r.photo.is_some() { let p = Sheet { w, h, n: 4, data: std::mem::take(&mut r.pic) }; let half = p.small(w / 2, h / 2).data; r.pic = p.data; half } else { vec![0; (w / 2) * (h / 2) * 4] };
+    }
     fn now(&self) -> f64 { self.t0.elapsed().as_secs_f64() }
     fn t<'a>(&self, he: &'a str, en: &'a str) -> &'a str { if self.he { he } else { en } }
 
@@ -235,7 +254,8 @@ impl Easel {
         self.shot = picture::thumb(&self.g.dev.pics, s, 320).and_then(|p| self.g.bitmap(&p).ok());
         self.turned = self.now();
         (self.plan.doc, self.plan.home) = (self.st.doc.clone(), s.desk());
-        self.load = Some((picture::load(s, self.cut), self.turned));
+        (self.hour, self.ride, self.plan.time, self.plan.date) = (None, false, self.real.0, self.real.1);
+        self.load = Some((picture::load(s, self.look(), self.cut), self.turned));
         self.dots = s.skies.iter().filter_map(|k| Some((*k, self.g.bitmap(&dot(s, k, &self.g)?).ok()?))).collect();
         self.goal = self.aim(false);
         (self.spots, self.under, self.typing) = (vec![], None, false);
@@ -301,9 +321,9 @@ impl Easel {
     fn here(&self) -> Plan { let p = &self.plan; Plan { ty: p.ty.clone(), doc: self.st.doc.clone(), home: p.home.clone(), ..*p } }
     fn span(&self, d: Dial) -> (f32, f32) {
         let g = self.st.scene.go();
-        match d { Dial::Near => g.near, Dial::Size | Dial::Stars => (0.0, 1.0), Dial::Sunk => (g.y.0.max(self.here().room()).min(g.y.1), g.y.1), Dial::Haze => g.haze, Dial::A => g.a, Dial::B => g.b, Dial::D => g.d, Dial::Moon => g.mr, Dial::Warm => g.warm, Dial::Light => g.light }
+        match d { Dial::Hour => (0.0, 23.98), Dial::Near => g.near, Dial::Size | Dial::Stars => (0.0, 1.0), Dial::Sunk => (g.y.0.max(self.here().room()).min(g.y.1), g.y.1), Dial::Haze => g.haze, Dial::A => g.a, Dial::B => g.b, Dial::D => g.d, Dial::Moon => g.mr, Dial::Warm => g.warm, Dial::Light => g.light }
     }
-    fn get(&self, d: Dial) -> f32 { let l = &self.st.look; match d { Dial::Near => l.near, Dial::Size => self.el().zip(self.spot()).map_or(0.0, |(e, s)| from_size(e.kind, s.px / self.plan.frame.h)), Dial::Sunk => self.place().1, Dial::Haze => l.haze, Dial::A => l.a, Dial::B => l.b, Dial::D => l.d, Dial::Moon => l.mr, Dial::Stars => l.stars, Dial::Warm => l.warm, Dial::Light => l.light } }
+    fn get(&self, d: Dial) -> f32 { let l = &self.st.look; match d { Dial::Hour => self.moment(), Dial::Near => l.near, Dial::Size => self.el().zip(self.spot()).map_or(0.0, |(e, s)| from_size(e.kind, s.px / self.plan.frame.h)), Dial::Sunk => self.place().1, Dial::Haze => l.haze, Dial::A => l.a, Dial::B => l.b, Dial::D => l.d, Dial::Moon => l.mr, Dial::Stars => l.stars, Dial::Warm => l.warm, Dial::Light => l.light } }
     fn set(&mut self, d: Dial, v: f32) {
         let l = &mut self.st.look;
         match d {
@@ -313,6 +333,7 @@ impl Easel {
                 return self.after();
             }
             Dial::Sunk => { let p = self.place(); return self.put((p.0, v, p.2)) }
+            Dial::Hour => { self.ride = false; return self.at(Some(v)) }
             Dial::Near => l.near = v, Dial::Haze => l.haze = v, Dial::A => l.a = v, Dial::B => l.b = v, Dial::D => l.d = v, Dial::Moon => l.mr = v, Dial::Stars => l.stars = v, Dial::Warm => l.warm = v, Dial::Light => l.light = v,
         }
         self.moved(true);
@@ -352,7 +373,7 @@ impl Easel {
                 let v = ((self.at.0 / self.room.s - b[0] - 9.0) / (b[2] - 18.0)).clamp(0.0, 1.0);
                 let (lo, hi) = self.span(d);
                 // Whatever the language, the clock comes nearer to the right.
-                self.set(d, lo + (hi - lo) * if self.he && d != Dial::Near { 1.0 - v } else { v });
+                self.set(d, lo + (hi - lo) * if self.he && !matches!(d, Dial::Near | Dial::Hour) { 1.0 - v } else { v });
             }
             Hold::Letters => {
                 let ((x, y), free, was) = (self.in_view(), unsafe { GetKeyState(VK_MENU.0 as i32) } < 0, self.st.doc.clone());
@@ -384,6 +405,9 @@ impl Easel {
             Act::Drop => self.card(Card::Drop(s)),
             Act::Into => if !s.is_windows() { self.mark(); let to = self.left(&WINDOWS); self.go(to) } else if let Some(d) = self.deep { self.mark(); let to = self.left(d); self.go(to) } else if self.step.is_none() { (self.step, self.news, self.dirty) = (Some(Step::Looking), None, true); self.asks.push(Ask::Deepen) },
             Act::Slide(_) | Act::View | Act::Bar => {}
+            // Only looked at: nothing of the background changes.
+            Act::Ride => { self.ride ^= true; (self.dirty, self.last) = (true, self.now()) }
+            Act::Present => { self.ride = false; self.at(None) }
             Act::Undo => if let Some(p) = self.past.pop() { self.go(p) },
             Act::Pick(i) => { self.ed.sel = i; self.dirty = true }
             Act::Field => { (self.typing, self.dirty) = (true, true) }
@@ -413,6 +437,7 @@ impl Easel {
                     Act::Moon => l.moon ^= true,
                     Act::Depth(d) => l.depth = d,
                     Act::Seed => l.seed = l.seed % 90 + 1,
+                    Act::Lit => l.lit ^= true,
                     // From here on only the letters change.
                     _ => {
                         match a {
@@ -500,10 +525,9 @@ impl Easel {
         if let Some((rx, _)) = &self.load {
             match rx.try_recv() {
                 Err(TryRecvError::Empty) => {}
-                Ok(Ok(mut r)) => {
-                    let (w, h) = (self.cut.size.0 as usize, self.cut.size.1 as usize);
-                    self.half = if r.photo.is_some() { let p = Sheet { w, h, n: 4, data: r.pic }; let half = p.small(w / 2, h / 2).data; r.pic = p.data; half } else { vec![0; (w / 2) * (h / 2) * 4] };
+                Ok(Ok(r)) => {
                     (self.raw, self.load) = (Some(r), None);
+                    self.halve();
                     (self.bake, self.write, self.came) = (true, true, true);
                     (self.was, self.turned) = (self.shot.take(), self.now());
                 }
@@ -515,6 +539,8 @@ impl Easel {
         }
         self.arrive()?;
         self.recut();
+        // A whole day in a quarter of a minute.
+        if self.ride && self.raw.is_some() { let t = self.now(); let d = (t - self.last).clamp(0.0, 0.1) as f32; self.at(Some((self.moment() + d * 1.7) % 24.0)); self.busy = true }
         if self.raw.is_some() && (self.bake || self.write) { self.draw()? }
         if self.dirty || self.busy { self.paint()? }
         Ok((std::mem::take(&mut self.asks), if self.busy { 0.0 } else if self.load.is_some() || self.hold.is_some() || self.cutting.is_some() { 0.02 } else if self.way.is_some() || self.step.is_some() { 0.1 } else { 0.5 }))
@@ -667,12 +693,12 @@ impl Easel {
 
     /// Draws the live picture again: all of it, or only the letters on it.
     fn draw(&mut self) -> Result<()> {
-        let (s, look, Some(raw)) = (self.st.scene, self.st.look, &self.raw) else { return Ok(()) };
+        let (s, look, Some(raw)) = (self.st.scene, self.look(), &self.raw) else { return Ok(()) };
         let ((l, t, w, h), full, x) = (self.cut.window(), self.cut.full(), self.place().0);
         let fresh = self.bake || self.plan.tint.is_none();
         if self.bake {
             // While something moves under the hand, half as fine where that is needed to follow it.
-            self.rough = self.hold.is_some() && self.took > 0.022;
+            self.rough = (self.hold.is_some() || self.ride) && self.took > 0.022;
             if s.is_windows() { self.all.copy_from_slice(&raw.pic); self.over.fill(0) } else if self.rough {
                 let (mut a, mut o) = (self.half.clone(), vec![0; self.half.len()]);
                 Bake::new(s, &look, raw.photo.as_ref(), Some(&raw.moon), (full.0 / 2, full.1 / 2), (l / 2, t / 2, w / 2, h / 2), x, true).draw(0, &mut a, &mut o, false);
@@ -686,7 +712,7 @@ impl Easel {
             }
         }
         self.out.copy_from_slice(&self.all);
-        self.plan.doc = self.st.doc.clone();
+        self.plan.doc = s.worn(&look, &self.st.doc);
         self.plan.tone = (scene::grade(&look), s.alpha());
         if !self.dye { self.plan.tint = None } else if fresh { self.plan.tint = Some(crate::desk::dyed(&noon::tone::of(&self.all))) }
         self.plan.write(&mut self.out, &self.over)?;
@@ -715,6 +741,12 @@ impl Easel {
             out.push(Row::Ends(self.t("איפה השעון עומד", "Where the clock stands"), Dial::Near, if self.he { 1.0 - v } else { v }, if self.he { ("קדימה", "בפנים") } else { ("Inside", "In front") }));
         }
         let dial = |name, d: Dial| self.dial(name, d);
+        if s.hours() {
+            let t = self.plan.time;
+            out.push(Row::Hour(format!("{} {}:{:02}", self.t("השעה", "The hour"), t.0, t.1), self.moment() / 24.0));
+            out.push(self.chips(vec![(self.t("יום שלם", "A whole day").into(), Act::Ride, self.ride, true), (self.t("עכשיו", "Now").into(), Act::Present, self.hour.is_none(), true)]));
+            out.push(Row::Switch(self.t("צבע השעון משתנה איתה", "The clock takes its colour"), Act::Lit, l.lit));
+        }
         if s.skies.len() > 1 { out.push(Row::Dots(self.t(if s.paint == Paint::Photo { "שמיים" } else { "צבעים" }, if s.paint == Paint::Photo { "Sky" } else { "Colours" }), l.sky)) }
         let moon = s.paint == Paint::Photo || sky(l.sky).moon;
         if s.has_moon(l) { out.push(Row::Switch(if moon { self.t("ירח", "Moon") } else { self.t("שמש", "Sun") }, Act::Moon, l.moon)) }
@@ -982,12 +1014,12 @@ type Chip = (String, Act, bool, bool);
 #[derive(Clone, Copy, PartialEq)]
 enum Tone { Plain, Warm }
 /// One control, or a few that belong together.
-enum Row { Head(&'static str), Dots(&'static str, &'static str), Switch(&'static str, Act, bool), Pick(&'static str, Vec<(&'static str, Act, bool)>), Dial(&'static str, Dial, f32), Ends(&'static str, Dial, f32, (&'static str, &'static str)), Button(&'static str, Act), Inks(Vec<(u32, bool)>), Note(&'static str), Pair(&'static str, &'static str),
+enum Row { Head(&'static str), Hour(String, f32), Dots(&'static str, &'static str), Switch(&'static str, Act, bool), Pick(&'static str, Vec<(&'static str, Act, bool)>), Dial(&'static str, Dial, f32), Ends(&'static str, Dial, f32, (&'static str, &'static str)), Button(&'static str, Act), Inks(Vec<(u32, bool)>), Note(&'static str), Pair(&'static str, &'static str),
     /// Buttons, where each is (from the start, line, wide), and how many lines there are. Then words to write: what they are, whether they are being written, and whether the first letter replaces them.
     Chips(Vec<Chip>, Vec<(f32, usize, f32)>, usize), Field(String, bool, bool) }
 impl Row {
     /// How much of the height it takes.
-    fn tall(&self) -> f32 { match self { Self::Head(_) => 38.0, Self::Dots(..) | Self::Inks(_) => 66.0, Self::Switch(..) => 42.0, Self::Pick(..) => 64.0, Self::Dial(..) => 38.0, Self::Ends(..) => 56.0, Self::Button(..) => 44.0, Self::Note(_) => 20.0, Self::Pair(..) => 26.0, Self::Chips(_, _, n) => *n as f32 * 36.0 + 8.0, Self::Field(..) => 52.0 } }
+    fn tall(&self) -> f32 { match self { Self::Head(_) => 38.0, Self::Dots(..) | Self::Inks(_) => 66.0, Self::Switch(..) => 42.0, Self::Pick(..) => 64.0, Self::Dial(..) | Self::Hour(..) => 38.0, Self::Ends(..) => 56.0, Self::Button(..) => 44.0, Self::Note(_) => 20.0, Self::Pair(..) => 26.0, Self::Chips(_, _, n) => *n as f32 * 36.0 + 8.0, Self::Field(..) => 52.0 } }
 }
 
 /// The part of a box that lies in another.
@@ -1053,6 +1085,18 @@ impl Pad {
         g.text(name, x + w / 2.0, y + h / 2.0, 13.0, 600, match tone { Tone::Warm => hex(0xffc7a6, 1.0), Tone::Plain => if can { INK } else { white(0.3) } }, At::Mid, w);
         if can { self.hits.push((act, [x, y, w, h])) }
     }
+    /// A line with a knob on it.
+    fn slide(&mut self, g: &mut Gfx, d: Dial, v: f32) {
+        let (y, x0, w, act) = (self.y + 27.0, self.l + 9.0, self.r - self.l - 18.0, Act::Slide(d));
+        let x = x0 + w * if self.he { 1.0 - v } else { v };
+        g.bar(self.l, y - 2.0, w + 18.0, 4.0, 2.0, white(0.16));
+        if self.he { g.bar(x, y - 2.0, self.r - x, 4.0, 2.0, white(0.55)) } else { g.bar(self.l, y - 2.0, x - self.l, 4.0, 2.0, white(0.55)) }
+        let held = self.down == Some(act);
+        g.dot(x, y + 1.0, 9.5, [0.0, 0.0, 0.0, 0.25]);
+        g.dot(x, y, if held { 10.0 } else if self.hover == Some(act) { 9.5 } else { 8.5 }, WHITE);
+        self.hits.push((act, [self.l, y - 13.0, w + 18.0, 26.0]));
+        self.y += 38.0;
+    }
     fn row(&mut self, g: &mut Gfx, r: &Row, dots: &[(&'static str, ID2D1Bitmap1)]) {
         match r {
             Row::Head(name) => { g.text(name, self.x(2.0, 0.0), self.y + 15.0, 16.0, 700, INK, if self.he { At::Right } else { At::Left }, 200.0); self.y += 38.0 }
@@ -1063,18 +1107,8 @@ impl Pad {
                 g.text(b, if self.he { self.l + 2.0 } else { self.r - 2.0 }, y, 11.5, 500, MUTE, if self.he { At::Left } else { At::Right }, 120.0);
                 self.y += 18.0;
             }
-            Row::Dial(name, d, v) => {
-                self.name(g, self.y + 10.0, name);
-                let (y, x0, w, act) = (self.y + 27.0, self.l + 9.0, self.r - self.l - 18.0, Act::Slide(*d));
-                let x = x0 + w * if self.he { 1.0 - v } else { *v };
-                g.bar(self.l, y - 2.0, w + 18.0, 4.0, 2.0, white(0.16));
-                if self.he { g.bar(x, y - 2.0, self.r - x, 4.0, 2.0, white(0.55)) } else { g.bar(self.l, y - 2.0, x - self.l, 4.0, 2.0, white(0.55)) }
-                let held = self.down == Some(act);
-                g.dot(x, y + 1.0, 9.5, [0.0, 0.0, 0.0, 0.25]);
-                g.dot(x, y, if held { 10.0 } else if self.hover == Some(act) { 9.5 } else { 8.5 }, WHITE);
-                self.hits.push((act, [self.l, y - 13.0, w + 18.0, 26.0]));
-                self.y += 38.0;
-            }
+            Row::Hour(name, v) => { self.name(g, self.y + 10.0, name); let he = std::mem::take(&mut self.he); self.slide(g, Dial::Hour, *v); self.he = he }
+            Row::Dial(name, d, v) => { self.name(g, self.y + 10.0, name); self.slide(g, *d, *v) }
             Row::Dots(name, now) => {
                 self.name(g, self.y + 10.0, name);
                 let shown = dots.iter().find(|d| self.hover == Some(Act::Sky(d.0))).map_or(*now, |d| d.0);
