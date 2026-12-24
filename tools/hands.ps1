@@ -41,7 +41,7 @@ function Mem($id) {
 # Where something in the settings window is on screen.
 function Pref($x, $y) { Point ([int]($mid - 405 + 40 + $x)) ([int]([U]::GetSystemMetrics(1) / 2 - 316 + 40 + $y)); Start-Sleep -Milliseconds 300; Click; Start-Sleep -Milliseconds 900 }
 # A page of the settings, by its line in the list.
-function Page($name) { Pref 640 (91.5 + 30 * [array]::IndexOf(@('general', 'island', 'pages', 'day', 'alerts', 'messages', 'shots', 'files', 'tools', 'search', 'desktop', 'widgets', 'game', 'about'), $name)) }
+function Page($name) { Pref 640 (91.5 + 28 * [array]::IndexOf(@('general', 'island', 'pages', 'day', 'music', 'alerts', 'messages', 'shots', 'files', 'tools', 'search', 'desktop', 'widgets', 'game', 'about'), $name)) }
 # The same for the background editor.
 function Easel($x, $y) { Point ([int]($mid - 602 + $x)) ([int]([U]::GetSystemMetrics(1) / 2 - 328 + $y)); Start-Sleep -Milliseconds 200 }
 function Easel2($x, $y) { Point ([int]($mid - 602 + $x)) ([int]([U]::GetSystemMetrics(1) / 2 - 328 + $y)); Start-Sleep -Milliseconds 16 }

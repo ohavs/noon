@@ -186,6 +186,11 @@ fn quiet() -> Option<u32> {
 }
 /// The program as Windows shows it in its menu.
 fn item<T: windows::core::Interface>(key: &str) -> Result<T> { unsafe { SHCreateItemFromParsingName(&HSTRING::from(format!("shell:AppsFolder\\{key}")), None) } }
+/// Its name there and its picture.
+pub fn known(key: &str) -> (Option<String>, Option<Pixels>) {
+    let name = item::<IShellItem>(key).and_then(|i| unsafe { i.GetDisplayName(SIGDN_NORMALDISPLAY) }).ok().map(|p| unsafe { let s = p.to_string().unwrap_or_default(); CoTaskMemFree(Some(p.0.cast())); s }).filter(|s| !s.trim().is_empty());
+    (name, sign(key))
+}
 /// Its picture, small.
 fn sign(key: &str) -> Option<Pixels> { drawn(&item(key).ok()?) }
 /// The sign Windows has for something.

@@ -63,6 +63,8 @@ pub struct Settings { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub click: 
     pub toasts: bool, pub veil: bool, pub hush: bool,
     /// Bluetooth devices, the brightness, the microphone, who uses the camera, and the look of the bars.
     pub blue: bool, pub light: bool, pub mic: bool, pub uses: bool, pub bars: u8,
+    /// What plays as a cassette; more than one that plays, and whether one that begins stops the others.
+    pub tape: bool, pub many: bool, pub alone: bool,
     /// Files at hand and whether as a list, a look into them, turning them into other kinds, and to a phone and back; what was copied and whether it is still there after Windows starts again, and the sound of each program.
     pub shelf: bool, pub list: bool, pub peek: bool, pub turn: bool, pub phone: bool, pub clips: bool, pub clips_stay: bool, pub mixer: bool,
     /// The calendar, whether by the week, and a word before a meeting; things to do, their shortcut, and reminders; the weather, and a word before rain.
@@ -77,7 +79,7 @@ pub struct Settings { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub click: 
     pub order: Order, pub tiles: Tiles, pub home: bool,
     /// The widgets on the desktop. What the colour of the wallpaper reaches: them and the island, only them, nothing; and whether the big clock too.
     pub wall: bool, pub hue: u8, pub hue_clock: bool }
-impl Default for Settings { fn default() -> Self { Self { rtl: true, pill: false, tuck: Tuck::Line, click: false, volume: true, lang: true, caps: true, num: true, power: true, song: true, stay: 1, game: true, desk: true, pic: Pic::Scene("dawn"), last: "dawn", follow: false, motion: false, auto: true, card: false, large: false, looks: [0, 1], shots: true, shot_key: true, shot_file: false, toasts: true, veil: false, hush: false, blue: true, light: true, mic: true, uses: true, bars: 0, shelf: true, list: false, peek: true, turn: true, phone: true, clips: true, clips_stay: true, mixer: true, cal: true, week: false, meet: true, todo: true, todo_key: true, mind: true, sky: true, wet: true, find: true, seeks: [true; 5], hue_key: true, notes: true, note_key: true, order: Order::default(), tiles: Tiles::default(), home: false, wall: false, hue: 0, hue_clock: false } } }
+impl Default for Settings { fn default() -> Self { Self { rtl: true, pill: false, tuck: Tuck::Line, click: false, volume: true, lang: true, caps: true, num: true, power: true, song: true, stay: 1, game: true, desk: true, pic: Pic::Scene("dawn"), last: "dawn", follow: false, motion: false, auto: true, card: false, large: false, looks: [0, 1], shots: true, shot_key: true, shot_file: false, toasts: true, veil: false, hush: false, blue: true, light: true, mic: true, uses: true, bars: 0, tape: false, many: true, alone: false, shelf: true, list: false, peek: true, turn: true, phone: true, clips: true, clips_stay: true, mixer: true, cal: true, week: false, meet: true, todo: true, todo_key: true, mind: true, sky: true, wet: true, find: true, seeks: [true; 5], hue_key: true, notes: true, note_key: true, order: Order::default(), tiles: Tiles::default(), home: false, wall: false, hue: 0, hue_clock: false } } }
 /// The colour of Windows' own wallpaper: which picture it is of, whether to look which one shows now, and the one that is being read; and what was done with the colour last.
 #[derive(Default)]
 struct Dye { own: Option<Tone>, of: String, look: bool, minute: u16, asks: Option<std::sync::mpsc::Receiver<Tone>>, done: Option<(u8, bool, Option<Tone>)> }
@@ -151,6 +153,9 @@ impl Settings {
                 "colour" => s.hue = HUES.iter().position(|h| *h == v).unwrap_or(0) as u8,
                 "colour-clock" => s.hue_clock = v == "on",
                 "music-bars" => s.bars = BARS.iter().position(|b| *b == v).unwrap_or(0) as u8,
+                "music-look" => s.tape = v == "cassette",
+                "players" => s.many = v == "on",
+                "players-alone" => s.alone = v == "on",
                 "view" => s.looks[0] = size(v),
                 "view-large" => s.looks[1] = size(v),
                 "picture" => s.pic = match scene(v) { Some(k) => Pic::Scene(k.id), None if v == "own" => Pic::Own, None => Pic::Scene("dawn") },
@@ -166,13 +171,13 @@ impl Settings {
         let (order, tiles, seeks) = (self.order.text(), self.tiles.text(), noon::find::write(&self.seeks));
         [
             ("language", if self.rtl { "he" } else { "en" }), ("shape", if self.pill { "pill" } else { "attached" }), ("rest", match self.tuck { Tuck::Line => "line", Tuck::Gone => "hidden", Tuck::Full => "full" }), ("opens", if self.click { "click" } else { "hover" }),
-            ("messages", on(self.toasts)), ("messages-hidden", on(self.veil)), ("messages-only-here", on(self.hush)), ("bluetooth", on(self.blue)), ("brightness", on(self.light)), ("microphone", on(self.mic)), ("camera", on(self.uses)), ("shelf", on(self.shelf)), ("shelf-look", if self.list { "list" } else { "cards" }), ("peek", on(self.peek)), ("convert", on(self.turn)), ("phone", on(self.phone)), ("copies", on(self.clips)), ("copies-stay", on(self.clips_stay)), ("program-sound", on(self.mixer)), ("calendar", on(self.cal)), ("calendar-look", if self.week { "week" } else { "month" }), ("meetings", on(self.meet)), ("tasks", on(self.todo)), ("task-key", on(self.todo_key)), ("reminders", on(self.mind)), ("weather", on(self.sky)), ("rain", on(self.wet)), ("search", on(self.find)), ("search-in", &seeks), ("pick-colour", on(self.hue_key)), ("notes", on(self.notes)), ("note-key", on(self.note_key)), ("pages", &order), ("home", &tiles), ("always-home", on(self.home)), ("music-bars", BARS[self.bars.min(3) as usize]),
+            ("messages", on(self.toasts)), ("messages-hidden", on(self.veil)), ("messages-only-here", on(self.hush)), ("music-look", if self.tape { "cassette" } else { "cover" }), ("players", on(self.many)), ("players-alone", on(self.alone)), ("bluetooth", on(self.blue)), ("brightness", on(self.light)), ("microphone", on(self.mic)), ("camera", on(self.uses)), ("shelf", on(self.shelf)), ("shelf-look", if self.list { "list" } else { "cards" }), ("peek", on(self.peek)), ("convert", on(self.turn)), ("phone", on(self.phone)), ("copies", on(self.clips)), ("copies-stay", on(self.clips_stay)), ("program-sound", on(self.mixer)), ("calendar", on(self.cal)), ("calendar-look", if self.week { "week" } else { "month" }), ("meetings", on(self.meet)), ("tasks", on(self.todo)), ("task-key", on(self.todo_key)), ("reminders", on(self.mind)), ("weather", on(self.sky)), ("rain", on(self.wet)), ("search", on(self.find)), ("search-in", &seeks), ("pick-colour", on(self.hue_key)), ("notes", on(self.notes)), ("note-key", on(self.note_key)), ("pages", &order), ("home", &tiles), ("always-home", on(self.home)), ("music-bars", BARS[self.bars.min(3) as usize]),
             ("volume", on(self.volume)), ("keyboard", on(self.lang)), ("caps", on(self.caps)), ("num", on(self.num)), ("stay", ["short", "usual", "long"][self.stay as usize]), ("power", on(self.power)), ("song", on(self.song)), ("game", on(self.game)),
             ("widgets", on(self.wall)), ("colour", HUES[self.hue as usize]), ("colour-clock", on(self.hue_clock)), ("desk", on(self.desk)), ("picture", match self.pic { Pic::Scene(id) => id, Pic::Own => "own" }), ("background", self.last), ("into-windows", on(self.follow)), ("motion", on(self.motion)), ("updates", on(self.auto)), ("card", on(self.card)), ("large", on(self.large)), ("view", SIZES[self.looks[0] as usize]), ("view-large", SIZES[self.looks[1] as usize]), ("shots", on(self.shots)), ("shot-key", on(self.shot_key)), ("shot-file", on(self.shot_file)),
         ].iter().map(|(k, v)| format!("{k} {v}\n")).collect()
     }
     fn write(&self) { keep("settings.txt", &self.text()) }
-    fn manner(&self) -> Manner { Manner { rtl: self.rtl, pill: self.pill, tuck: self.tuck, by_click: self.click, volume: self.volume, lang: self.lang, caps: self.caps, num: self.num, power: self.power, song: self.song, stay: [0.65, 1.0, 1.9][self.stay as usize], toasts: self.toasts, veil: self.veil, blue: self.blue, light: self.light, mic: self.mic, uses: self.uses, look: self.bars, tools: [self.shelf, self.clips, self.mixer, self.cal, self.todo, self.sky, self.find], list: self.list, phone: self.shelf && self.phone, task_key: self.todo_key, keys: [self.hue_key, self.notes && self.note_key], order: self.order, tiles: self.tiles, home: self.home, around: false } }
+    fn manner(&self) -> Manner { Manner { rtl: self.rtl, pill: self.pill, tuck: self.tuck, by_click: self.click, volume: self.volume, lang: self.lang, caps: self.caps, num: self.num, power: self.power, song: self.song, stay: [0.65, 1.0, 1.9][self.stay as usize], toasts: self.toasts, veil: self.veil, blue: self.blue, light: self.light, mic: self.mic, uses: self.uses, look: self.bars, tape: self.tape, many: self.many, alone: self.alone, tools: [self.shelf, self.clips, self.mixer, self.cal, self.todo, self.sky, self.find], list: self.list, phone: self.shelf && self.phone, task_key: self.todo_key, keys: [self.hue_key, self.notes && self.note_key], order: self.order, tiles: self.tiles, home: self.home, around: false } }
     /// The switch of a page that can be left out.
     fn page(&mut self, p: Page) -> Option<&mut bool> { Some(match p { Page::Shelf => &mut self.shelf, Page::Clips => &mut self.clips, Page::Sound => &mut self.mixer, Page::Cal => &mut self.cal, Page::Todo => &mut self.todo, Page::Notes => &mut self.notes, Page::Sky => &mut self.sky, _ => return None }) }
 }
@@ -597,6 +602,9 @@ impl App {
             Want::ClipsClear => crate::clip::clear(n.post.clone()),
             Want::Mixer => s.mixer ^= true,
             Want::Bars(v) => s.bars = v,
+            Want::Tape(v) => s.tape = v,
+            Want::Many => s.many ^= true,
+            Want::Alone => s.alone ^= true,
             Want::Cal => { s.cal ^= true; self.why = None }
             Want::Week(v) => s.week = v,
             Want::Meet => s.meet ^= true,

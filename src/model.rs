@@ -156,6 +156,8 @@ pub struct Model {
     pub shots: f32,
     /// How large a message, a word about a device, and one about the camera are; and how much higher the music page is for its bars.
     pub toast: (f32, f32), pub blue: (f32, f32), pub using: f32, pub band: f32,
+    /// What plays is shown as a cassette, and how many can play.
+    pub tape: bool, pub players: usize,
     /// The little drop beside the island: somebody uses the camera or the microphone.
     pub dot: bool, pub p: Spring,
     /// The pages in the row of signs, in their order; how large those that grow are now; and whether the open one is being written in: then it stays.
@@ -177,7 +179,7 @@ impl Model {
             w: Spring::new(184.0), h: Spring::new(0.0), r: Spring::new(10.0), e: Spring::new(10.0), y: Spring::new(0.0), b: Spring::new(0.0), o: Spring::new(0.0),
             view: View::Rest(Rest::Idle), born: -9.0, dir: 0.0, from_rest: false, old: None, fly: [None; 2],
             page: Page::Home, prev_page: None, rest: Rest::Idle, split: false, pill: false, rtl, hidden: false, calm: false,
-            inside: false, drag: false, turned: -9.0, tuck: Tuck::Full, by_click: false, stay: 1.0, shots: 470.0, toast: (470.0, 88.0), blue: (360.0, 82.0), using: 340.0, band: 0.0, dot: false, p: Spring::new(0.0), row: vec![Page::Home, Page::Music, Page::Focus], tiles: Tiles::default(), grown: [(620.0, 176.0); GROWS], held: false, home: false, back: None, up: None, pinned: false, open_at: None, close_at: None, hud_until: None,
+            inside: false, drag: false, turned: -9.0, tuck: Tuck::Full, by_click: false, stay: 1.0, shots: 470.0, toast: (470.0, 88.0), blue: (360.0, 82.0), using: 340.0, band: 0.0, tape: false, players: 0, dot: false, p: Spring::new(0.0), row: vec![Page::Home, Page::Music, Page::Focus], tiles: Tiles::default(), grown: [(620.0, 176.0); GROWS], held: false, home: false, back: None, up: None, pinned: false, open_at: None, close_at: None, hud_until: None,
         };
         m.aim();
         m
@@ -188,7 +190,7 @@ impl Model {
             View::Rest(Rest::Music) => (236.0, 36.0),
             View::Rest(Rest::Timer) => (212.0, 36.0),
             View::Page(Page::Home) => (self.tiles.wide(), 226.0),
-            View::Page(Page::Music) => (470.0, 236.0 + self.band),
+            View::Page(Page::Music) => { let (w, h) = if self.tape { (660.0, 268.0) } else { (if self.players > 2 { 560.0 } else { 470.0 }, 236.0) }; (w, h + self.band + if self.players > 1 { 58.0 } else { 0.0 }) }
             View::Page(Page::Focus) => (560.0, 214.0),
             View::Page(Page::Hue) => (430.0, 211.0),
             View::Page(Page::Peek) => (700.0, 346.0),
@@ -272,7 +274,7 @@ impl Model {
         let (start, y, s) = match (v, what) {
             (View::Rest(Rest::Music), Shared::Cover) => (8.0, 6.5, 23.0),
             (View::Page(Page::Home), Shared::Cover) => (self.tiles.place(self.tiles.all().iter().position(|t| *t == Tile::Song)?).0 + 14.0, 68.0, 52.0),
-            (View::Page(Page::Music), Shared::Cover) => (20.0, 60.5, 150.0),
+            (View::Page(Page::Music), Shared::Cover) if !self.tape => (20.0, 60.5, 150.0),
             (View::Rest(Rest::Timer), Shared::Ring) => (9.0, 7.5, 21.0),
             (View::Page(Page::Focus), Shared::Ring) => (448.0, 78.5, 92.0),
             _ => return None,

@@ -39,7 +39,7 @@ pub fn lost() { unsafe { let _ = PostMessageW(Some(HWND(services::UI.load(std::s
 
 /// What the window procedure saw. It only notes things down; the loop acts on them, so nothing ever runs twice at once.
 #[derive(Clone, Copy, Debug)]
-pub enum Ev { Move(i32, i32), Leave, Down, Up, Wheel(f32, bool), Beat, Power, Screen, Tray, Hotkey(i32), Colors, Lost, Update, Settings, Quit, Clip, Snap(Ask),
+pub enum Ev { Move(i32, i32), Leave, Down, Up, Wheel(f32, bool), Beat, Near, Power, Screen, Tray, Hotkey(i32), Colors, Lost, Update, Settings, Quit, Clip, Snap(Ask),
     /// The pages that can be left out: something pressed there, something pulled off, how loud a program shall be. Then what is dragged over us, and that it was let go; and the keyboard while we have it.
     Tool(Act), Pull(Act), Level(u8, f32), Drag(Option<(i32, i32)>), Dropped, Key(u16), Type(u16), Blur,
     /// The brightness Windows told us, in hundredths; a Bluetooth device came or went; something was plugged in; a message to open.
@@ -55,6 +55,8 @@ pub fn noted() -> Vec<Ev> { EVENTS.with(|v| std::mem::take(&mut *v.borrow_mut())
 
 const HOVER: u32 = 1;
 const BEAT: usize = 1;
+/// Only while a page is open and the mouse is not on it: a click may be short, and Windows does not always remember one for us.
+const NEAR: usize = 2;
 pub const KEY_OPEN: i32 = 1;
 const KEY_ESC: i32 = 2;
 pub const KEY_EDIT: i32 = 3;
@@ -83,7 +85,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             WM_LBUTTONUP => { let _ = ReleaseCapture(); note(Ev::Up) }
             WM_MOUSEWHEEL => note(Ev::Wheel((wp.0 >> 16) as i16 as f32 / 120.0, wp.0 & 8 != 0)),
             WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
-            WM_TIMER => note(Ev::Beat),
+            WM_TIMER => note(if wp.0 == NEAR { Ev::Near } else { Ev::Beat }),
             WM_POWERBROADCAST => {
                 if wp.0 as u32 == PBT_POWERSETTINGCHANGE {
                     let p = &*(lp.0 as *const windows::Win32::System::Power::POWERBROADCAST_SETTING);
@@ -318,7 +320,9 @@ pub struct Manner { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub by_click:
     /// Messages of other programs, and whether only the program is told; Bluetooth; the brightness; the microphone; who uses the camera; how the bars look.
     pub toasts: bool, pub veil: bool, pub blue: bool, pub light: bool, pub mic: bool, pub uses: bool, pub look: u8,
     /// Which of the pages that can be left out are there: files, copies, sound, calendar, tasks, weather, search. Files as a list instead of cards, and a shortcut for a new task.
-    pub tools: [bool; 7], pub list: bool, pub phone: bool, pub task_key: bool, pub keys: [bool; KEYS.len()],
+    pub tools: [bool; 7], pub list: bool, pub phone: bool,
+    /// What plays as a cassette; more than one that plays, and whether one that begins stops the others.
+    pub tape: bool, pub many: bool, pub alone: bool, pub task_key: bool, pub keys: [bool; KEYS.len()],
     /// Whether the batteries of what is connected are wanted, also without a word when something comes or goes.
     pub around: bool,
     /// The order of the pages, what the first one shows, and whether it is always the first to open.
@@ -341,7 +345,7 @@ pub struct Notch {
     waits: bool, copied_at: Option<f64>, told: Option<windows::Win32::System::Power::HPOWERNOTIFY>, bright: Option<u32>, calm_until: f64, key_mic: bool, pub mic_free: bool,
     lent: bool, ears: bool, key: bool, pub free: bool, pub mail: Vec<crate::snap::Mail>,
     /// What came back for the pages that can be left out; files can be dropped here; something is being dragged now; the shortcut of the copies; Escape is ours for now; who had the keyboard before us.
-    pub kits: Vec<crate::tools::Mail>, pub days: Vec<crate::day::Mail>, pub finds: Vec<crate::scout::Mail>, pub peers: Vec<crate::peer::Mail>, again: Option<(POINT, f64)>, takes: bool, strip: bool, key_clips: bool, pub clips_free: bool, key_task: bool, pub task_free: bool, keys: [bool; KEYS.len()], pub keys_free: [bool; KEYS.len()], esc: bool, before: isize,
+    pub kits: Vec<crate::tools::Mail>, pub days: Vec<crate::day::Mail>, pub finds: Vec<crate::scout::Mail>, pub peers: Vec<crate::peer::Mail>, near: Option<bool>, again: Option<(POINT, f64)>, takes: bool, strip: bool, key_clips: bool, pub clips_free: bool, key_task: bool, pub task_free: bool, keys: [bool; KEYS.len()], pub keys_free: [bool; KEYS.len()], esc: bool, before: isize,
     rest_at: Option<f64>, trim_at: Option<f64>, pub card: String, lamps: f64, above: f64, pub woke: Vec<f32>, pub drew: Vec<f32>,
 }
 
@@ -375,14 +379,14 @@ impl Notch {
             clock: String::new(), date: String::new(), weekday: String::new(), day: String::new(), month: String::new(), hebrew: String::new(), battery, volume, shown_volume: Spring::new(volume), muted,
             lang: Default::default(), caps: locks.0, num: locks.1, game: false, media: None, timer: Timer { total: 600.0, left: 600.0, run: false, mode: 0 }, odo: [Spring::new(1.0), Spring::new(0.0), Spring::new(0.0), Spring::new(0.0)],
             eq: [0.0; 5], update: None, note: ("check", String::new()), shots: vec![], way: 0, count: 0.0, done: (false, false), hot: Default::default(), hover: None, down: None,
-            bars: [0.0; crate::listen::BARS], look: how.look, pile: Default::default(), sign: None, code: None, copied: false, veil: how.veil, blue: None, around: vec![], light: Spring::new(0.5), hushed: false, uses: vec![], sample: false, kit: Default::default(),
+            bars: [0.0; crate::listen::BARS], look: how.look, bands: vec![], who: 0, tape: how.tape, pile: Default::default(), sign: None, code: None, copied: false, veil: how.veil, blue: None, around: vec![], light: Spring::new(0.5), hushed: false, uses: vec![], sample: false, kit: Default::default(),
         };
         let mut n = Self {
             stage: None, line, line_on: false, feel, felt: RECT::default(), cut: false, plain, sharp: false, how, m, d, hits: vec![], at: (0.0, -99.0), last_move: None, scale, mid, top, t0: Instant::now(), last: 0.0, minute: (99, 99), art: None, cover: 0, tint: hex(0x8fb4ff, 1.0), tag: 0.0, looks: 0, shown: true,
             audio, orders: services::music(post.clone()), post, news, lang: services::keyboard().unwrap_or(0), plugged: battery, dirty: true, front: 0, seen: false, beat: 0.0, level: 0.0, quiet: None, gap: None,
             hears: Ears::default(), sound: None, deaf: 0.0, unseen: 0.0, lights: Light::default(), choice: Default::default(), wrote: vec![], turned: false, pressed: None, waits: false, copied_at: None, told: None, bright: None, calm_until: 0.0, key_mic: false, mic_free: true,
             lent: false, ears: false, key: false, free: true, mail: vec![],
-            kits: vec![], days: vec![], finds: vec![], peers: vec![], again: None, takes: false, strip: false, key_clips: false, clips_free: true, key_task: false, task_free: true, keys: [false; KEYS.len()], keys_free: [true; KEYS.len()], esc: false, before: 0,
+            kits: vec![], days: vec![], finds: vec![], peers: vec![], near: None, again: None, takes: false, strip: false, key_clips: false, clips_free: true, key_task: false, task_free: true, keys: [false; KEYS.len()], keys_free: [true; KEYS.len()], esc: false, before: 0,
             rest_at: None, trim_at: Some(3.0), card: String::new(), lamps: 0.0, above: 0.0, woke: vec![], drew: vec![],
         };
         n.behave(how);
@@ -397,7 +401,8 @@ impl Notch {
         self.how = how;
         (self.m.rtl, self.m.pill, self.m.tuck, self.m.by_click, self.m.stay) = (how.rtl, how.pill, how.tuck, how.by_click, how.stay);
         if let Some(s) = &mut self.stage { s.g.rtl = how.rtl }
-        (self.d.look, self.d.veil) = (how.look, how.veil);
+        (self.d.look, self.d.veil, self.d.tape, self.m.tape) = (how.look, how.veil, how.tape, how.tape);
+        let _ = self.orders.send(Order::Many(how.many, how.alone));
         self.m.band = if how.look < 3 { 62.0 } else { 0.0 };
         if !how.uses { self.d.uses.clear(); self.m.dot = false }
         let there = |p: &Page| p.tool().is_none_or(|i| how.tools[i]);
@@ -455,6 +460,7 @@ impl Notch {
         if let Err(e) = self.draw_line() { crate::app::log(&format!("line: {e:?}")) }
         self.stage = None;
         if let Some(m) = &mut self.d.media { m.art = None }
+        for b in &mut self.d.bands { b.art = None }
         for s in &mut self.d.shots { s.art = None }
         if let Some(s) = &mut self.d.sign { s.1 = None }
         self.d.kit.rest();
@@ -530,6 +536,7 @@ impl Notch {
         (self.scale, self.mid, self.top) = place();
         self.stage = None;
         for s in &mut self.d.shots { s.art = None }
+        for b in &mut self.d.bands { b.art = None }
         if let Some(s) = &mut self.d.sign { s.1 = None }
         self.d.kit.lose();
         (self.felt, self.dirty) = (RECT::default(), true);
@@ -631,6 +638,7 @@ impl Notch {
     fn upload(&mut self) {
         if let Some(s) = &self.stage { for p in &mut self.d.shots { if p.art.is_none() { p.art = s.g.bitmap(&p.thumb).ok() } } }
         if let (Some(s), Some(p)) = (&self.stage, &mut self.d.sign) && p.1.is_none() { p.1 = s.g.bitmap(&p.0).ok() }
+        if let Some(s) = &self.stage { for b in &mut self.d.bands { b.art = b.sign.as_ref().and_then(|p| s.g.bitmap(p).ok()) } }
         let (Some(s), Some(m)) = (&self.stage, &mut self.d.media) else { return };
         m.art = self.art.as_ref().and_then(|a| s.g.dev.pics.decode(a, 480).ok()).and_then(|a| s.g.bitmap(&a).ok());
     }
@@ -733,6 +741,7 @@ impl Notch {
                 self.dirty = true;
             }
             Ev::Beat => self.beat(now),
+            Ev::Near => self.near(now, false),
             Ev::Screen => if place() != (self.scale, self.mid, self.top) { self.rebuild() },
             _ => {}
         }
@@ -851,6 +860,7 @@ impl Notch {
         match a {
             Act::Go(p) | Act::Tile(p) => self.m.open(p, false, now),
             Act::Play => { if let Some(m) = &mut self.d.media { m.playing = !m.playing } let _ = self.orders.send(Order::Toggle); }
+            Act::Player(i) => { let _ = self.orders.send(Order::Pick(i)); }
             Act::Next => { let _ = self.orders.send(Order::Next); }
             Act::Prev => { let _ = self.orders.send(Order::Prev); }
             Act::Timer => { let t = &mut self.d.timer; if t.left <= 0.0 { t.left = t.total } t.run = !t.run }
@@ -872,6 +882,17 @@ impl Notch {
             Act::Cancel => note(Ev::Snap(Ask::Cancel)),
             Act::File(_) | Act::Rid(_) | Act::All | Act::Clean | Act::Paste(_) | Act::Pin(_) | Act::Of(_) | Act::Find | Act::Quiet(_) | Act::Out(_) | Act::Ask | Act::Take(_) | Act::Used(_) | Act::Aim | Act::Copy(_) | Act::Back(_) | Act::Jot | Act::Leaf(_) | Act::Fresh | Act::Bin | Act::Undo | Act::Stain(_) | Act::Phone | Act::Side(_) | Act::Form(_) | Act::Make | Act::Halt | Act::Launch | Act::Roll | Act::Sheet(_) => note(Ev::Tool(a)),
         }
+    }
+    /// A page is open and the mouse is elsewhere: a click there closes it. `click`: Windows says there was one.
+    fn near(&mut self, now: f64, click: bool) {
+        let on = self.m.is_open() && !self.m.inside;
+        if on != self.near.is_some() { unsafe { if on { SetTimer(Some(self.feel), NEAR, 30, None); } else { let _ = KillTimer(Some(self.feel), NEAR); } } self.near = on.then_some(true); return self.clicked() }
+        let Some(was) = self.near else { return };
+        let k = unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 };
+        let down = k & 0x8000 != 0;
+        self.near = Some(down);
+        // The press that turned a page was not elsewhere, even if the page moved in from under it.
+        if (click || k & 1 != 0 || down && !was) && !self.m.drag && now - self.m.turned > 1.2 { self.shut() }
     }
     /// Three times a second: the few things Windows has no message for.
     fn beat(&mut self, now: f64) {
@@ -902,8 +923,7 @@ impl Notch {
             self.strip = self.takes && !self.m.hidden && (left | right) & 0x8000 != 0 && crate::drop::going();
             // Closed in some other way than by the key.
             if self.esc && !self.m.is_open() { self.escape(false) }
-            // The press that turned a page was not elsewhere, even if the page moved in from under it.
-            if click && self.m.is_open() && !self.m.inside && !self.m.drag && now - self.m.turned > 1.2 { self.shut() }
+            self.near(now, click);
         }
         // While we have the keyboard its language is our own business.
         if self.front != self.feel.0 as isize && let Some(l) = services::keyboard() && l != self.lang {
@@ -994,6 +1014,18 @@ impl Notch {
                 }
                 News::Update(crate::update::Found::Newest) => { let v = noon::release::VERSION; self.say("check", if self.m.rtl { format!("הגרסה הכי חדשה, {v}") } else { format!("Up to date, {v}") }) }
                 News::Update(crate::update::Found::Failed) => self.say("globe", if self.m.rtl { "לא הצלחתי לבדוק כרגע" } else { "Could not check right now" }.into()),
+                News::Players(all, who) => {
+                    let mut was = std::mem::take(&mut self.d.bands);
+                    self.d.bands = all.into_iter().map(|p| { let b = was.iter().position(|b| b.id == p.id).map(|i| was.swap_remove(i)).unwrap_or_else(|| view::deck::Band { name: noon::players::name(&p.id), id: p.id, ..Default::default() }); view::deck::Band { title: p.title, on: p.on, ..b } }).collect();
+                    self.d.who = who;
+                    let n = self.d.bands.len();
+                    // The page grows or shrinks under the mouse: that is not leaving.
+                    if n != self.m.players { self.m.players = n; if self.m.is_open() { if self.m.inside { self.m.turned = now } self.m.aim() } }
+                }
+                News::Face(id, name, sign) => {
+                    let art = sign.as_ref().and_then(|p| self.art(p));
+                    if let Some(b) = self.d.bands.iter_mut().find(|b| b.id == id) { if let Some(n) = name { b.name = n } (b.sign, b.art) = (sign, art) }
+                }
                 News::Music(None) => { self.d.media = None; (self.art, self.cover) = (None, 0); self.quiet = None; self.alive() }
                 News::Music(Some(t)) => {
                     if t.new { (self.art, self.cover) = (None, 0) }
@@ -1079,6 +1111,8 @@ impl Notch {
         self.d.kit.pad.scroll.step(step);
         if self.d.kit.pad.scroll.rest(0.3) { self.d.kit.pad.scroll.snap() } else { moving = true }
         self.tune(now, step);
+        // How they look is only read once they are seen.
+        if self.m.view == View::Page(Page::Music) { for b in self.d.bands.iter_mut().filter(|b| !b.asked) { b.asked = true; services::face(self.post.clone(), b.id.clone()) } }
         if self.m.view == View::Rest(Rest::Music) && (self.d.look > 2 || self.sound.as_ref().is_none_or(|s| !s.heard())) {
             let on = self.d.media.as_ref().is_some_and(|m| m.playing);
             let loud = if on { self.audio.as_ref().map_or(0.0, |a| a.loud()).sqrt() } else { 0.0 };

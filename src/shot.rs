@@ -25,16 +25,20 @@ pub fn save(g: &Gfx, b: &ID2D1Bitmap1, w: u32, h: u32, path: &str) -> Result<()>
 pub fn sample(g: &Gfx, view: &str, he: bool) -> Data {
     let cover = g.dev.pics.decode(&crate::picture::small("dawn"), 480).ok();
     let tint = cover.as_ref().map_or(WHITE, |c| c.accent());
-    let music = !matches!(view, "r_idle" | "r_timer" | "quiet" | "line" | "l_timer" | "l_pill" | "l_cam" | "l_using" | "r_cam" | "g_cam");
+    let music = !matches!(view, "c_none" | "r_idle" | "r_timer" | "quiet" | "line" | "l_timer" | "l_pill" | "l_cam" | "l_using" | "r_cam" | "g_cam");
     Data {
         clock: "10:42".into(), date: "ד׳ 23.12".into(), weekday: "יום רביעי".into(), day: "23".into(), month: "דצמבר 2026".into(), hebrew: "י״ג בטבת".into(),
         battery: Some((82, view == "h_chg")), volume: 0.64, shown_volume: Spring::new(0.64), muted: false, lang: ("English".into(), "עברית".into()), caps: view == "h_caps", num: false, game: true,
-        media: music.then(|| Media { title: "אור ראשון".into(), artist: "להקת הבוקר".into(), pos: 74.0, dur: 214.0, playing: true, art: cover.as_ref().and_then(|c| g.bitmap(c).ok()), tint }),
+        media: music.then(|| Media { title: if view == "c_long" { "שם של שיר ארוך במיוחד שממשיך וממשיך ולא נגמר בכלל".into() } else { "אור ראשון".into() }, artist: "להקת הבוקר".into(), pos: if view == "c_stop" { 199.0 } else { 74.0 }, dur: 214.0, playing: view != "c_stop", art: cover.as_ref().and_then(|c| g.bitmap(c).ok()), tint }),
         timer: Timer { total: 1500.0, left: if matches!(view, "line" | "l_music") { 1500.0 } else { 1104.0 }, run: !matches!(view, "line" | "l_music"), mode: 0 }, odo: [Spring::new(1.0), Spring::new(8.0), Spring::new(2.0), Spring::new(4.0)],
         eq: [0.5, 0.9, 0.6, 1.0, 0.4],
         update: matches!(view, "h_update" | "focus").then(|| "0.2.0".into()), note: ("check", "עודכן לגרסה 0.2.0".into()), shots: shots(g, view), way: 0, count: 2.4, done: (true, view == "h_shots"), hover: None, down: None, hot: Default::default(),
         // A song in the middle of a loud moment.
         bars: std::array::from_fn(|i| { let p = i as f32 / 33.0; (0.95 - 0.55 * p) * (0.45 + 0.55 * (i as f32 * 1.9).sin().abs()) * if i < 5 { 1.0 } else { 0.8 } }),
+        // Those that play, one beside the other. The first has a picture of its own.
+        bands: { let n = match view { "c_two" => 2, "c_row" => 3, "c_four" | "c_long" => 4, _ => 0 }; let some = [("Spotify.exe", "Spotify", "אור ראשון", true), ("Chrome", "Chrome", "איך בונים שולחן מעץ", true), ("Podcasts", "פודקאסט", "פרק 12: לילה בעיר", false), ("vlc.exe", "VLC", "הסרט של החופשה בגליל", false)];
+            some.iter().take(n).enumerate().map(|(i, b)| view::deck::Band { id: b.0.into(), name: b.1.into(), title: b.2.into(), on: b.3, art: (i == 1).then(|| g.dev.pics.decode(&crate::picture::small("lake"), 64).ok().and_then(|p| g.bitmap(&p).ok())).flatten(), ..Default::default() }).collect() },
+        who: 0, tape: matches!(view, "c_tape" | "c_row" | "c_long" | "c_stop" | "c_none"),
         look: match view { "music_wave" | "r_wave" => 1, "music_dots" | "r_dots" => 2, _ => 0 }, pile: pile(view), sign: None, copied: view == "t_copied", veil: view == "t_veil",
         code: matches!(view, "t_code" | "t_copied").then(|| "482913".into()),
         around: vec![("WH-1000XM5".into(), Kind::Ears, 64), ("MX Master 3S".into(), Kind::Mouse, 91), ("Keys".into(), Kind::Keys, 38)], blue: match view {
@@ -196,7 +200,7 @@ pub fn run(dir: &str, scale: f32, after: Option<f64>, only: &str) -> Result<()> 
     let (w, h) = ((view::W * scale) as u32, (view::H * scale) as u32);
     let (inner, out) = (g.target(w, h)?, g.target(w, h)?);
     for name in ["home", "music", "focus", "r_idle", "r_music", "r_timer", "r_both", "h_vol", "h_chg", "h_low", "h_lang", "h_caps", "h_num", "h_game", "h_done", "h_update", "h_note", "h_shot", "h_shots", "h_pick", "h_count", "quiet", "line", "l_music", "l_timer", "l_pill",
-        "music_wave", "music_dots", "r_wave", "r_dots", "t_long", "t_mixed", "t_short", "t_many", "t_veil", "t_code", "t_copied", "b_on", "b_low", "b_off", "b_plain", "h_light", "h_mic", "h_hushed", "h_cam", "h_using", "l_cam", "l_using", "r_cam", "g_cam",
+        "c_tape", "c_row", "c_two", "c_four", "c_long", "c_stop", "c_none", "e_c_row", "e_c_two", "music_wave", "music_dots", "r_wave", "r_dots", "t_long", "t_mixed", "t_short", "t_many", "t_veil", "t_code", "t_copied", "b_on", "b_low", "b_off", "b_plain", "h_light", "h_mic", "h_hushed", "h_cam", "h_using", "l_cam", "l_using", "r_cam", "g_cam",
         "k_drop", "k_over", "k_none", "k_shelf", "k_many", "k_list", "k_list_many", "k_clip", "k_clip_find", "k_clip_none", "k_clip_few", "k_clip_kind", "k_mix", "k_mix_long", "k_mix_none", "k_music", "e_k_drop", "e_k_shelf", "e_k_list", "e_k_clip", "e_k_mix",
         "home_sky", "home_none", "home_two", "home_one", "d_cal", "d_cal_other", "d_cal_empty", "d_cal_many", "d_cal_none", "d_week", "d_todo", "d_todo_type", "d_todo_none", "d_sky", "d_sky_rain", "d_sky_night", "d_sky_clouds", "d_sky_some", "d_sky_snow", "d_sky_storm", "d_sky_fog", "d_sky_none", "h_meet", "h_mind", "h_wet",
         "f_empty", "f_word", "f_sum", "f_timer", "f_file", "f_none", "f_long", "u_hue", "u_copied", "u_aim", "e_u_hue", "e_u_aim", "n_notes", "n_write", "n_new", "n_gone", "v_pic", "v_tall", "v_pdf", "v_text", "v_sound", "v_play", "v_film", "v_zip", "v_none", "v_turn", "v_png", "v_busy", "v_fault", "v_phone", "v_there", "v_net", "e_v_pic", "e_v_sound", "e_v_turn", "e_v_phone", "e_v_pdf", "e_n_notes", "e_f_empty", "e_f_word", "e_f_sum", "e_home", "e_home_sky", "e_d_cal", "e_d_week", "e_d_todo_type", "e_d_sky", "e_d_sky_none", "e_d_cal_none", "e_h_meet", "e_h_mind", "e_h_wet", "e_t_mixed", "e_t_many", "e_t_code", "e_b_on", "e_b_off", "e_h_light", "e_h_mic", "e_h_using", "e_l_cam", "e_music"] {
@@ -207,7 +211,7 @@ pub fn run(dir: &str, scale: f32, after: Option<f64>, only: &str) -> Result<()> 
         g.rtl = he;
         let d = sample(&g, name, he);
         let mut m = Model::new(he);
-        (m.band, m.dot) = (62.0, !d.uses.is_empty());
+        (m.band, m.dot, m.tape, m.players) = (62.0, !d.uses.is_empty(), d.tape, d.bands.len());
         (m.toast, m.using) = (view::toast(&d), view::using(&d, he));
         if let Some(b) = &d.blue { m.blue = match b.told { Told::Off => (300.0, 58.0), _ if b.battery.is_none() => (310.0, 74.0), _ => (360.0, 82.0) } }
         if name == "g_cam" { m.tuck = Tuck::Gone; m.settle() }
@@ -236,7 +240,7 @@ pub fn run(dir: &str, scale: f32, after: Option<f64>, only: &str) -> Result<()> 
             "h_meet" => m.hud(Hud::Meet, now), "h_mind" => m.hud(Hud::Mind, now), "h_wet" => m.hud(Hud::Wet, now),
             "t_long" | "t_mixed" | "t_short" | "t_many" | "t_veil" | "t_code" | "t_copied" => m.hud(Hud::Toast, now), "b_on" | "b_low" | "b_off" | "b_plain" => m.hud(Hud::Blue, now),
             "h_light" => m.hud(Hud::Light, now), "h_mic" | "h_hushed" => m.hud(Hud::Mic, now), "h_cam" | "h_using" => m.hud(Hud::Using, now),
-            "music" | "music_wave" | "music_dots" => m.open(Page::Music, true, now),
+            "music" | "music_wave" | "music_dots" | "c_tape" | "c_row" | "c_two" | "c_four" | "c_long" | "c_stop" | "c_none" => m.open(Page::Music, true, now),
             "focus" => { m.open(Page::Music, true, now); let n = go(&mut m, 2.0); m.open(Page::Focus, true, n) }
             "h_vol" => m.hud(Hud::Volume, now), "h_chg" => m.hud(Hud::Charge, now), "h_low" => m.hud(Hud::LowBattery, now), "h_lang" => m.hud(Hud::Lang, now), "h_caps" => m.hud(Hud::Caps, now), "h_num" => m.hud(Hud::Num, now), "h_game" => m.hud(Hud::Game, now), "h_done" => m.hud(Hud::TimerDone, now), "h_update" => m.hud(Hud::Update, now), "h_note" => m.hud(Hud::Note, now), "h_shot" | "h_shots" => { m.shots = view::shots(&d); m.hud(Hud::Shot, now) } "h_pick" => m.hud(Hud::Pick, now), "h_count" => m.hud(Hud::Count, now),
             _ => {}

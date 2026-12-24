@@ -1,7 +1,7 @@
 //! Everything the notch hears from Windows. Each source only sends messages; nothing here draws.
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use windows::Foundation::TypedEventHandler;
 use windows::Media::Control::{GlobalSystemMediaTransportControlsSession as Session, GlobalSystemMediaTransportControlsSessionManager as Manager, GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status};
 use windows::Storage::Streams::DataReader;
@@ -22,13 +22,21 @@ pub static UI: AtomicIsize = AtomicIsize::new(0);
 pub fn wake() { let h = UI.load(Ordering::Relaxed); if h != 0 { unsafe { let _ = PostMessageW(Some(HWND(h as _)), WAKE, WPARAM(0), LPARAM(0)); } } }
 
 pub struct Track { pub title: String, pub artist: String, pub playing: bool, pub pos: f32, pub dur: f32, pub art: Option<Vec<u8>>, pub new: bool }
-pub enum News { Volume(f32, bool), Device, Music(Option<Track>), Update(crate::update::Found), Snap(crate::snap::Mail), Kit(crate::tools::Mail), Day(crate::day::Mail), Find(crate::scout::Mail), Peer(crate::peer::Mail),
+/// One of the programs that can play: which one, what it has, and whether it plays now.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Player { pub id: String, pub title: String, pub on: bool }
+pub enum News { Volume(f32, bool), Device, Music(Option<Track>),
+    /// All that can play, when there is more than one, and which of them is shown; and how one of them is called and looks.
+    Players(Vec<Player>, usize), Face(String, Option<String>, Option<crate::gfx::Pixels>),
+    Update(crate::update::Found), Snap(crate::snap::Mail), Kit(crate::tools::Mail), Day(crate::day::Mail), Find(crate::scout::Mail), Peer(crate::peer::Mail),
     /// The microphone was silenced or not; the brightness now, if any screen lets us; a message of another program with its picture; who uses the camera; a Bluetooth device.
     Mic(bool), Light(Option<f32>), Toast(noon::toast::Toast, Option<crate::gfx::Pixels>), Uses(Vec<noon::gear::Use>), Blue(crate::ears::Blue),
     /// Everything connected that tells its battery.
     Around(Vec<crate::ears::Near>) }
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Order { Toggle, Next, Prev, Seek(f32), Look }
+pub enum Order { Toggle, Next, Prev, Seek(f32), Look,
+    /// What the others have may have changed; show this one of them; whether to know of the others at all, and whether one that begins stops them.
+    Stir, Pick(u8), Many(bool, bool) }
 
 #[derive(Clone)]
 pub struct Post(pub Sender<News>);
@@ -135,6 +143,26 @@ impl Drop for Watch {
         if let Some(t) = self.tokens.2 { let _ = self.s.RemoveTimelinePropertiesChanged(t); }
     }
 }
+/// One that is not shown, as long as it is there.
+struct Beside { s: Session, me: Player, tokens: (Option<i64>, Option<i64>) }
+impl Drop for Beside {
+    fn drop(&mut self) {
+        if let Some(t) = self.tokens.0 { let _ = self.s.RemoveMediaPropertiesChanged(t); }
+        if let Some(t) = self.tokens.1 { let _ = self.s.RemovePlaybackInfoChanged(t); }
+    }
+}
+fn status(s: &Session) -> Option<Status> { s.GetPlaybackInfo().and_then(|p| p.PlaybackStatus()).ok() }
+fn title(s: &Session) -> String { s.TryGetMediaPropertiesAsync().and_then(|p| p.join()).and_then(|p| p.Title()).map(|t| t.to_string_lossy()).unwrap_or_default() }
+/// Everything that can play, each with a name of its own: the same program may be there twice.
+fn all(man: &Manager) -> Vec<(String, Session)> {
+    let mut o: Vec<(String, Session)> = vec![];
+    for s in man.GetSessions().into_iter().flatten() {
+        let id = s.SourceAppUserModelId().map(|h| h.to_string_lossy()).unwrap_or_default();
+        let n = o.iter().filter(|a| a.0.split('\t').next() == Some(&id)).count();
+        o.push((if n > 0 { format!("{id}\t{n}") } else { id }, s));
+    }
+    o
+}
 fn follow(post: &Post, rx: &Receiver<Order>, me: Sender<Order>) -> Result<()> {
     let man = Manager::RequestAsync()?.join()?;
     let look = |tx: &Sender<Order>| { let tx = tx.clone(); move || { let _ = tx.send(Order::Look); } };
@@ -146,14 +174,37 @@ fn follow(post: &Post, rx: &Receiver<Order>, me: Sender<Order>) -> Result<()> {
     let mut last = (String::new(), String::new(), String::new());
     let mut art_tries = 0;
     let mut had = true;
+    // The others: whether they are wanted, whether one stops the rest, those that are there, in which order they came, which of them played, and what was told last.
+    let (mut many, mut alone, mut beside, mut line, mut loud, mut told) = (false, false, Vec::<Beside>::new(), Vec::<String>::new(), None::<Vec<String>>, (vec![], 0));
+    // The one that was asked for, and since when.
+    let mut pick: Option<(String, Instant)> = None;
+    let mut stirred = true;
     loop {
         // The one that plays wins; otherwise the one Windows points at.
         let mut best = man.GetCurrentSession().ok();
-        if let Ok(all) = man.GetSessions() {
-            let playing = |s: &Session| s.GetPlaybackInfo().and_then(|p| p.PlaybackStatus()).is_ok_and(|p| p == Status::Playing);
-            if !best.as_ref().is_some_and(playing) && let Some(s) = all.into_iter().find(playing) { best = Some(s) }
+        let playing = |s: &Session| status(s) == Some(Status::Playing);
+        let sessions = all(&man);
+        if !best.as_ref().is_some_and(playing) && let Some(s) = sessions.iter().find(|s| playing(&s.1)) { best = Some(s.1.clone()) }
+        let mut wait = None;
+        if many {
+            let on: Vec<String> = sessions.iter().filter(|s| playing(&s.1)).map(|s| s.0.clone()).collect();
+            // One that has just begun is what one wants to see, and the others may have to be quiet for it.
+            if let Some(new) = loud.as_ref().and_then(|l| on.iter().find(|i| !l.contains(i))) {
+                if pick.as_ref().is_some_and(|p| p.0 != *new) { pick = None }
+                if let Some(s) = sessions.iter().find(|s| s.0 == *new) { best = Some(s.1.clone()) }
+                if alone { for s in sessions.iter().filter(|s| s.0 != *new && on.contains(&s.0)) { let _ = s.1.TryPauseAsync(); } }
+            }
+            // One that was asked for stays, but not for long when it is silent and another one plays.
+            if let Some((id, since)) = &pick {
+                match sessions.iter().find(|s| s.0 == *id) {
+                    Some(s) if playing(&s.1) || on.is_empty() => best = Some(s.1.clone()),
+                    Some(s) if since.elapsed() < STAYS => { best = Some(s.1.clone()); wait = Some(STAYS - since.elapsed()) }
+                    _ => pick = None,
+                }
+            }
+            loud = Some(on);
         }
-        let id = best.as_ref().and_then(|s| s.SourceAppUserModelId().ok()).map(|h| h.to_string_lossy()).unwrap_or_default();
+        let id = best.as_ref().and_then(|b| sessions.iter().find(|s| s.1 == *b).map(|s| s.0.clone()).or_else(|| b.SourceAppUserModelId().ok().map(|h| h.to_string_lossy()))).unwrap_or_default();
         match &best {
             None => now = None,
             Some(s) if now.as_ref().is_none_or(|w| w.id != id || w.s != *s) => {
@@ -167,11 +218,37 @@ fn follow(post: &Post, rx: &Receiver<Order>, me: Sender<Order>) -> Result<()> {
         }
         let track = now.as_ref().and_then(|w| read(&w.s, &id, &mut last, &mut art_tries).ok().flatten());
         let missing_art = track.is_some() && art_tries > 0;
+        let first = track.as_ref().map(|t| Player { id: id.clone(), title: t.title.clone(), on: t.playing });
         if track.is_some() || had { had = track.is_some(); post.send(News::Music(track)) }
+        // The others only matter when there are some.
+        if many || !beside.is_empty() || !told.0.is_empty() {
+            beside.retain(|b| many && b.me.id != id && sessions.iter().any(|s| s.0 == b.me.id));
+            for (i, s) in sessions.iter().filter(|s| many && s.0 != id).take(6) {
+                if let Some(b) = beside.iter_mut().find(|b| b.me.id == *i) { b.me.on = playing(s); if stirred { b.me.title = title(s) } continue }
+                let stir = || { let tx = me.clone(); move || { let _ = tx.send(Order::Stir); } };
+                let (a, b) = (stir(), stir());
+                let tokens = (s.MediaPropertiesChanged(&TypedEventHandler::new(move |_, _| { a(); Ok(()) })).ok(), s.PlaybackInfoChanged(&TypedEventHandler::new(move |_, _| { b(); Ok(()) })).ok());
+                beside.push(Beside { me: Player { id: i.clone(), title: title(s), on: playing(s) }, s: s.clone(), tokens });
+            }
+            let quiet = |b: &Beside| matches!(status(&b.s), None | Some(Status::Closed | Status::Stopped));
+            let mut row: Vec<Player> = first.into_iter().chain(beside.iter().filter(|b| !b.me.title.trim().is_empty() && !quiet(b)).map(|b| b.me.clone())).collect();
+            // Each keeps its place as long as it is there.
+            line.retain(|i| row.iter().any(|p| p.id == *i));
+            for p in &row { if !line.contains(&p.id) { line.push(p.id.clone()) } }
+            row.sort_by_key(|p| line.iter().position(|i| *i == p.id));
+            if row.len() < 2 || !many { row.clear() }
+            row.truncate(PLAYERS);
+            let new = (row.clone(), row.iter().position(|p| p.id == id).unwrap_or(0));
+            if new != told { told = new; post.send(News::Players(told.0.clone(), told.1)) }
+        }
+        stirred = false;
         // Sleep until something happens. Players often send the picture a moment after the name.
-        let mut order = if missing_art { rx.recv_timeout(Duration::from_millis(600)) } else { rx.recv().map_err(|_| RecvTimeoutError::Disconnected) };
+        let mut order = if missing_art { rx.recv_timeout(Duration::from_millis(600)) } else if let Some(w) = wait { rx.recv_timeout(w + Duration::from_millis(50)) } else { rx.recv().map_err(|_| RecvTimeoutError::Disconnected) };
         loop {
             match order {
+                Ok(Order::Many(a, b)) => { if a != many { (loud, pick, stirred) = (None, None, true) } (many, alone) = (a, b) }
+                Ok(Order::Pick(i)) => if let Some(p) = told.0.get(i as usize) { pick = Some((p.id.clone(), Instant::now())) },
+                Ok(Order::Stir) => stirred = true,
                 Ok(o) => if let Some(w) = &now { obey(&w.s, o) },
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return Ok(()),
@@ -186,7 +263,7 @@ fn obey(s: &Session, o: Order) {
     let _ = match o {
         Order::Toggle => s.TryTogglePlayPauseAsync(), Order::Next => s.TrySkipNextAsync(), Order::Prev => s.TrySkipPreviousAsync(),
         Order::Seek(f) => match s.GetTimelineProperties().and_then(|t| Ok((t.StartTime()?.duration, t.EndTime()?.duration))) { Ok((a, b)) => s.TryChangePlaybackPositionAsync(a + ((b - a) as f64 * f as f64) as i64), Err(_) => return },
-        Order::Look => return,
+        Order::Look | Order::Stir | Order::Pick(_) | Order::Many(..) => return,
     };
 }
 fn read(s: &Session, id: &str, last: &mut (String, String, String), tries: &mut u8) -> Result<Option<Track>> {
@@ -226,6 +303,18 @@ fn picture(r: &windows::Storage::Streams::IRandomAccessStreamReference) -> Resul
     Ok(v)
 }
 
+/// So many players are shown, and so long a silent one stays in front of one that plays.
+pub const PLAYERS: usize = 4;
+const STAYS: Duration = Duration::from_secs(25);
+/// How a program that plays is called and looks, found aside.
+pub fn face(post: Post, id: String) {
+    let _ = std::thread::Builder::new().name("face".into()).spawn(move || unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let (name, sign) = crate::ears::known(id.split('\t').next().unwrap_or(&id));
+        post.send(News::Face(id, name, sign));
+        CoUninitialize();
+    });
+}
 /// Puts words on the clipboard. A code is a `secret`: it is kept out of what Windows remembers of it.
 pub fn copy(h: HWND, text: &str, secret: bool) -> bool {
     use windows::Win32::Foundation::HANDLE;

@@ -7,6 +7,7 @@ use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 
 pub mod ask;
 pub mod day;
+pub mod deck;
 pub mod kit;
 pub mod note;
 pub mod peek;
@@ -42,6 +43,8 @@ pub enum Act { Go(Page), Play, Next, Prev, Seek, Timer, Mode(u8), Ruler, Update,
     /// A new note from anywhere. On the page: the paper, the mouse going over it while it is pressed, another note, a clean one, away with it, back with it, its colour.
     Jot, Paper, Trace, Leaf(u8), Fresh, Bin, Undo, Stain(u8),
     /// A look into a file: what the side is about, what it shall become and how good, do that or stop it. Open it in its program; play it, or another time of it, by its picture or its line; another page.
+    /// Another one of those that play.
+    Player(u8),
     Phone, Side(u8), Form(u8), Good, Make, Halt, Launch, Roll, Spot, Track, Sheet(i8) }
 #[derive(Clone, Copy)]
 pub struct Hit { pub x: f32, pub y: f32, pub w: f32, pub h: f32, pub act: Act }
@@ -64,6 +67,8 @@ pub struct Data {
     pub pile: noon::toast::Pile, pub sign: Option<(crate::gfx::Pixels, Option<ID2D1Bitmap1>)>, pub code: Option<String>, pub copied: bool, pub veil: bool,
     /// The device that came or went, the brightness, whether the microphone is silenced, and who uses it or the camera.
     pub blue: Option<crate::ears::Blue>, pub around: Vec<crate::ears::Near>, pub light: Spring, pub hushed: bool, pub uses: Vec<noon::gear::Use>, pub sample: bool,
+    /// Everything that can play, when there is more than one, which of them is shown, and whether that is shown as a cassette.
+    pub bands: Vec<deck::Band>, pub who: usize, pub tape: bool,
     /// The pages that can be left out.
     pub kit: kit::Kit,
     pub hot: Hot,
@@ -254,11 +259,14 @@ impl Ctx<'_> {
     fn signs(&self) -> f32 { self.m.pages().fold(12.0, |a, p| a + 34.0 + if View::Page(p) == self.v { self.g.width(self.label(p).1, 12.5, 600) + 5.0 } else { 0.0 }) }
 
     fn music(&mut self) {
+        let base = self.m.size(self.v).1 - if self.d.bands.len() > 1 { deck::ROW } else { 0.0 };
+        self.row(base);
+        if self.m.band > 0.0 && self.d.media.is_some() { let (y, h) = (base - self.m.band - 14.0, self.m.band + if self.d.bands.len() > 1 { -8.0 } else { 14.0 }); self.piece(How::Rise, self.w / 2.0, y + h, |c| c.bars(20.0, y, c.w - 40.0, h, false)) }
+        if self.d.tape { return self.deck() }
         let s = self.m.slot(self.v, Shared::Cover).unwrap();
         if self.d.media.is_some() { self.halo(s) }
-        let w = 262.0;
+        let w = self.w - 208.0;
         let x = self.x(188.0, w);
-        if self.m.band > 0.0 && self.d.media.is_some() { let (y, h) = (222.0, self.m.band + 14.0); self.piece(How::Rise, self.w / 2.0, y + h, |c| c.bars(20.0, y, c.w - 40.0, h, false)) }
         self.piece(How::Rise, x + w / 2.0, 135.0, |c| match &c.d.media {
             Some(m) => {
                 c.start(&m.title, 188.0, 81.4, 20.0, 700, INK, w);
@@ -270,7 +278,7 @@ impl Ctx<'_> {
             }
             None => {
                 c.start(if c.m.rtl { "לא מתנגן כלום" } else { "Nothing playing" }, 188.0, 122.0, 20.0, 700, INK, w);
-                c.start(if c.m.rtl { "Spotify, YouTube או כל נגן אחר" } else { "Spotify, YouTube or any player" }, 188.0, 147.0, 13.5, 400, MUTE, w);
+                c.start(if c.m.rtl { "\u{200f}Spotify, YouTube או כל נגן אחר" } else { "Spotify, YouTube or any player" }, 188.0, 147.0, 13.5, 400, MUTE, w);
             }
         });
     }

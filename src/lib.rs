@@ -12,6 +12,7 @@ pub mod games;
 pub mod hue;
 pub mod note;
 pub mod peek;
+pub mod players;
 pub mod qr;
 pub mod share;
 pub mod gear;
