@@ -71,10 +71,11 @@ impl Drop for Ears { fn drop(&mut self) { self.say(Say::Want(Wants::default())) 
 /// A part of the registry that rings when anything in it changes.
 struct Watch { key: HKEY, bell: HANDLE }
 impl Watch {
-    fn new(path: PCWSTR) -> Option<Self> {
+    /// Windows makes some of them only when it needs them for the first time. With `make` this one is there from now on.
+    fn new(path: PCWSTR, make: bool) -> Option<Self> {
         unsafe {
             let mut key = HKEY::default();
-            RegOpenKeyExW(HKEY_CURRENT_USER, path, None, KEY_NOTIFY | KEY_READ, &mut key).ok().ok()?;
+            if make { RegCreateKeyExW(HKEY_CURRENT_USER, path, None, None, REG_OPTION_NON_VOLATILE, KEY_NOTIFY | KEY_READ, None, &mut key, None) } else { RegOpenKeyExW(HKEY_CURRENT_USER, path, None, KEY_NOTIFY | KEY_READ, &mut key) }.ok().ok()?;
             let Ok(bell) = CreateEventW(None, false, false, None) else { let _ = RegCloseKey(key); return None };
             let w = Self { key, bell };
             w.arm().then_some(w)
@@ -120,7 +121,7 @@ fn listen(rx: &Receiver<Say>, bell: Bell, post: &Post, window: isize) {
                     if !n.toasts { (told, hears, pile) = (None, None, Pile::default()); again.clear() }
                     if n.uses && !was.uses { check = true }
                     if !n.uses && was.uses { uses.clear(); post.send(News::Uses(vec![])) }
-                    if n.toasts || n.uses { if asked.is_none() { asked = Watch::new(ASKED); check = true } } else { asked = None }
+                    if n.toasts || n.uses { if asked.is_none() { asked = Watch::new(ASKED, false); check = true } } else { asked = None }
                     if n.blue && !was.blue { air.begin(window) }
                     if !n.blue && was.blue { air.end() }
                 }
@@ -133,7 +134,7 @@ fn listen(rx: &Receiver<Say>, bell: Bell, post: &Post, window: isize) {
             let l = Listener::Current().ok();
             let ok = l.as_ref().and_then(|l| l.GetAccessStatus().ok()) == Some(Access::Allowed);
             if ACCESS.swap(if ok { 1 } else { 2 }, Ordering::Relaxed) != if ok { 1 } else { 2 } { crate::services::wake() }
-            if ok && hears.is_none() { (hears, told, look) = (l, Watch::new(TOLD), true); if told.is_none() { crate::app::log("messages: nothing to wake by") } } else if !ok { (hears, told, pile) = (None, None, Pile::default()) }
+            if ok && hears.is_none() { (hears, told, look) = (l, Watch::new(TOLD, true), true); if told.is_none() { crate::app::log("messages: nothing to wake by") } } else if !ok { (hears, told, pile) = (None, None, Pile::default()) }
         }
         if check && w.uses {
             let u = gear::uses(using(w!("webcam")), using(w!("microphone")));
@@ -454,3 +455,21 @@ fn about(node: u32) -> (String, Kind) {
 }
 /// The battery, from whichever part of the device tells it.
 fn charge(addr: u64) -> Option<u8> { [w!("BTHENUM"), w!("BTHLE"), w!("BTHLEDEVICE"), w!("BTHHFENUM")].into_iter().flat_map(nodes).filter(|n| gear::address(&n.0) == Some(addr)).filter_map(|n| ask(n.1, &BATTERY)?.first().copied()).find(|b| (1..=100).contains(b)) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// On a new computer nothing was ever told, and the place where Windows writes it down is not there yet.
+    #[test]
+    fn hears_a_place_that_was_not_there() {
+        const NONE: PCWSTR = w!("Software\\Noon checks\\Settings");
+        let rings = |w: &Watch| unsafe { WaitForMultipleObjects(&[w.bell], false, 1000) } == WAIT_OBJECT_0;
+        unsafe { let _ = RegDeleteTreeW(HKEY_CURRENT_USER, w!("Software\\Noon checks")); }
+        assert!(Watch::new(NONE, false).is_none());
+        let w = Watch::new(NONE, true).unwrap();
+        let mut k = HKEY::default();
+        assert!(unsafe { RegCreateKeyExW(HKEY_CURRENT_USER, w!("Software\\Noon checks\\Settings\\Some program"), None, None, REG_OPTION_NON_VOLATILE, KEY_ALL_ACCESS, None, &mut k, None) }.is_ok());
+        assert!(rings(&w), "a program that tells something for the first time");
+        unsafe { let _ = RegCloseKey(k); let _ = RegDeleteTreeW(HKEY_CURRENT_USER, w!("Software\\Noon checks")); }
+    }
+}
