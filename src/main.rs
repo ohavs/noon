@@ -4,6 +4,8 @@ mod app;
 #[cfg(windows)]
 mod card;
 #[cfg(windows)]
+mod day;
+#[cfg(windows)]
 mod clip;
 #[cfg(windows)]
 mod desk;

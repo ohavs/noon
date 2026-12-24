@@ -22,12 +22,12 @@ pub fn save(g: &Gfx, b: &ID2D1Bitmap1, w: u32, h: u32, path: &str) -> Result<()>
     }
 }
 
-pub fn sample(g: &Gfx, view: &str) -> Data {
+pub fn sample(g: &Gfx, view: &str, he: bool) -> Data {
     let cover = g.dev.pics.decode(crate::picture::small("dawn"), 480).ok();
     let tint = cover.as_ref().map_or(WHITE, |c| c.accent());
     let music = !matches!(view, "r_idle" | "r_timer" | "quiet" | "line" | "l_timer" | "l_pill" | "l_cam" | "l_using" | "r_cam" | "g_cam");
     Data {
-        clock: "10:42".into(), date: "ג׳ 23.12".into(), weekday: "יום שלישי".into(), day: "23".into(), month: "דצמבר 2026".into(), hebrew: "י״ג בטבת".into(),
+        clock: "10:42".into(), date: "ד׳ 23.12".into(), weekday: "יום רביעי".into(), day: "23".into(), month: "דצמבר 2026".into(), hebrew: "י״ג בטבת".into(),
         battery: Some((82, view == "h_chg")), volume: 0.64, shown_volume: Spring::new(0.64), muted: false, lang: ("English".into(), "עברית".into()), caps: view == "h_caps", num: false, game: true,
         media: music.then(|| Media { title: "אור ראשון".into(), artist: "להקת הבוקר".into(), pos: 74.0, dur: 214.0, playing: true, art: cover.as_ref().and_then(|c| g.bitmap(c).ok()), tint }),
         timer: Timer { total: 1500.0, left: if matches!(view, "line" | "l_music") { 1500.0 } else { 1104.0 }, run: !matches!(view, "line" | "l_music"), mode: 0 }, odo: [Spring::new(1.0), Spring::new(8.0), Spring::new(2.0), Spring::new(4.0)],
@@ -40,7 +40,7 @@ pub fn sample(g: &Gfx, view: &str) -> Data {
         blue: match view {
             "b_on" => Some(("האוזניות שלי", Kind::Ears, Some(86), Told::On)), "b_low" => Some(("MX Master 3S", Kind::Mouse, Some(12), Told::Low)), "b_off" => Some(("האוזניות שלי", Kind::Ears, None, Told::Off)), "b_plain" => Some(("Galaxy S24 Ultra של הבית", Kind::Phone, None, Told::On)), _ => None,
         }.map(|(name, kind, battery, told)| Blue { name: name.into(), kind, battery, told }),
-        kit: kit(g, view), light: Spring::new(0.7), hushed: view == "h_hushed", sample: false,
+        kit: { let mut k = kit(g, view); k.diary = diary(view, he); k.mixer = true; k }, light: Spring::new(0.7), hushed: view == "h_hushed", sample: false,
         uses: match view { "h_cam" | "l_cam" | "r_cam" | "g_cam" => noon::gear::uses(vec!["Zoom".into()], vec!["Zoom".into()]), "h_using" | "l_using" => noon::gear::uses(vec![], vec!["Discord".into()]), _ => vec![] },
     }
 }
@@ -62,6 +62,7 @@ fn kit(g: &Gfx, view: &str) -> view::kit::Kit {
         c.pin(id);
         if view == "k_clip_none" { c.all.clear() }
         k.clips = c.all.into_iter().map(|c| Copied { art: if c.kind == Picture { small("lake") } else { None }, c }).collect();
+        if view == "k_clip_kind" { (k.find, k.typing, k.kind) = ("example".into(), true, 2) }
         if view == "k_clip_find" { (k.find, k.typing) = ("example".into(), true) }
     }
     if view.starts_with("k_mix") {
@@ -73,6 +74,47 @@ fn kit(g: &Gfx, view: &str) -> view::kit::Kit {
     k.many = [k.files.len(), k.clips.len(), k.voices.len()];
     k.sift();
     k
+}
+/// A day with something in it, on the 23rd of December 2026 at 10:42.
+fn diary(view: &str, he: bool) -> view::day::Diary {
+    use noon::ics::Event;
+    use noon::sky::{Day, Hour, Place, Sky};
+    let t = |a: &'static str, b: &'static str| if he { a } else { b };
+    let today = noon::dates::Date { y: 2026, m: 12, d: 23 }.days();
+    let mut d = view::day::Diary { now: today * 1440 + 642, ..Default::default() };
+    d.go(today);
+    let none = matches!(view, "home_none" | "d_cal_none");
+    if !none {
+        d.keys = vec![1, 2, 3, 4];
+        d.book.cals = d.keys.iter().map(|k| noon::agenda::Of { key: *k, ok: d.now - 3, failed: false, name: t("עבודה", "Work").into() }).collect();
+        // Which day, which calendar, from when to when, what, where, and whether there is a way to join.
+        let of: &[(i64, u64, i64, i64, &str, &str, bool)] = &[(0, 1, 480, 540, t("קפה עם תמר", "Coffee with Tamar"), t("הבית של הקפה", "The coffee house"), false), (0, 2, 650, 695, t("סקירת עיצוב", "Design review"), "Google Meet", true), (0, 1, 780, 840, t("שיחה עם הלקוח", "Call with the client"), "Zoom", true), (1, 1, 570, 630, t("פגישת צוות", "Team meeting"), "Teams", true), (1, 4, 1080, 1140, t("אימון", "Training"), "", false), (2, 3, 720, 760, t("רופא שיניים", "Dentist"), "", false), (3, 3, 1230, 1350, t("סרט עם נועה", "A film with Noa"), "", false), (5, 2, 600, 660, t("מצגת רבעון", "Quarterly slides"), "", false), (-2, 1, 600, 660, "x", "", false), (-5, 1, 600, 660, "x", "", false), (8, 1, 1200, 1300, "x", "", false)];
+        d.book.events = of.iter().map(|(day, key, a, b, n, p, l)| (*key, Event { start: (today + day) * 1440 + a, end: (today + day) * 1440 + b, whole: false, title: n.to_string(), place: p.to_string(), link: l.then(|| "https://meet.google.com/x".into()) })).collect();
+        if view == "d_cal_many" { for i in 0..5 { d.book.events.push((3, Event { start: today * 1440 + 900 + i * 60, end: today * 1440 + 950 + i * 60, whole: i == 0, title: t("פגישה ארוכה מאוד עם שם שלא נכנס בשורה אחת של האי", "A very long meeting with a name that does not fit").into(), place: String::new(), link: None })) } d.book.events.sort_by_key(|e| e.1.start) }
+        d.place = Some(Place { name: t("חיפה", "Haifa").into(), area: String::new(), lat: 32.8, lon: 35.0 });
+        for w in if he { ["להתקשר למוסך היום ב-16:00", "לשלוח את החשבונית", "להשקות את העציצים כל שבוע", "לאשר את הלוגו", "לחדש דרכון מחר ב-9", "לקנות מתנה לנועה"] } else { ["Call the garage today at 16:00", "Send the invoice", "Water the plants every week", "Approve the logo", "Renew the passport tomorrow at 9", "A gift for Noa"] } { d.tasks.add(w, d.now); }
+        if let Some(t) = d.tasks.all.iter().find(|t| t.text.contains("לוגו") || t.text.contains("logo")).map(|t| t.id) { d.tasks.check(t, d.now) }
+        // Now, how it feels, the wind, the number of the weather, and whether it is light.
+        let (now, feels, wind, code, day) = match view { "d_sky_rain" => (13.0, 11.0, 28.0, 63, true), "d_sky_night" => (15.0, 14.0, 6.0, 0, false), "d_sky_clouds" | "home_sky" => (18.0, 17.0, 16.0, 3, true), "d_sky_some" => (21.0, 21.0, 11.0, 2, true), "d_sky_snow" => (-2.0, -7.0, 22.0, 73, true), "d_sky_storm" => (11.0, 9.0, 41.0, 95, true), "d_sky_fog" => (9.0, 9.0, 3.0, 45, true), _ => (24.0, 25.0, 9.0, 0, true) };
+        if view == "d_sky_night" { d.now += 600 }
+        let from = d.now - d.now.rem_euclid(60);
+        d.sky = Some(Sky { ahead: 0, at: d.now - 5, t: now, feels, wind, code, day, from, quarters: vec![0.0; 16],
+            hours: (0..24).map(|i| { let h = (from / 60 + i) % 24; Hour { at: from + i * 60, t: now + (i as f32 * 0.5).sin() * 2.2, rain: if code == 63 { 90 - i as u8 * 3 } else { 5 }, code: if i < 5 { code } else if i % 4 == 1 { 2 } else { code.min(3) }, day: (6..18).contains(&h) } }).collect(),
+            days: (0..7).map(|i| Day { date: today + i, hi: now + 3.0 - (i as f32 * 1.7).sin() * 3.0, lo: now - 6.0 - (i as f32).cos() * 2.0, code: [code, 2, 63, 3, 2, 0, 61][i as usize] }).collect() });
+    }
+    match view {
+        "d_week" => d.week = true,
+        "d_cal_other" => d.go(today + 1),
+        "d_cal_empty" => d.go(today + 4),
+        "d_sky_none" => (d.place, d.sky) = (None, None),
+        "d_todo_type" => { d.typing = true; d.field.put(t("מחר ב-9 לקנות חלב", "Buy milk tomorrow at 9")) }
+        "d_todo_none" => d.tasks = Default::default(),
+        "h_meet" => d.meet = d.book.events.iter().map(|e| e.1.clone()).find(|e| e.start == today * 1440 + 650).map(|mut e| { e.start = d.now + 5; e }),
+        "h_mind" => d.mind = d.tasks.all.first().cloned(),
+        "h_wet" => d.wet = Some((d.now + 20, d.now + 110, 13.0)),
+        _ => {}
+    }
+    d
 }
 /// Messages to show.
 fn pile(view: &str) -> noon::toast::Pile {
@@ -103,20 +145,23 @@ pub fn run(dir: &str, scale: f32, after: Option<f64>) -> Result<()> {
     let (inner, out) = (g.target(w, h)?, g.target(w, h)?);
     for name in ["home", "music", "focus", "r_idle", "r_music", "r_timer", "r_both", "h_vol", "h_chg", "h_low", "h_lang", "h_caps", "h_num", "h_game", "h_done", "h_update", "h_note", "h_shot", "h_shots", "h_pick", "h_count", "quiet", "line", "l_music", "l_timer", "l_pill",
         "music_wave", "music_dots", "r_wave", "r_dots", "t_long", "t_mixed", "t_short", "t_many", "t_veil", "t_code", "t_copied", "b_on", "b_low", "b_off", "b_plain", "h_light", "h_mic", "h_hushed", "h_cam", "h_using", "l_cam", "l_using", "r_cam", "g_cam",
-        "k_drop", "k_over", "k_none", "k_shelf", "k_many", "k_list", "k_list_many", "k_clip", "k_clip_find", "k_clip_none", "k_mix", "k_mix_long", "k_mix_none", "k_music", "e_k_drop", "e_k_shelf", "e_k_list", "e_k_clip", "e_k_mix",
-        "e_t_mixed", "e_t_many", "e_t_code", "e_b_on", "e_b_off", "e_h_light", "e_h_mic", "e_h_using", "e_l_cam", "e_music"] {
+        "k_drop", "k_over", "k_none", "k_shelf", "k_many", "k_list", "k_list_many", "k_clip", "k_clip_find", "k_clip_none", "k_clip_few", "k_clip_kind", "k_mix", "k_mix_long", "k_mix_none", "k_music", "e_k_drop", "e_k_shelf", "e_k_list", "e_k_clip", "e_k_mix",
+        "home_sky", "home_none", "home_two", "home_one", "d_cal", "d_cal_other", "d_cal_empty", "d_cal_many", "d_cal_none", "d_week", "d_todo", "d_todo_type", "d_todo_none", "d_sky", "d_sky_rain", "d_sky_night", "d_sky_clouds", "d_sky_some", "d_sky_snow", "d_sky_storm", "d_sky_fog", "d_sky_none", "h_meet", "h_mind", "h_wet",
+        "e_home", "e_home_sky", "e_d_cal", "e_d_week", "e_d_todo_type", "e_d_sky", "e_d_sky_none", "e_d_cal_none", "e_h_meet", "e_h_mind", "e_h_wet", "e_t_mixed", "e_t_many", "e_t_code", "e_b_on", "e_b_off", "e_h_light", "e_h_mic", "e_h_using", "e_l_cam", "e_music"] {
         // The same in English, from left to right.
         let (file, name) = (name, name.strip_prefix("e_").unwrap_or(name));
         let he = file == name;
         g.rtl = he;
-        let d = sample(&g, name);
+        let d = sample(&g, name, he);
         let mut m = Model::new(he);
         (m.band, m.dot) = (62.0, !d.uses.is_empty());
         (m.toast, m.using) = (view::toast(&d), view::using(&d, he));
         if let Some(b) = &d.blue { m.blue = match b.told { Told::Off => (300.0, 58.0), _ if b.battery.is_none() => (310.0, 74.0), _ => (360.0, 82.0) } }
         if name == "g_cam" { m.tuck = Tuck::Gone; m.settle() }
         if name.starts_with('l') { m.tuck = Tuck::Line; m.pill = name == "l_pill"; m.settle() }
-        if name.starts_with("k_") { m.tools = [true; 3]; m.tall = d.kit.tall() }
+        if name.starts_with("k_") || name.starts_with("d_") || name.starts_with("home") { m.row = noon::model::PAGES.to_vec(); m.grown = d.kit.sizes() }
+        if name == "k_clip_few" { m.row = vec![Page::Home, Page::Music, Page::Focus, Page::Shelf, Page::Clips] }
+        m.tiles = Tiles::read(match name { "home" => "song meeting tasks", "home_two" => "date weather", "home_one" => "tasks", _ => "song meeting weather" });
         let mut t = 0.0;
         let mut go = |m: &mut Model, secs: f64| { let end = t + secs; while t < end { t += 1.0 / 120.0; m.tick(t, 1.0 / 120.0); } t };
         m.activity(d.media.is_some(), matches!(name, "r_timer" | "r_both" | "focus" | "l_timer" | "l_cam"), 0.0);
@@ -126,7 +171,11 @@ pub fn run(dir: &str, scale: f32, after: Option<f64>) -> Result<()> {
             n if n.starts_with("k_clip") => m.open(Page::Clips, true, now),
             n if n.starts_with("k_mix") => m.open(Page::Sound, true, now),
             n if n.starts_with("k_") => m.open(Page::Shelf, true, now),
-            "home" | "quiet" => m.open(Page::Home, true, now),
+            "home" | "home_sky" | "home_none" | "home_two" | "home_one" | "quiet" => m.open(Page::Home, true, now),
+            n if n.starts_with("d_cal") || n == "d_week" => m.open(Page::Cal, true, now),
+            n if n.starts_with("d_todo") => m.open(Page::Todo, true, now),
+            n if n.starts_with("d_sky") => m.open(Page::Sky, true, now),
+            "h_meet" => m.hud(Hud::Meet, now), "h_mind" => m.hud(Hud::Mind, now), "h_wet" => m.hud(Hud::Wet, now),
             "t_long" | "t_mixed" | "t_short" | "t_many" | "t_veil" | "t_code" | "t_copied" => m.hud(Hud::Toast, now), "b_on" | "b_low" | "b_off" | "b_plain" => m.hud(Hud::Blue, now),
             "h_light" => m.hud(Hud::Light, now), "h_mic" | "h_hushed" => m.hud(Hud::Mic, now), "h_cam" | "h_using" => m.hud(Hud::Using, now),
             "music" | "music_wave" | "music_dots" => m.open(Page::Music, true, now),

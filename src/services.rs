@@ -22,7 +22,7 @@ pub static UI: AtomicIsize = AtomicIsize::new(0);
 pub fn wake() { let h = UI.load(Ordering::Relaxed); if h != 0 { unsafe { let _ = PostMessageW(Some(HWND(h as _)), WAKE, WPARAM(0), LPARAM(0)); } } }
 
 pub struct Track { pub title: String, pub artist: String, pub playing: bool, pub pos: f32, pub dur: f32, pub art: Option<Vec<u8>>, pub new: bool }
-pub enum News { Volume(f32, bool), Device, Music(Option<Track>), Update(crate::update::Found), Snap(crate::snap::Mail), Kit(crate::tools::Mail),
+pub enum News { Volume(f32, bool), Device, Music(Option<Track>), Update(crate::update::Found), Snap(crate::snap::Mail), Kit(crate::tools::Mail), Day(crate::day::Mail),
     /// The microphone was silenced or not; the brightness now, if any screen lets us; a message of another program with its picture; who uses the camera; a Bluetooth device.
     Mic(bool), Light(Option<f32>), Toast(noon::toast::Toast, Option<crate::gfx::Pixels>), Uses(Vec<noon::gear::Use>), Blue(crate::ears::Blue) }
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -314,6 +314,27 @@ pub fn language(id: u16) -> String {
     let n = locale(id, LOCALE_SNATIVELANGUAGENAME);
     let mut c = n.chars();
     c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+}
+
+/// The words that were copied last.
+pub fn pasted(h: HWND) -> Option<String> {
+    use windows::Win32::Foundation::HGLOBAL;
+    use windows::Win32::System::DataExchange::*;
+    use windows::Win32::System::Memory::*;
+    unsafe {
+        if !(0..5).any(|i| { if i > 0 { std::thread::sleep(Duration::from_millis(8)) } OpenClipboard(Some(h)).is_ok() }) { return None }
+        let s = GetClipboardData(13).ok().and_then(|m| {
+            let m = HGLOBAL(m.0);
+            let p = GlobalLock(m) as *const u16;
+            if p.is_null() { return None }
+            let n = (0..(GlobalSize(m) / 2).min(8000)).take_while(|i| *p.add(*i) != 0).count();
+            let s = String::from_utf16_lossy(std::slice::from_raw_parts(p, n));
+            let _ = GlobalUnlock(m);
+            Some(s)
+        });
+        let _ = CloseClipboard();
+        s
+    }
 }
 
 pub struct Now { pub h: u16, pub m: u16, pub s: u16, pub ms: u16, pub y: i32, pub mo: u16, pub d: u16 }

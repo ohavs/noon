@@ -420,6 +420,18 @@ impl Gfx {
     pub fn frame(&self, x: f32, y: f32, w: f32, h: f32, r: f32, line: f32, c: Rgba) {
         unsafe { self.dc.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: rect(x, y, w, h), radiusX: r, radiusY: r }, self.ink(c), line, None) }
     }
+    pub fn line(&self, a: (f32, f32), b: (f32, f32), w: f32, c: Rgba) { unsafe { self.dc.DrawLine(v2(a), v2(b), self.ink(c), w, &self.round) } }
+    /// A tile whose colour runs from one to another, down and a little to the left.
+    pub fn slope(&self, x: f32, y: f32, w: f32, h: f32, r: f32, a: Rgba, b: Rgba) {
+        let (sin, cos) = (20f32.to_radians().sin(), 20f32.to_radians().cos());
+        let (l, cx, cy) = ((w * sin + h * cos) / 2.0, x + w / 2.0, y + h / 2.0);
+        unsafe {
+            let all: &ID2D1RenderTarget = &self.dc;
+            let Ok(stops) = all.CreateGradientStopCollection(&[D2D1_GRADIENT_STOP { position: 0.0, color: color(a) }, D2D1_GRADIENT_STOP { position: 1.0, color: color(b) }], D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { return };
+            let Ok(br) = self.dc.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: v2((cx + sin * l, cy - cos * l)), endPoint: v2((cx - sin * l, cy + cos * l)) }, Some(&D2D1_BRUSH_PROPERTIES { opacity: self.alpha.clamp(0.0, 1.0), transform: Matrix3x2::identity() }), &stops) else { return };
+            if r <= 0.0 { self.dc.FillRectangle(&rect(x, y, w, h), &br) } else if let Ok(g) = self.geometry(&shape::tile(x, y, w, h, r)) { self.dc.FillGeometry(&g, &br, None) }
+        }
+    }
     pub fn tile(&self, x: f32, y: f32, w: f32, h: f32, r: f32, c: Rgba) { self.fill(&shape::tile(x, y, w, h, r), c) }
     pub fn dot(&self, x: f32, y: f32, r: f32, c: Rgba) { unsafe { self.dc.FillEllipse(&D2D1_ELLIPSE { point: v2((x, y)), radiusX: r, radiusY: r }, self.ink(c)) } }
     /// Progress ring inside a square of side `s`, clockwise from the top.
@@ -488,11 +500,14 @@ impl Gfx {
         }
     }
     /// Words over a few lines from the reading start of a box, `n` at most. What does not fit ends in dots.
-    pub fn block(&self, s: &str, x: f32, y: f32, w: f32, n: usize, size: f32, weight: u32, c: Rgba) {
+    pub fn block(&self, s: &str, x: f32, y: f32, w: f32, n: usize, size: f32, weight: u32, c: Rgba) { if let Some(l) = self.lines(s, w, n, size, weight) { unsafe { self.dc.DrawTextLayout(v2((x, y)), &l, self.ink(c), D2D1_DRAW_TEXT_OPTIONS_NONE) } } }
+    /// How many lines they take.
+    pub fn rows(&self, s: &str, w: f32, n: usize, size: f32, weight: u32) -> usize { let mut all = 0; if let Some(l) = self.lines(s, w, n, size, weight) { unsafe { let _ = l.GetLineMetrics(Some(&mut [DWRITE_LINE_METRICS::default(); 8]), &mut all); } } all as usize }
+    fn lines(&self, s: &str, w: f32, n: usize, size: f32, weight: u32) -> Option<IDWriteTextLayout> {
         // Its place among the other texts: no line is ever this wide.
         let key = (s.to_string(), (size * 10.0) as u32 * 10000 + weight, 100_000 + w as u32 * 20 + n as u32 * 2 + self.rtl as u32);
         let known = self.texts.borrow().get(&key).map(|l| l.0.clone());
-        let l = known.or_else(|| unsafe {
+        known.or_else(|| unsafe {
             let f = self.dev.ty.dwrite.CreateTextFormat(w!("Google Sans"), &self.dev.ty.fonts, DWRITE_FONT_WEIGHT(weight as i32), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("he-IL")).ok()?;
             let rtl = leans(s);
             f.SetWordWrapping(if n == 1 { DWRITE_WORD_WRAPPING_CHARACTER } else { DWRITE_WORD_WRAPPING_EMERGENCY_BREAK }).ok()?;
@@ -513,8 +528,7 @@ impl Gfx {
                 t.push(0x2026);
                 if end == 0 { return None }
             }
-        });
-        if let Some(l) = l { unsafe { self.dc.DrawTextLayout(v2((x, y)), &l, self.ink(c), D2D1_DRAW_TEXT_OPTIONS_NONE) } }
+        })
     }
     /// Breaks words into two lines where they fit. The second keeps the direction of the whole.
     pub fn split(&self, s: &str, size: f32, weight: u32, max: f32) -> (String, String) {
@@ -530,6 +544,16 @@ impl Gfx {
         let x = match at { At::Left => x, At::Mid => x - wd / 2.0, At::Right => x - wd };
         unsafe { self.dc.DrawTextLayout(v2((x, cy - l.GetMaxHeight() / 2.0)), &l, self.ink(c), D2D1_DRAW_TEXT_OPTIONS_CLIP) }
         wd
+    }
+    /// How far from the left of the words the place before the letter `at` is, counted as Windows does.
+    pub fn caret(&self, s: &str, size: f32, weight: u32, at: u32) -> f32 {
+        let Some((l, all)) = self.layout(s, size, weight, 4000.0) else { return 0.0 };
+        let (rtl, long) = (leans(s), s.encode_utf16().count() as u32);
+        if at == 0 || at >= long { return if rtl == (at == 0) { all } else { 0.0 } }
+        let (mut x, mut y, mut m) = (0.0, 0.0, DWRITE_HIT_TEST_METRICS::default());
+        if unsafe { l.HitTestTextPosition(at, false, &mut x, &mut y, &mut m) }.is_ok() { return x }
+        let part = self.width(&String::from_utf16_lossy(&s.encode_utf16().take(at as usize).collect::<Vec<_>>()), size, weight);
+        if rtl { all - part } else { part }
     }
     pub fn width(&self, s: &str, size: f32, weight: u32) -> f32 { self.layout(s, size, weight, 4000.0).map_or(0.0, |l| l.1) }
 

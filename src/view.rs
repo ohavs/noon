@@ -5,10 +5,11 @@ use noon::motion::*;
 use noon::shape;
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 
+pub mod day;
 pub mod kit;
 
 pub const W: f32 = 920.0;
-pub const H: f32 = 360.0;
+pub const H: f32 = 400.0;
 pub const TIMER: Rgba = hex(0xff7f5c, 1.0);
 const GREEN: Rgba = hex(0x5fd08a, 1.0);
 const RED: Rgba = hex(0xff6b57, 1.0);
@@ -24,7 +25,13 @@ pub enum Act { Go(Page), Play, Next, Prev, Seek, Timer, Mode(u8), Ruler, Update,
     /// Something copied: put it where the user writes, pin it; which kind to show, and the words to look for.
     Paste(u8), Pin(u8), Of(u8), Find,
     /// How loud a program is, silence it, and where all sound goes.
-    Level(u8), Quiet(u8), Out(u8) }
+    Level(u8), Quiet(u8), Out(u8),
+    /// A page, by what the first one shows of it; the way to connect what it needs.
+    Tile(Page), Connect(Page),
+    /// Another month, a day, and the other way to see them; a line of the open page; a meeting to go to, there or as it is said.
+    Month(i8), Day(i32), Week, Row(u8), Join(u16), Attend,
+    /// To write something to do, do it, and take it away; and what a reminder is answered with.
+    Write, Check(u8), Erase(u8), Did, Wait }
 #[derive(Clone, Copy)]
 pub struct Hit { pub x: f32, pub y: f32, pub w: f32, pub h: f32, pub act: Act }
 
@@ -64,6 +71,10 @@ impl Data {
             View::Page(Page::Focus) | View::Rest(Rest::Timer) | View::Hud(Hud::TimerDone) => TIMER,
             View::Hud(Hud::LowBattery) => RED,
             View::Hud(Hud::Light) => hex(0xffd38a, 1.0),
+            View::Page(Page::Cal) | View::Hud(Hud::Meet) => day::SUN,
+            View::Hud(Hud::Mind) => hex(0xffd56b, 1.0),
+            View::Hud(Hud::Wet) | View::Page(Page::Sky) => hex(0x8fc3ff, 1.0),
+            View::Page(Page::Todo) => GREEN,
             View::Hud(Hud::Drop) | View::Page(Page::Shelf | Page::Clips) => hex(0x8fb4ff, 1.0),
             View::Hud(_) => GREEN,
             _ => self.media.as_ref().map_or(hex(0x8fb4ff, 1.0), |m| m.tint),
@@ -164,7 +175,7 @@ impl Ctx<'_> {
     }
     /// The sign and the name of a page.
     fn label(&self, p: Page) -> (&'static str, &'static str) {
-        let (icon, he, en) = match p { Page::Home => ("house", "בית", "Home"), Page::Music => ("music", "מוזיקה", "Music"), Page::Focus => ("timer", "מיקוד", "Focus"), Page::Shelf => ("archive", "קבצים", "Files"), Page::Clips => ("clipboard-list", "העתקות", "Copied"), Page::Sound => ("volume-2", "צליל", "Sound") };
+        let (icon, he, en) = match p { Page::Home => ("house", "בית", "Home"), Page::Music => ("music", "מוזיקה", "Music"), Page::Focus => ("timer", "מיקוד", "Focus"), Page::Cal => ("calendar-days", "יומן", "Calendar"), Page::Todo => ("list-todo", "משימות", "Tasks"), Page::Sky => ("cloud-sun", "מזג אוויר", "Weather"), Page::Shelf => ("archive", "קבצים", "Files"), Page::Clips => ("clipboard-list", "העתקות", "Copied"), Page::Sound => ("volume-2", "צליל", "Sound") };
         (icon, if self.m.rtl { he } else { en })
     }
     fn header(&mut self) {
@@ -178,8 +189,9 @@ impl Ctx<'_> {
             let w = 32.0 + on * (tw + 5.0);
             let x = self.x(a, w);
             let hot = self.d.hover == Some(Act::Go(p));
-            self.g.bar(x, 11.0, w, 28.0, 14.0, white(0.13 * on.clamp(0.0, 1.0)));
-            let c = if on > 0.5 || hot { WHITE } else { MUTE };
+            let sky = self.v == View::Page(Page::Sky) && self.d.kit.diary.sky.is_some() && self.d.kit.diary.place.is_some();
+            self.g.bar(x, 11.0, w, 28.0, 14.0, if sky { hex(0x000000, 0.24 * on.clamp(0.0, 1.0)) } else { white(0.13 * on.clamp(0.0, 1.0)) });
+            let c = if on > 0.5 || hot { WHITE } else if sky { white(0.85) } else { MUTE };
             self.g.icon(icon, self.x(a + 8.5, 15.0), 17.5, 15.0, c, false);
             if on > 0.15 { self.start(label, a + 29.5, 25.0, 12.5, 600, fade(c, ((on - 0.15) / 0.85).clamp(0.0, 1.0)), tw * on.min(1.0) + 1.0); }
             self.hit(x, 8.0, w, 34.0, Act::Go(p));
@@ -187,66 +199,39 @@ impl Ctx<'_> {
         }
         // Those pages have buttons of their own there.
         if let View::Page(p) = self.v && p.tool().is_some() { return }
-        if self.d.update.is_some() {
-            let label = if self.m.rtl { "עדכון" } else { "Update" };
-            let w = self.g.width(label, 12.5, 600) + 38.0;
-            let x = self.x(a + 6.0, w);
+        // What does not fit any more is left out: the date first, then the word, the battery, and the clock last.
+        let (name, small) = (if self.m.rtl { "עדכון" } else { "Update" }, 36.0);
+        let (long, clock) = (self.g.width(name, 12.5, 600) + 44.0, self.g.width(&self.d.clock, 13.0, 600) + 24.0);
+        let battery = if self.d.battery.is_some() { 35.0 } else { 0.0 };
+        let shots = if self.d.shots.is_empty() { 0.0 } else { 48.0 };
+        let new = if self.d.update.is_none() { 0.0 } else if a + long + shots + clock + battery < self.w { long } else { small };
+        a += 6.0;
+        if new > 0.0 {
+            let w = new - 6.0;
+            let x = self.x(a, w);
             self.g.bar(x, 11.0, w, 28.0, 14.0, fade(GREEN, if self.d.hover == Some(Act::Update) { 0.34 } else { 0.2 }));
-            self.g.icon("download", self.x(a + 15.0, 14.0), 18.0, 14.0, GREEN, false);
-            self.start(label, a + 34.0, 25.0, 12.5, 600, GREEN, w);
+            self.g.icon("download", self.x(a + if new > small { 9.0 } else { 8.0 }, 14.0), 18.0, 14.0, GREEN, false);
+            if new > small { self.start(name, a + 28.0, 25.0, 12.5, 600, GREEN, w); }
             self.hit(x, 8.0, w, 34.0, Act::Update);
+            a += new;
         }
         if let Some(s) = self.d.shots.last() {
             let (over, w) = (self.d.hover == Some(Act::Shots), 34.0);
-            let x = self.x(a + if self.d.update.is_some() { self.g.width(if self.m.rtl { "עדכון" } else { "Update" }, 12.5, 600) + 54.0 } else { 8.0 }, w);
+            let x = self.x(a + 2.0, w);
             if let Some(b) = &s.art { self.g.photo(b, x, 13.5, w, 23.0, 6.0) }
             self.g.frame(x + 0.6, 14.1, w - 1.2, 21.8, 5.6, 1.2, white(if over { 0.9 } else { 0.35 }));
             self.hit(x - 5.0, 8.0, w + 10.0, 34.0, Act::Shots);
+            a += shots;
         }
         let mut e = 20.0;
-        if self.d.battery.is_some() { self.battery(if self.m.rtl { e } else { self.w - e - 25.0 }, 19.0, INK); e += 35.0 }
+        if a + clock > self.w { return }
+        if battery > 0.0 && a + clock + battery < self.w { self.battery(if self.m.rtl { e } else { self.w - e - 25.0 }, 19.0, INK); e += 35.0 }
         e += self.end(&self.d.clock, e, 24.0, 13.0, 600, INK) + 10.0;
-        // On the narrow page there is not always room for it.
-        let more = if self.d.update.is_some() { 100.0 } else { 0.0 } + if self.d.shots.is_empty() { 0.0 } else { 50.0 };
-        if a + more + e + self.g.width(&self.d.date, 13.0, 500) < self.w { self.end(&self.d.date, e, 24.0, 13.0, 500, MUTE); }
+        if a + e + self.g.width(&self.d.date, 13.0, 500) + 6.0 < self.w { self.end(&self.d.date, e, 24.0, 13.0, 500, MUTE); }
     }
-    fn sep(&mut self, a: f32) { let x = self.x(a, 1.0); self.piece(How::Glow, x, 130.0, |c| c.g.bar(x, 55.0, 1.0, 151.0, 0.0, white(0.11))) }
+    /// How far the signs of the pages reach.
+    fn signs(&self) -> f32 { self.m.pages().fold(12.0, |a, p| a + 34.0 + if View::Page(p) == self.v { self.g.width(self.label(p).1, 12.5, 600) + 5.0 } else { 0.0 }) }
 
-    fn home(&mut self) {
-        let s = self.m.slot(self.v, Shared::Cover).unwrap();
-        if self.d.media.is_some() { self.halo(s) }
-        let x = self.x(147.0, 128.0);
-        self.piece(How::Rise, x + 64.0, 130.0, |c| match &c.d.media {
-            Some(m) => {
-                c.start(&m.title, 147.0, 90.5, 16.0, 700, INK, 130.0);
-                c.start(&m.artist, 147.0, 110.0, 13.0, 400, MUTE, 130.0);
-                c.progress(x, 128.8, 128.0);
-                c.transport(x + 64.0, 165.8, false);
-            }
-            None => {
-                c.start(if c.m.rtl { "שקט כאן" } else { "All quiet" }, 147.0, 120.0, 16.0, 700, INK, 130.0);
-                c.start(if c.m.rtl { "הפעל מוזיקה" } else { "Play something" }, 147.0, 141.0, 13.0, 400, MUTE, 130.0);
-            }
-        });
-        self.sep(293.2);
-        self.piece(How::Rise, self.x(400.0, 0.0), 130.0, |c| {
-            c.start(&c.d.weekday, 312.0, 80.0, 14.0, 700, hex(0xff8a78, 1.0), 190.0);
-            c.start(&c.d.day, 311.0, 124.0, 60.0, 700, INK, 190.0);
-            c.start(&c.d.month, 312.0, 168.0, 14.0, 600, INK, 190.0);
-            c.start(&c.d.hebrew, 312.0, 189.0, 13.0, 400, MUTE, 190.0);
-        });
-        self.sep(516.8);
-        let x = self.x(546.0, 74.0);
-        self.piece(How::Rise, x + 37.0, 130.0, |c| {
-            let (f, t, col, label) = match c.d.battery {
-                Some((v, ch)) => (v as f32 / 100.0, v.to_string(), if v <= 20 && !ch { RED } else { GREEN }, if ch { if c.m.rtl { "בטעינה" } else { "Charging" } } else if c.m.rtl { "סוללה" } else { "Battery" }),
-                None => (c.d.volume, format!("{:.0}", c.d.volume * 100.0), hex(0x6aa8ff, 1.0), if c.m.rtl { "ווליום" } else { "Volume" }),
-            };
-            c.g.ring(x, 82.0, 74.0, f, 6.0, col, white(0.14));
-            c.g.text(&t, x + 37.0, 119.0, 21.0, 700, INK, At::Mid, 70.0);
-            c.g.text(label, x + 37.0, 176.0, 13.0, 400, MUTE, At::Mid, 90.0);
-        });
-    }
     fn music(&mut self) {
         let s = self.m.slot(self.v, Shared::Cover).unwrap();
         if self.d.media.is_some() { self.halo(s) }
@@ -518,6 +503,9 @@ impl Ctx<'_> {
             Hud::Shot => self.shots(),
             Hud::Drop => self.drop_here(),
             Hud::Toast => self.toast(),
+            Hud::Meet => self.meet(),
+            Hud::Mind => self.mind(),
+            Hud::Wet => self.wet(),
             Hud::Blue => self.blue(),
             Hud::Light => {
                 let (x, v) = (self.x(18.0, 20.0), self.d.light.v.clamp(0.0, 1.0));
@@ -644,7 +632,7 @@ impl Ctx<'_> {
         match self.v {
             View::Page(p) => {
                 if self.m.from_rest && self.out.is_none() { let w = self.w; self.piece(How::Rise, w / 2.0, 25.0, |c| c.header()) } else if self.out.is_none() || !self.m.is_open() { self.header() }
-                match p { Page::Home => self.home(), Page::Music => self.music(), Page::Focus => self.focus(), Page::Shelf => self.shelf(), Page::Clips => self.clips(), Page::Sound => self.sound() }
+                match p { Page::Home => self.home(), Page::Music => self.music(), Page::Focus => self.focus(), Page::Cal => self.calendar(), Page::Todo => self.tasks(), Page::Sky => self.forecast(), Page::Shelf => self.shelf(), Page::Clips => self.clips(), Page::Sound => self.sound() }
             }
             View::Rest(r) => self.rest(r),
             View::Hud(h) => self.hud(h),
@@ -674,7 +662,9 @@ pub fn content(g: &mut Gfx, m: &Model, d: &Data, now: f64, scale: f32, hits: &mu
         g.set(zoom);
         let a = SOFT.at(progress(now, m.born, 0.0, 0.5)).min(1.0);
         g.alpha = if m.from_rest { a } else { 1.0 };
-        g.glow(if m.rtl { W * 0.76 } else { W * 0.24 }, -36.0, 420.0, 210.0, fade(d.tint(m.view), 0.24));
+        let sky = m.view == View::Page(Page::Sky);
+        if sky || matches!(m.old, Some((View::Page(Page::Sky), _))) { let p = m.old.map_or(1.0, |o| progress(now, o.1, 0.0, 0.34)); let k = if sky { if m.from_rest { a } else { p } } else { 1.0 - p }; day::behind(g, m, d, now, k); }
+        if !sky { g.glow(if m.rtl { W * 0.76 } else { W * 0.24 }, -36.0, 420.0, 210.0, fade(d.tint(m.view), 0.24)) }
         g.alpha = 1.0;
     }
     // What is leaving.

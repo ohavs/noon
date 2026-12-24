@@ -152,6 +152,8 @@ pub struct Model {
     pub dot: bool, pub p: Spring,
     /// The pages in the row of signs, in their order; how large those that grow are now; and whether the open one is being written in: then it stays.
     pub row: Vec<Page>, pub tiles: Tiles, pub grown: [(f32, f32); GROWS], pub held: bool,
+    /// Always begins at the first page.
+    pub home: bool,
     /// The page to come back to, after one that was opened for a moment.
     back: Option<Page>,
     up: Option<f64>,
@@ -167,7 +169,7 @@ impl Model {
             w: Spring::new(184.0), h: Spring::new(0.0), r: Spring::new(10.0), e: Spring::new(10.0), y: Spring::new(0.0), b: Spring::new(0.0), o: Spring::new(0.0),
             view: View::Rest(Rest::Idle), born: -9.0, dir: 0.0, from_rest: false, old: None, fly: [None; 2],
             page: Page::Home, prev_page: None, rest: Rest::Idle, split: false, pill: false, rtl, hidden: false, calm: false,
-            inside: false, drag: false, turned: -9.0, tuck: Tuck::Full, by_click: false, stay: 1.0, shots: 470.0, toast: (470.0, 88.0), blue: (360.0, 82.0), using: 340.0, band: 0.0, dot: false, p: Spring::new(0.0), row: vec![Page::Home, Page::Music, Page::Focus], tiles: Tiles::default(), grown: [(620.0, 176.0); GROWS], held: false, back: None, up: None, pinned: false, open_at: None, close_at: None, hud_until: None,
+            inside: false, drag: false, turned: -9.0, tuck: Tuck::Full, by_click: false, stay: 1.0, shots: 470.0, toast: (470.0, 88.0), blue: (360.0, 82.0), using: 340.0, band: 0.0, dot: false, p: Spring::new(0.0), row: vec![Page::Home, Page::Music, Page::Focus], tiles: Tiles::default(), grown: [(620.0, 176.0); GROWS], held: false, home: false, back: None, up: None, pinned: false, open_at: None, close_at: None, hud_until: None,
         };
         m.aim();
         m
@@ -306,6 +308,7 @@ impl Model {
         (self.hud_until, self.open_at, self.close_at) = (None, None, None);
         (self.pinned, self.held) = (false, false);
         if let Some(p) = self.back.take() { self.page = p }
+        if self.home { self.page = Page::Home }
         self.show(View::Rest(self.rest), now);
         self.aim();
     }
@@ -376,6 +379,8 @@ impl Model {
             if self.is_open() { if !self.pinned && !self.held { self.close_at = Some(now + if now - self.turned < 1.2 { 2.4 } else { 0.26 }) } } else { self.aim() }
         }
     }
+    /// Opened from the keyboard, but the mouse may close it from here on.
+    pub fn free(&mut self) { self.pinned = false }
     /// Closes then, unless the mouse comes to it.
     pub fn leave(&mut self, at: f64) { if !self.inside { self.close_at = Some(at) } }
     pub fn click_outside(&mut self, now: f64) { if self.is_open() && !self.drag { self.inside = false; self.close(now) } }

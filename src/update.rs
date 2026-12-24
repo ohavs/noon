@@ -24,7 +24,9 @@ impl Drop for Handle { fn drop(&mut self) { unsafe { let _ = WinHttpCloseHandle(
 fn open(h: *mut core::ffi::c_void) -> Result<Handle, String> { if h.is_null() { Err(windows::core::Error::from_thread().to_string()) } else { Ok(Handle(h)) } }
 
 /// A plain GET. Follows redirects, never from a safe address to an unsafe one, and stops at `max` bytes.
-pub fn get(url: &str, max: usize) -> Result<Vec<u8>, String> {
+pub fn get(url: &str, max: usize) -> Result<Vec<u8>, String> { let mut all = Vec::new(); pull(url, max, &mut |b| all.extend_from_slice(b))?; Ok(all) }
+/// The same, handed over piece by piece. Returns how many bytes there were.
+pub fn pull(url: &str, max: usize, take: &mut dyn FnMut(&[u8])) -> Result<usize, String> {
     let (safe, rest) = match (url.strip_prefix("https://"), url.strip_prefix("http://")) { (Some(r), _) => (true, r), (_, Some(r)) if cfg!(debug_assertions) => (false, r), _ => return Err("not a safe address".into()) };
     let (host, path) = rest.split_once('/').ok_or("no path")?;
     let (host, port) = match host.split_once(':') { Some((h, p)) => (h, p.parse().map_err(|_| "port")?), None => (host, if safe { 443 } else { 80 }) };
@@ -34,19 +36,22 @@ pub fn get(url: &str, max: usize) -> Result<Vec<u8>, String> {
         let c = open(WinHttpConnect(s.0, &HSTRING::from(host), port, 0))?;
         let r = open(WinHttpOpenRequest(c.0, w!("GET"), &HSTRING::from(format!("/{path}")), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), if safe { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) }))?;
         let no = |e: windows::core::Error| e.to_string();
+        // Packed on the way it is a tenth of the size. Where Windows cannot, it comes as it is.
+        let _ = WinHttpSetOption(Some(r.0), WINHTTP_OPTION_DECOMPRESSION, Some(&(WINHTTP_DECOMPRESSION_FLAG_GZIP | WINHTTP_DECOMPRESSION_FLAG_DEFLATE).to_ne_bytes()));
         WinHttpSendRequest(r.0, None, None, 0, 0, 0).map_err(no)?;
         WinHttpReceiveResponse(r.0, std::ptr::null_mut()).map_err(no)?;
         let (mut code, mut n, mut i) = (0u32, 4u32, 0u32);
         WinHttpQueryHeaders(r.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, PCWSTR::null(), Some((&mut code as *mut u32).cast()), &mut n, &mut i).map_err(no)?;
         if code != 200 { return Err(format!("the server answered {code}")) }
-        let mut all = Vec::new();
+        let mut all = 0;
         let mut b = vec![0u8; 65536];
         loop {
             let mut n = 0u32;
             WinHttpReadData(r.0, b.as_mut_ptr().cast(), b.len() as u32, &mut n).map_err(no)?;
             if n == 0 { return Ok(all) }
-            all.extend_from_slice(&b[..n as usize]);
-            if all.len() > max { return Err("larger than announced".into()) }
+            all += n as usize;
+            if all > max { return Err("larger than announced".into()) }
+            take(&b[..n as usize]);
         }
     }
 }

@@ -18,11 +18,12 @@ pub struct Kit {
     pub clips: Vec<Copied>, pub shown: Vec<usize>, pub kind: u8, pub find: String, pub typing: bool, pub sel: usize, pub time: i64,
     pub voices: Vec<Voice>, pub signs: Vec<(String, Option<ID2D1Bitmap1>)>, pub outs: Vec<Out>,
     /// How far the open page is moved up; whether what is dragged is over the zone; what has been read from the disk.
-    pub scroll: Spring, pub over: bool, pub ready: [bool; 3],
+    pub scroll: Spring, pub over: bool, pub ready: [bool; 3], pub mixer: bool,
     /// How many there were the last time, so that a page has its height before it was read.
     pub many: [usize; 3],
+    pub diary: day::Diary,
 }
-impl Default for Kit { fn default() -> Self { Self { files: vec![], list: false, fresh: 0, clips: vec![], shown: vec![], kind: 0, find: String::new(), typing: false, sel: 0, time: 0, voices: vec![], signs: vec![], outs: vec![], scroll: Spring::new(0.0), over: false, ready: [false; 3], many: [0; 3] } } }
+impl Default for Kit { fn default() -> Self { Self { files: vec![], list: false, fresh: 0, clips: vec![], shown: vec![], kind: 0, find: String::new(), typing: false, sel: 0, time: 0, voices: vec![], signs: vec![], outs: vec![], scroll: Spring::new(0.0), over: false, ready: [false; 3], mixer: true, many: [0; 3], diary: Default::default() } } }
 
 const TOP: f32 = 54.0;
 const PAD: f32 = 18.0;
@@ -42,18 +43,19 @@ impl Kit {
     /// The card is another one now: what was drawn with the old one is of no use, and is read again.
     pub fn lose(&mut self) { for f in &mut self.files { f.art = None } for c in &mut self.clips { c.art = None } self.signs.clear(); self.ready = [false; 3] }
     pub fn sift(&mut self) { self.shown = Copies::shown(self.clips.iter().map(|c| &c.c), self.kind, &self.find); self.sel = self.sel.min(self.shown.len().saturating_sub(1)) }
-    /// How high each of the three pages is.
-    pub fn tall(&self) -> [f32; 3] {
+    /// How large each of the pages is that have as much on them as there is.
+    pub fn sizes(&self) -> [(f32, f32); GROWS] { let ([a, b, c], [d, e, f]) = (self.tall(), self.diary.sizes()); [(620.0, a), (620.0, b), (620.0, c), d, e, f] }
+    fn tall(&self) -> [f32; 3] {
         let [f, c, v] = self.many;
         let files = if !self.list || f == 0 { if f > 4 { SEEN + 16.0 } else { CARD + 18.0 } } else { LINE * f.clamp(2, 5) as f32 + 14.0 };
         [TOP + files, TOP + if c > 4 { SEEN + 16.0 } else { CARD + 18.0 }, TOP + if v == 0 { 74.0 } else { ROW * v.min(5) as f32 + 12.0 }]
     }
     fn long(&self, p: Page) -> f32 {
         let cards = |n: usize| (n.div_ceil(4) as f32 * (CARD + GAP) - GAP).max(0.0);
-        match p { Page::Shelf if self.list => self.files.len() as f32 * LINE, Page::Shelf => cards(self.files.len()), Page::Clips => cards(self.shown.len()), _ => self.voices.len() as f32 * ROW }
+        match p { Page::Shelf if self.list => self.files.len() as f32 * LINE, Page::Shelf => cards(self.files.len()), Page::Clips => cards(self.shown.len()), Page::Cal | Page::Todo | Page::Sky => self.diary.long(p), _ => self.voices.len() as f32 * ROW }
     }
     /// How far the page can be moved.
-    pub fn limit(&self, p: Page) -> f32 { let Some(i) = p.tool() else { return 0.0 }; (self.long(p) - (self.tall()[i] - TOP - if i == 2 { 12.0 } else if self.list && i == 0 { 14.0 } else { 16.0 })).max(0.0) }
+    pub fn limit(&self, p: Page) -> f32 { let Some(i) = p.tool() else { return 0.0 }; if i > 2 { return (self.long(p) - (self.sizes()[i].1 - top(p) - 14.0)).max(0.0) } (self.long(p) - (self.tall()[i] - TOP - if i == 2 { 12.0 } else if self.list && i == 0 { 14.0 } else { 16.0 })).max(0.0) }
     /// Moves so that the chosen copy is seen.
     pub fn follow(&mut self) {
         let y = (self.sel / 4) as f32 * (CARD + GAP);
@@ -64,6 +66,9 @@ impl Kit {
     }
     pub fn wheel(&mut self, p: Page, by: f32) { let to = (self.scroll.t - by * 76.0).clamp(0.0, self.limit(p)); self.scroll.tune(0.30, 1.0); self.scroll.to(to) }
 }
+
+/// Where what moves on a page begins.
+fn top(p: Page) -> f32 { if p == Page::Todo { day::UNDER } else { TOP } }
 
 /// The sheet that stands for a file, `h` high.
 pub fn doc(g: &mut Gfx, x: f32, y: f32, h: f32, path: &str, dir: bool, a: f32) {
@@ -78,9 +83,9 @@ pub fn doc(g: &mut Gfx, x: f32, y: f32, h: f32, path: &str, dir: bool, a: f32) {
 
 impl Ctx<'_> {
     /// Where the pages that can be left out keep their buttons: the far end of the first line. Returns the left edge of something `w` wide.
-    fn far(&self, a: f32, w: f32) -> f32 { self.x(self.w - a - w, w) }
+    pub(super) fn far(&self, a: f32, w: f32) -> f32 { self.x(self.w - a - w, w) }
     /// A round button there, or on a card.
-    fn round(&mut self, icon: &'static str, cx: f32, cy: f32, s: f32, act: Act, on: bool) {
+    pub(super) fn round(&mut self, icon: &'static str, cx: f32, cy: f32, s: f32, act: Act, on: bool) {
         let over = self.d.hover == Some(act);
         let k = if self.d.down == Some(act) { 0.92 } else { 1.0 };
         self.g.dot(cx, cy, s / 2.0 * k, if on { WHITE } else if s < 30.0 { hex(if over { 0x464b59 } else { 0x2a2d36 }, 1.0) } else { white(if over { 0.17 } else { 0.09 }) });
@@ -103,29 +108,43 @@ impl Ctx<'_> {
         }
         all
     }
+    /// What kinds of copies there are to choose from, by their signs.
+    fn kinds(&mut self, a: f32, now: u8) {
+        let (one, all) = (33.0, 5.0 * 33.0 + 6.0);
+        let x0 = self.far(a, all);
+        self.g.bar(x0, 10.0, all, 30.0, 15.0, white(0.09));
+        for (i, icon) in ["layout-grid", "type", "globe", "palette", "image"].into_iter().enumerate() {
+            let (b, act, on) = (3.0 + i as f32 * one, Act::Of(i as u8), now == i as u8);
+            let x = if self.m.rtl { x0 + all - b - one } else { x0 + b };
+            if on { self.g.bar(x, 13.0, one, 24.0, 12.0, WHITE) } else if self.d.hover == Some(act) { self.g.bar(x, 13.0, one, 24.0, 12.0, white(0.08)) }
+            self.g.icon(icon, x + one / 2.0 - 7.5, 17.5, 15.0, if on { hex(0x0c0d11, 1.0) } else { hex(0xc3c6cf, 1.0) }, false);
+            self.hit(x, 6.0, one, 38.0, act);
+        }
+    }
     /// How low the page goes.
     fn floor(&self) -> f32 { self.m.size(self.v).1 - 12.0 }
     /// Something that moves with the page, and is felt only where it is seen.
-    fn felt(&mut self, x: f32, y: f32, w: f32, h: f32, act: Act) { let (t, b) = (y.max(TOP - 4.0), (y + h).min(self.floor() + 4.0)); if b > t { self.hit(x, t, w, b - t, act) } }
+    fn top(&self) -> f32 { if let View::Page(p) = self.v { top(p) } else { TOP } }
+    pub(super) fn felt(&mut self, x: f32, y: f32, w: f32, h: f32, act: Act) { let (t, b) = (y.max(self.top() - 4.0), (y + h).min(self.floor() + 4.0)); if b > t { self.hit(x, t, w, b - t, act) } }
     /// Draws one row or card of a page that can be moved. What lies outside is left out.
-    fn moved(&mut self, how: How, x: f32, y: f32, w: f32, h: f32, f: impl FnOnce(&mut Self, f32)) {
-        let (y, end) = (y - self.d.kit.scroll.v, self.floor());
-        if y + h < TOP - 4.0 || y > end + 4.0 { return }
+    pub(super) fn moved(&mut self, how: How, x: f32, y: f32, w: f32, h: f32, f: impl FnOnce(&mut Self, f32)) {
+        let (y, end, top) = (y - self.d.kit.scroll.v, self.floor(), self.top());
+        if y + h < top - 4.0 || y > end + 4.0 { return }
         self.piece(how, x + w / 2.0, y + h / 2.0, |c| {
             // Only where something is cut, since cutting is not free.
-            let cut = y < TOP - 4.0 || y + h > end + 4.0;
-            if cut { c.g.push(x - 12.0, TOP - 4.0, w + 24.0, end + 8.0 - TOP) }
+            let cut = y < top - 4.0 || y + h > end + 4.0;
+            if cut { c.g.push(x - 12.0, top - 4.0, w + 24.0, end + 8.0 - top) }
             f(c, y);
             if cut { c.g.pop() }
         });
     }
-    fn slider(&mut self, p: Page) {
+    pub(super) fn slider(&mut self, p: Page) {
         let (limit, long) = (self.d.kit.limit(p), self.d.kit.long(p));
         if limit <= 0.5 { return }
-        let view = self.floor() - TOP;
+        let (top, view) = (top(p), self.floor() - top(p));
         let l = (view * view / long).max(24.0);
         let x = self.far(6.0, 4.0);
-        self.g.bar(x, TOP + (view - l) * (self.d.kit.scroll.v / limit).clamp(0.0, 1.0), 4.0, l, 2.0, white(0.22));
+        self.g.bar(x, top + (view - l) * (self.d.kit.scroll.v / limit).clamp(0.0, 1.0), 4.0, l, 2.0, white(0.22));
     }
     /// Said in the middle of a page with nothing on it.
     fn none(&mut self, icon: &'static str, words: &str) {
@@ -220,12 +239,17 @@ impl Ctx<'_> {
         // Words to look for.
         let (typing, now) = (k.typing, k.kind);
         let large = typing || !k.find.is_empty();
-        let w = if large { 196.0 } else { 88.0 };
+        let of = if rtl { ["הכול", "טקסט", "קישורים", "צבעים", "תמונות"] } else { ["All", "Text", "Links", "Colours", "Pictures"] };
+        // With many pages there is no room for the words: then their signs say it.
+        let words: f32 = of.iter().map(|o| self.g.width(o, 13.0, 600) + 19.0).sum::<f32>() + 6.0;
+        let tight = self.signs() + words + 88.0 + 32.0 > self.w;
+        let w = if large { if tight && now > 0 { 150.0 } else { 196.0 } } else if tight { 34.0 } else { 88.0 };
         let x = self.far(16.0, w);
         self.piece(How::Rise, x + w / 2.0, 25.0, |c| {
             c.g.bar(x, 10.0, w, 30.0, 15.0, white(if typing || c.d.hover == Some(Act::Find) { 0.15 } else { 0.09 }));
             if typing { c.g.frame(x + 0.8, 10.8, w - 1.6, 28.4, 14.2, 1.6, hex(0xff9a62, 1.0)) }
-            c.g.icon("search", if rtl { x + w - 25.0 } else { x + 11.0 }, 18.0, 14.0, MUTE, false);
+            c.g.icon("search", if w < 40.0 { x + 10.0 } else if rtl { x + w - 25.0 } else { x + 11.0 }, 18.0, 14.0, MUTE, false);
+            if w < 40.0 { return c.hit(x - 3.0, 6.0, w + 6.0, 38.0, Act::Find) }
             let (tx, at, room) = (if rtl { x + w - 31.0 } else { x + 31.0 }, if rtl { At::Right } else { At::Left }, w - 44.0);
             let f = &c.d.kit.find;
             // The end of what is written is what one wants to see.
@@ -235,10 +259,9 @@ impl Ctx<'_> {
             if typing { c.g.bar(if rtl { tx - l - 3.0 } else { tx + l + 1.0 }, 17.5, 1.6, 15.0, 0.8, WHITE) }
             c.hit(x, 6.0, w, 38.0, Act::Find);
         });
-        let of = if rtl { ["הכול", "טקסט", "קישורים", "צבעים", "תמונות"] } else { ["All", "Text", "Links", "Colours", "Pictures"] };
         // While words are looked for they have the room, and only a chosen kind stays beside them.
         let of: Vec<_> = (0..5u8).filter(|i| !large || *i == now && now > 0).map(|i| (of[i as usize], if large { Act::Of(0) } else { Act::Of(i) }, now == i)).collect();
-        if !of.is_empty() { self.piece(How::Rise, self.w / 2.0, 25.0, |c| { c.segment(16.0 + w + 8.0, &of); }) }
+        if tight && !large { self.piece(How::Rise, self.w / 2.0, 25.0, |c| c.kinds(16.0 + w + 8.0, now)) } else if !of.is_empty() { self.piece(How::Rise, self.w / 2.0, 25.0, |c| { c.segment(16.0 + w + 8.0, &of); }) }
         if self.d.kit.shown.is_empty() { return self.none("search", if rtl { "אין העתקה כזאת" } else { "Nothing like that here" }) }
         for i in 0..self.d.kit.shown.len() { self.copied(i) }
         self.slider(Page::Clips);
@@ -280,8 +303,7 @@ impl Ctx<'_> {
         if !k.ready[2] && k.voices.is_empty() { return }
         // Where it goes. All of them by name if there is room, or else only the one it goes to.
         let long = |s: &Self, o: &Out| s.g.width(&o.name, 13.0, 600).min(120.0);
-        let mut a = 12.0;
-        for p in self.m.pages() { a += 34.0 + if View::Page(p) == self.v { self.g.width(self.label(p).1, 12.5, 600) + 5.0 } else { 0.0 } }
+        let a = self.signs();
         let all: f32 = k.outs.iter().map(|o| long(self, o) + 45.0).sum::<f32>() + 6.0;
         let named = all <= self.w - a - 30.0;
         let ws: Vec<f32> = k.outs.iter().map(|o| if named || o.on { long(self, o) + 45.0 } else { 36.0 }).collect();

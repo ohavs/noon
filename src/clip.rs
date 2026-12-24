@@ -38,7 +38,7 @@ fn named(n: PCWSTR) -> u32 { unsafe { RegisterClipboardFormatW(n) } }
 pub fn ours() -> u32 { named(w!("Noon")) }
 fn now() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64) }
 
-fn crypt(b: &[u8], seal: bool) -> Option<Vec<u8>> {
+pub fn crypt(b: &[u8], seal: bool) -> Option<Vec<u8>> {
     unsafe {
         let from = CRYPT_INTEGER_BLOB { cbData: b.len() as u32, pbData: b.as_ptr().cast_mut() };
         let mut to = CRYPT_INTEGER_BLOB::default();

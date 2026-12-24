@@ -28,6 +28,8 @@ pub enum Mail { Files(Vec<Found>), Landed(Vec<String>), Clips(Vec<(Copy, Option<
     Copied(usize), Gone,
     Voices(Vec<Voice>, Vec<Out>), Sign(String, Option<Pixels>) }
 
+/// Which of the three it is. The other pages are not from here.
+fn own(p: Page) -> Option<usize> { p.tool().filter(|i| *i < 3) }
 fn list() -> Stash { Stash::read(&std::fs::read_to_string(folder().join("shelf.txt")).unwrap_or_default()) }
 fn write(s: &Stash) { crate::app::keep("shelf.txt", &s.text()) }
 fn aside(post: Post, f: impl FnOnce() -> Mail + Send + 'static) {
@@ -180,7 +182,7 @@ impl Tools {
         n.d.kit.many[i] = many;
         if i == 0 { n.d.kit.fresh = 0 }
         n.size_up();
-        if let View::Page(p) = n.m.view && p.tool() == Some(i) { let most = n.d.kit.limit(p); if n.d.kit.scroll.t > most { n.d.kit.scroll.to(most) } n.again() }
+        if let View::Page(p) = n.m.view && own(p) == Some(i) { let most = n.d.kit.limit(p); if n.d.kit.scroll.t > most { n.d.kit.scroll.to(most) } n.again() }
     }
     /// Files are pulled off the shelf: one, or all that are still there.
     fn carry(&mut self, n: &mut Notch, a: Act) {
@@ -195,7 +197,7 @@ impl Tools {
         n.here();
     }
     fn load(&mut self, n: &mut Notch, set: &Settings, p: Page) {
-        let Some(i) = p.tool() else { return };
+        let Some(i) = own(p) else { return };
         self.asked[i] = true;
         match p {
             Page::Shelf => find(n.post.clone(), list().all),
@@ -209,7 +211,7 @@ impl Tools {
         for m in std::mem::take(&mut n.kits) { self.mail(n, set, m, now) }
         let mut again = None;
         if let Some(t) = self.left { if now >= t { self.left = None; n.d.kit.over = false; if n.m.view == View::Hud(Hud::Drop) { n.m.close(now); n.again() } } else { again = Some(t - now) } }
-        let open = match n.m.view { View::Page(p) if p.tool().is_some() && !n.m.hidden => Some(p), _ => None };
+        let open = match n.m.view { View::Page(p) if own(p).is_some() && !n.m.hidden => Some(p), _ => None };
         if open != self.shown {
             match self.shown {
                 Some(Page::Clips) => { let k = &mut n.d.kit; (k.typing, k.kind, k.sel) = (false, 0, 0); k.find.clear(); k.sift(); n.m.held = false; n.unfocus(); }
@@ -218,7 +220,7 @@ impl Tools {
             }
             self.shown = open;
             if let Some(p) = open { n.d.kit.scroll = Spring::new(0.0); if p != Page::Shelf || self.landing == 0 { if p == Page::Shelf { n.d.kit.fresh = 0 } self.load(n, set, p) } self.landing = 0; }
-        } else if let Some(p) = open && let Some(i) = p.tool() && !n.d.kit.ready[i] && !self.asked[i] { self.load(n, set, p) }
+        } else if let Some(p) = open && let Some(i) = own(p) && !n.d.kit.ready[i] && !self.asked[i] { self.load(n, set, p) }
         again
     }
     fn mail(&mut self, n: &mut Notch, set: &Settings, m: Mail, now: f64) {

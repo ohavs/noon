@@ -60,6 +60,7 @@ pub const KEY_GAME: i32 = 4;
 pub const KEY_SHOT: i32 = 5;
 const KEY_MIC: i32 = 6;
 pub const KEY_CLIPS: i32 = 7;
+pub const KEY_TASK: i32 = 8;
 
 unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
@@ -309,8 +310,10 @@ impl Stage {
 pub struct Manner { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub by_click: bool, pub volume: bool, pub lang: bool, pub caps: bool, pub num: bool, pub power: bool, pub song: bool, pub stay: f32,
     /// Messages of other programs, and whether only the program is told; Bluetooth; the brightness; the microphone; who uses the camera; how the bars look.
     pub toasts: bool, pub veil: bool, pub blue: bool, pub light: bool, pub mic: bool, pub uses: bool, pub look: u8,
-    /// Which of the pages that can be left out are there: files, copies, sound. And files as a list instead of cards.
-    pub tools: [bool; 3], pub list: bool }
+    /// Which of the pages that can be left out are there: files, copies, sound, calendar, tasks, weather. Files as a list instead of cards, and a shortcut for a new task.
+    pub tools: [bool; 6], pub list: bool, pub task_key: bool,
+    /// The order of the pages, what the first one shows, and whether it is always the first to open.
+    pub order: noon::model::Order, pub tiles: Tiles, pub home: bool }
 
 pub struct Notch {
     /// Everything that needs the graphics card. Exists only while there is something to show, and a little after.
@@ -329,7 +332,7 @@ pub struct Notch {
     waits: bool, copied_at: Option<f64>, told: Option<windows::Win32::System::Power::HPOWERNOTIFY>, bright: Option<u32>, calm_until: f64, key_mic: bool, pub mic_free: bool,
     lent: bool, ears: bool, key: bool, pub free: bool, pub mail: Vec<crate::snap::Mail>,
     /// What came back for the pages that can be left out; files can be dropped here; something is being dragged now; the shortcut of the copies; Escape is ours for now; who had the keyboard before us.
-    pub kits: Vec<crate::tools::Mail>, takes: bool, strip: bool, key_clips: bool, pub clips_free: bool, esc: bool, before: isize,
+    pub kits: Vec<crate::tools::Mail>, pub days: Vec<crate::day::Mail>, takes: bool, strip: bool, key_clips: bool, pub clips_free: bool, key_task: bool, pub task_free: bool, esc: bool, before: isize,
     rest_at: Option<f64>, trim_at: Option<f64>, pub card: String, lamps: f64, above: f64, pub woke: Vec<f32>, pub drew: Vec<f32>,
 }
 
@@ -370,7 +373,7 @@ impl Notch {
             audio, orders: services::music(post.clone()), post, news, lang: services::keyboard().unwrap_or(0), plugged: battery, dirty: true, front: 0, seen: false, beat: 0.0, level: 0.0, quiet: None, gap: None,
             hears: Ears::default(), sound: None, deaf: 0.0, unseen: 0.0, lights: Light::default(), choice: Default::default(), wrote: vec![], turned: false, waits: false, copied_at: None, told: None, bright: None, calm_until: 0.0, key_mic: false, mic_free: true,
             lent: false, ears: false, key: false, free: true, mail: vec![],
-            kits: vec![], takes: false, strip: false, key_clips: false, clips_free: true, esc: false, before: 0,
+            kits: vec![], days: vec![], takes: false, strip: false, key_clips: false, clips_free: true, key_task: false, task_free: true, esc: false, before: 0,
             rest_at: None, trim_at: Some(3.0), card: String::new(), lamps: 0.0, above: 0.0, woke: vec![], drew: vec![],
         };
         n.behave(how);
@@ -387,15 +390,20 @@ impl Notch {
         (self.d.look, self.d.veil) = (how.look, how.veil);
         self.m.band = if how.look < 3 { 62.0 } else { 0.0 };
         if !how.uses { self.d.uses.clear(); self.m.dot = false }
-        self.m.offer(how.tools, self.t0.elapsed().as_secs_f64());
-        self.d.kit.list = how.list;
-        self.m.tall = self.d.kit.tall();
+        let there = |p: &Page| p.tool().is_none_or(|i| how.tools[i]);
+        let (row, gone): (Vec<Page>, Vec<Page>) = (how.order.all.into_iter().filter(|p| there(p) && !how.order.hides(*p)).collect(), how.order.all.into_iter().filter(|p| !there(p)).collect());
+        (self.m.tiles, self.m.home) = (how.tiles, how.home);
+        self.m.offer(row, &gone, self.t0.elapsed().as_secs_f64());
+        (self.d.kit.list, self.d.kit.mixer, self.d.kit.diary.has) = (how.list, how.tools[2], [how.tools[3], how.tools[4], how.tools[5]]);
+        self.m.grown = self.d.kit.sizes();
         if how.tools[0] != self.takes { self.takes = how.tools[0]; crate::drop::welcome(self.feel, self.takes) }
         self.hears.want(crate::ears::Wants { toasts: how.toasts, uses: how.uses, blue: how.blue }, &self.post, self.feel);
         if let Some(a) = &mut self.audio && how.mic != a.hears() { a.hear(how.mic); self.d.hushed = a.hushed().unwrap_or(false) }
         unsafe {
             if how.mic != self.key_mic { self.key_mic = how.mic; if how.mic { self.mic_free = RegisterHotKey(Some(self.feel), KEY_MIC, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_M.0 as u32).is_ok() } else { let _ = UnregisterHotKey(Some(self.feel), KEY_MIC); self.mic_free = true } }
             if how.tools[1] != self.key_clips { self.key_clips = how.tools[1]; if self.key_clips { self.clips_free = RegisterHotKey(Some(self.feel), KEY_CLIPS, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_V.0 as u32).is_ok() } else { let _ = UnregisterHotKey(Some(self.feel), KEY_CLIPS); self.clips_free = true } }
+            let task = how.tools[4] && how.task_key;
+            if task != self.key_task { self.key_task = task; if task { self.task_free = RegisterHotKey(Some(self.feel), KEY_TASK, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_T.0 as u32).is_ok() } else { let _ = UnregisterHotKey(Some(self.feel), KEY_TASK); self.task_free = true } }
             if how.light != self.told.is_some() {
                 match self.told.take() { Some(t) => { let _ = windows::Win32::System::Power::UnregisterPowerSettingNotification(t); } None => { self.bright = None; self.told = windows::Win32::System::Power::RegisterPowerSettingNotification(HANDLE(self.feel.0), &crate::light::BRIGHT, DEVICE_NOTIFY_WINDOW_HANDLE).ok() } }
             }
@@ -513,7 +521,7 @@ impl Notch {
     /// What the island needs to know about the screenshots at hand: how wide it gets, and their small pictures.
     pub fn lay(&mut self) { self.hits.clear(); self.m.shots = view::shots(&self.d); self.m.aim(); self.upload(); self.again() }
     /// The pages that can be left out are as high now as what is on them.
-    pub fn size_up(&mut self) { let t = self.d.kit.tall(); if t != self.m.tall { self.m.tall = t; if self.m.is_open() { self.m.aim(); self.again() } } }
+    pub fn size_up(&mut self) { let t = self.d.kit.sizes(); if t != self.m.grown { self.m.grown = t; if self.m.is_open() { self.m.aim(); self.again() } } }
     /// A picture as it is drawn. None while nothing is.
     pub fn art(&self, p: &Pixels) -> Option<ID2D1Bitmap1> { self.stage.as_ref()?.g.bitmap(p).ok() }
     /// Whether a point of the screen is on the body.
@@ -725,6 +733,9 @@ impl Notch {
             Hud::Blue => { self.d.blue = Some(crate::ears::Blue { name: if he { "האוזניות שלי" } else { "My headphones" }.into(), kind: noon::gear::Kind::Ears, battery: Some(86), told: crate::ears::Told::On }); self.m.blue = (360.0, 82.0) }
             Hud::Using => { if self.d.uses.is_empty() { self.d.uses = vec![noon::gear::Use { who: if he { "תוכנה" } else { "A program" }.into(), cam: true, mic: true }]; self.d.sample = true } self.m.using = view::using(&self.d, he) }
             Hud::Toast => { self.d.pile.add(noon::toast::Toast { id: 0, app: "Noon".into(), key: "noon".into(), title: if he { "נועה" } else { "Noa" }.into(), body: if he { "ככה נראית הודעה באי. לוחצים והתוכנה נפתחת" } else { "This is how a message looks. Press it to open the program" }.into() }, false); (self.d.sign, self.d.code) = (None, None); self.m.toast = view::toast(&self.d) }
+            Hud::Meet => self.d.kit.diary.meet = Some(noon::ics::Event { start: crate::day::minutes() + 5, end: 0, title: if he { "סקירת עיצוב" } else { "Design review" }.into(), place: "Google Meet".into(), link: Some(String::new()), whole: false }),
+            Hud::Mind => self.d.kit.diary.mind = Some(noon::tasks::Task { text: if he { "להתקשר למוסך" } else { "Call the garage" }.into(), at: Some(crate::day::minutes()), ..Default::default() }),
+            Hud::Wet => { let at = crate::day::minutes(); self.d.kit.diary.wet = Some((at + 20, at + 110, 13.0)) }
             Hud::Mic => self.d.hushed = self.audio.as_ref().and_then(|a| a.hushed()).unwrap_or(false),
             _ => {}
         }
@@ -767,7 +778,7 @@ impl Notch {
     fn act(&mut self, a: Act) {
         let now = self.now();
         match a {
-            Act::Go(p) => self.m.open(p, false, now),
+            Act::Go(p) | Act::Tile(p) => self.m.open(p, false, now),
             Act::Play => { if let Some(m) = &mut self.d.media { m.playing = !m.playing } let _ = self.orders.send(Order::Toggle); }
             Act::Next => { let _ = self.orders.send(Order::Next); }
             Act::Prev => { let _ = self.orders.send(Order::Prev); }
@@ -775,6 +786,8 @@ impl Notch {
             Act::Mode(m) => self.d.timer.choose(m),
             Act::Seek | Act::Ruler | Act::Slide | Act::Level(_) => {}
             Act::Mic => self.hush(),
+            Act::Row(_) => {}
+            Act::Connect(_) | Act::Month(_) | Act::Day(_) | Act::Week | Act::Join(_) | Act::Attend | Act::Write | Act::Check(_) | Act::Erase(_) | Act::Did | Act::Wait => note(Ev::Tool(a)),
             Act::Shut => self.over(false),
             Act::Open => { if let Some(t) = self.d.pile.all.last() && t.id != 0 { crate::ears::open(t.key.clone()) } self.over(true) }
             Act::Code => if let Some(c) = &self.d.code { self.d.copied = services::copy(self.feel, c); if self.d.copied { self.copied_at = Some(now + 1.1) } },
@@ -870,6 +883,7 @@ impl Notch {
                 News::Update(crate::update::Found::Ready(v)) => if self.d.update.as_ref() != Some(&v) { self.d.update = Some(v); self.m.hud(Hud::Update, now) },
                 News::Snap(m) => self.mail.push(m),
                 News::Kit(m) => self.kits.push(m),
+                News::Day(m) => self.days.push(m),
                 News::Mic(off) => if off != self.d.hushed { self.d.hushed = off; if self.how.mic { self.m.hud(Hud::Mic, now) } },
                 News::Light(Some(v)) => if self.d.down != Some(Act::Slide) { self.bright = Some((v * 100.0).round() as u32); self.shine(v) },
                 News::Light(None) => self.say("sun", if self.m.rtl { "המסך הזה לא מאפשר" } else { "This screen does not allow it" }.into()),
@@ -928,7 +942,9 @@ impl Notch {
         if self.dirty { return Pace::Full }
         let (now, low) = (self.now(), self.m.low() || self.m.hidden);
         let music = self.d.media.as_ref().is_some_and(|m| m.playing);
-        let shown = !low && matches!(self.m.view, View::Rest(Rest::Music) | View::Page(Page::Home | Page::Music));
+        let shown = !low && matches!(self.m.view, View::Rest(Rest::Music) | View::Page(Page::Music));
+        // Something moves in the sky.
+        if !low && !self.m.calm && self.m.view == View::Page(Page::Sky) && self.d.kit.diary.sky.is_some() { return Pace::Easy }
         if let Some(t) = self.copied_at && now >= t { return Pace::Full }
         if self.waits && matches!(self.m.view, View::Rest(_)) && !self.m.hidden { return Pace::Full }
         if music && shown || shown && self.d.bars.iter().any(|b| *b > 0.01) || self.level > 0.01 && !low && self.m.view == View::Rest(Rest::Music) { return Pace::Easy }
@@ -937,6 +953,7 @@ impl Notch {
         // On the line only whole steps can be seen: a pixel of the song, a pixel of the timer.
         let step = |all: f32| (all as f64 / (LINE.0 * self.scale) as f64).max(1.0);
         if self.d.timer.run { at(if low { self.last + step(self.d.timer.total).min(self.d.timer.left.max(0.0) as f64 + 0.01) } else { now + 0.05f64.max((self.d.timer.left % 1.0) as f64 + 0.01) }) }
+        if music && !low && self.m.view == View::Page(Page::Home) { at(self.last + 1.0) }
         if low && !self.m.hidden && self.m.tuck == Tuck::Line && music && !self.d.timer.active() { at(self.last + step(self.d.media.as_ref().map_or(0.0, |m| m.dur)).max(2.0)) }
         if self.stage.is_some() && let Some(r) = self.rest_at { at(r + linger()) }
         t.map_or(Pace::Sleep, Pace::Until)
