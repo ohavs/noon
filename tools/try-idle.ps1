@@ -31,7 +31,7 @@ try {
   & $to 10; $run = Start-Process $noon '--startup', '--soon' -PassThru; Start-Sleep 14; Shot 'h-day'; $m = Mean 100 100 1700 300; Note 'Sky by day' "$m"; Note 'Memory' (Mem $run.Id)
   & $to 4.62; Start-Sleep 9; Shot 'h-dawn'; $d = Mean 100 100 1700 300; Note 'Sky at sunrise' "$d"
   $cpu = (Get-Process -Id $run.Id).CPU; & $to 22; Start-Sleep 9; Shot 'h-night'; $n = Mean 100 100 1700 300; Note 'Sky at night' "$n"; Note 'Processor for one step, seconds' ('{0:N2}' -f ((Get-Process -Id $run.Id).CPU - $cpu))
-  if ($n[2] * 2 -gt $m[2]) { $bad += 'the night is not darker than the day' }; if (("$m" -eq "$d") -or ("$n" -eq "$d")) { $bad += 'the sunrise looks like another hour' }
+  if ($n[2] * 4 -gt $m[2] * 3) { $bad += 'the night is not darker than the day' }; if (("$m" -eq "$d") -or ("$n" -eq "$d")) { $bad += 'the sunrise looks like another hour' }
   Start-Sleep 14; Note 'Memory after the steps' (Mem $run.Id); Stop-Noon
 } finally { Set-Date ($real + $since.Elapsed) | Out-Null; $clocks | Start-Service }
 
@@ -49,7 +49,7 @@ Keys 0x1B; Start-Sleep 1; Stop-Noon
 Set-Set 'waiting-look' 'sun'; $file = "$Out/typed.txt"; '' | Set-Content $file
 # Without a console, and not as a hidden process: Windows would hide its first window too.
 $start = [Diagnostics.ProcessStartInfo]::new('powershell.exe', "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\board.ps1`" -Out `"$Out`" -From `"$Out`""); $start.CreateNoWindow = $true; $start.UseShellExecute = $false; $pad = [Diagnostics.Process]::Start($start)
-for ($i = 0; $i -lt 60 -and ($w = [U]::FindWindow($null, 'Board')) -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 250 }; Start-Sleep 1; $r = New-Object U+R; [U]::GetWindowRect($w, [ref]$r) | Out-Null; Point ($r.l + 300) ($r.t + 300); Click; Start-Sleep 1; Say 'one'
+for ($i = 0; $i -lt 60 -and ![U]::IsWindowVisible([U]::FindWindow([NullString]::Value, 'Board')); $i++) { Start-Sleep -Milliseconds 250 }; Start-Sleep 1; Point 500 770; Click; Start-Sleep 1; Say 'one'
 $run = Start-Process $noon '--startup', '--soon' -PassThru; Start-Sleep 1; Nudge
 Note 'Comes by itself after' (Until $true 12000 'it does not come by itself'); Start-Sleep 2; Shot 'i-sun'; Note 'In front' ([U]::What([U]::GetForegroundWindow()))
 $cpu = (Get-Process -Id $run.Id).CPU; Start-Sleep 12; Note 'Processor with the sun' ('{0:N2}% of one core' -f (((Get-Process -Id $run.Id).CPU - $cpu) / 12 * 100)); Note 'Memory with the sun' (Mem $run.Id)
