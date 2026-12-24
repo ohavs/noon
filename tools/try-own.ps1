@@ -64,6 +64,8 @@ Start-Sleep 24; Note 'Resting after a new start' (Mem $run.Id)
 if ($run.HasExited) { $bad += "it ended by itself, code $($run.ExitCode)" }
 Copy-Item "$data\log.txt" "$Out/own-log.txt"; Get-Content "$data\log.txt"
 Start-Process $noon '--uninstall', '--quiet' -Wait
-if (Test-Path "$data\pictures") { $bad += "pictures stayed after uninstalling: $(Get-ChildItem "$data\pictures" -Name)" }
+# The background is part of the design and stays with it. What was fetched does not.
+if (Test-Path "$data\pictures\depth.bin") { $bad += 'what tells near from far stayed after uninstalling' }
+if (!(Test-Path "$data\pictures\my1.pack") -or !(Test-Path "$data\desks\my1.txt")) { $bad += 'the design with the own picture is gone' }
 foreach ($n in 'mesa', 'wren', 'lake') { if (!(Test-Path "$mine\$n.jpg")) { $bad += "the user's own file $n is gone" } }
 if ($bad) { "FAILED: $($bad -join ', ')"; exit 1 } else { 'All good.' }
