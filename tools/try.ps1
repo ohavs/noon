@@ -38,7 +38,9 @@ Pref 640 192; Pref 75 256; Pref 75 256; Shot '4-alerts'
 if (!(Dark $mid 6)) { $bad += 'turning an alert on did not show it' }
 Start-Sleep 3
 Pref 640 236; Shot '4-messages'; Pref 640 280; Shot '4-shots'
-Pref 640 368; Pref 75 200; Start-Sleep 2; Shot '4-own'; Pref 440 200; Start-Sleep 2; Shot '4-ours'
+# Only backgrounds: Windows' own first, then ours. One press puts it on the desktop.
+Pref 640 368; Pref 445 162; Start-Sleep 2; Shot '4-own'; if (!(Chosen 'own')) { $bad += 'one press did not choose the picture of Windows' }
+Pref 275 162; Start-Sleep 2; Shot '4-ours'; if (!(Chosen 'dawn')) { $bad += 'one press did not choose a background' }
 Pref 640 412; Shot '4-game'; Pref 640 456; Shot '4-about'
 Note 'Settings open' (Mem $run.Id)
 # As large as the screen.
@@ -50,40 +52,35 @@ $w = [U]::FindWindow('NoonSettings', 'Noon'); Point ($mid - 331) ([int]([U]::Get
 $t = [Diagnostics.Stopwatch]::StartNew(); Click; while ([U]::IsWindowVisible($w) -and $t.ElapsedMilliseconds -lt 4000) { Start-Sleep -Milliseconds 5 }
 Note 'Settings close in' "$($t.ElapsedMilliseconds) ms"
 Start-Sleep 1; Shot '4-closed'
-# The background editor: a photo that has to be fetched, moving the clock by hand, a surprise, and what stays on the desktop.
-Start-Process $noon; Start-Sleep 2; Pref 640 368; Pref 272 231; Start-Sleep 2; Shot '7-backgrounds'
-if ([U]::FindWindow('NoonBackgrounds', 'Noon') -eq [IntPtr]::Zero) { $bad += 'the background editor did not open' }
-Note 'Backgrounds open' (Mem $run.Id)
-Easel 688 585; Click; $t = [Diagnostics.Stopwatch]::StartNew()
+# The background editor: a photo that has to be fetched, moving the clock by hand, a surprise, and always back to the settings.
+function Open($class) { [U]::IsWindowVisible([U]::FindWindow($class, 'Noon')) }
+function Back($what) { Start-Sleep -Milliseconds 1500; if ((Open 'NoonBackgrounds') -or !(Open 'NoonSettings')) { $script:bad += "$what did not lead back to the settings" } }
+Start-Process $noon; Start-Sleep 2; Pref 640 368; Pref 218 140; Start-Sleep 2; Shot '7-editor'
+if (!(Open 'NoonBackgrounds')) { $bad += 'the background editor did not open' }
+if (Open 'NoonSettings') { $bad += 'the settings stayed behind the background editor' }
+if (!(Wide 'NoonBackgrounds')) { $bad += 'the background editor is not as large as the screen' }
+Note 'Background editor open' (Mem $run.Id)
+Point 1252 843; Start-Sleep -Milliseconds 200; Click; $t = [Diagnostics.Stopwatch]::StartNew()
 # Save can be pressed as soon as the photo is there. Until then, and without it, the desktop stays.
 Start-Sleep -Milliseconds 1200; if (Select-String '^picture dolomites$' "$data\settings.txt" -Quiet) { $bad += 'a background went to the desktop without saving' }
-Easel 267 34; while (!(Select-String '^picture dolomites$' "$data\settings.txt" -Quiet) -and $t.ElapsedMilliseconds -lt 20000) { Click; Start-Sleep -Milliseconds 700 }
+Point 73 34; while (!(Select-String '^picture dolomites$' "$data\settings.txt" -Quiet) -and $t.ElapsedMilliseconds -lt 20000) { Click; Start-Sleep -Milliseconds 700 }
 if (!(Chosen 'dolomites')) { $bad += 'a background did not arrive' }
-Note 'A background from the internet, saved in' ('{0:N1} s' -f ($t.ElapsedMilliseconds / 1000 - 2)); Shot '7-fetched'
-if (Wide 'NoonBackgrounds') { $bad += 'pressing save again made the window large' }
-$cpu = (Get-Process -Id $run.Id).CPU
-Easel 766 260; [U]::mouse_event(2, 0, 0, 0, 0); foreach ($i in 0..60) { Easel2 (766 + $i) (260 + $i / 2) }; Shot '7-moving'; [U]::mouse_event(4, 0, 0, 0, 0)
+Note 'A background from the internet, saved in' ('{0:N1} s' -f ($t.ElapsedMilliseconds / 1000 - 2)); Back 'Save'; Shot '7-fetched'
+# The pencil on the one that is on the desktop. Everything on the picture can be dragged.
+Pref 218 240; Start-Sleep 2; $cpu = (Get-Process -Id $run.Id).CPU
+Point 1120 300; Start-Sleep -Milliseconds 300; [U]::mouse_event(2, 0, 0, 0, 0); foreach ($i in 0..60) { Point (1120 + $i) (300 + $i * 2); Start-Sleep -Milliseconds 16 }; Shot '7-moving'; [U]::mouse_event(4, 0, 0, 0, 0)
 Note 'Processor for a second of moving the clock' ('{0:N0} ms' -f (((Get-Process -Id $run.Id).CPU - $cpu) * 1000))
-Start-Sleep 3; Shot '7-moved'
-Easel 280 601; Click; Start-Sleep 4; Shot '7-surprise'; Note 'Backgrounds, after some use' (Mem $run.Id)
-Easel 267 34; Click; Start-Sleep 2; $kept = Get-Content "$data\desks\dolomites.txt" -Raw
-# The other two ways to look at them, then all three as large as the screen.
-Easel 152 34; Click; Start-Sleep 1; Shot '7-middle'; Easel 117 34; Click; Start-Sleep 1; Shot '7-large'
-Easel 67 34; Click; Start-Sleep 2; Shot '8-middle'; Note 'Backgrounds, as large as the screen' (Mem $run.Id)
-if (!(Wide 'NoonBackgrounds')) { $bad += 'the background editor did not get large' }
-Large 186 34; Shot '8-small'; Note 'The same, all in small' (Mem $run.Id)
-Large 118 34; Shot '8-large'; Note 'The same, in large' (Mem $run.Id)
-Point 900 600; Start-Sleep -Milliseconds 300; [U]::mouse_event(0x800, 0, 0, [uint32]4294966336, 0); Start-Sleep 1; Shot '8-scrolled'
-Large 152 34; Keys 0x7A; Start-Sleep 2
-if (Wide 'NoonBackgrounds') { $bad += 'the background editor did not get small again' }
+Start-Sleep 1; Shot '7-moved'; Large 73 34; Back 'Save, the second time'; $kept = Get-Content "$data\desks\dolomites.txt" -Raw
+if ($kept -notmatch '(?m)^clock \S+ \S+ \S+ \S+ \S+ 0\.') { $bad += 'the clock is not where it was dragged' }
 # Leaving with work that was not saved asks, and "do not save" leaves the desktop as it was.
-Easel 186 34; Click; Start-Sleep 1; Easel 280 601; Click; Start-Sleep 2; Easel 34 34; Click; Start-Sleep 1; Shot '7-asks'
-if ([U]::FindWindow('NoonBackgrounds', 'Noon') -eq [IntPtr]::Zero) { $bad += 'the background editor closed without asking' }
-Easel 602 382; Click; Start-Sleep 2; Shot '7-desktop'
+Pref 218 240; Start-Sleep 2; Large 527 1022; Start-Sleep 1; Shot '7-surprise'; Note 'Background editor, after some use' (Mem $run.Id); Large 1850 34; Shot '7-asks'
+if (!(Open 'NoonBackgrounds')) { $bad += 'the background editor closed without asking' }
+Large 960 587; Back 'Do not save'; Shot '7-desktop'
 if ((Get-Content "$data\desks\dolomites.txt" -Raw) -ne $kept) { $bad += 'it saved although it was told not to' }
-if ([U]::FindWindow('NoonBackgrounds', 'Noon') -ne [IntPtr]::Zero) { $bad += 'the background editor did not close' }
+Keys 0x1B; Start-Sleep 1; if (Open 'NoonSettings') { $bad += 'the settings did not close' }
 Note 'Most at any time' ('{0:N1} MB' -f ((Get-Process -Id $run.Id).PeakPagedMemorySize64 / 1MB))
-Keys 0x11, 0x12, 0x45; Start-Sleep 3; Shot '5-edit'; Keys 0x25; Start-Sleep 1; Keys 0x1B; Start-Sleep 1; Shot '5-asks'; Keys 0x0D; Start-Sleep 2; Shot '5-after'
+# The keys open it too: an arrow moves the clock, Esc asks, Enter saves.
+Keys 0x11, 0x12, 0x45; Start-Sleep 3; Shot '5-edit'; Keys 0x25; Start-Sleep 1; Keys 0x1B; Start-Sleep 1; Shot '5-asks'; Keys 0x0D; Back 'Enter'; Shot '5-after'; Keys 0x1B; Start-Sleep 1
 if ($run.HasExited) { $bad += "it ended by itself, code $($run.ExitCode)" }
 # Long enough for it to let everything go.
 Start-Sleep 15

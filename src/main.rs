@@ -44,7 +44,6 @@ mod shots;
 #[cfg(windows)]
 mod snap;
 #[cfg(windows)]
-mod studio;
 #[cfg(windows)]
 mod tools;
 #[cfg(windows)]
