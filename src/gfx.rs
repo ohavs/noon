@@ -140,6 +140,27 @@ impl Pics {
     /// Width and height, without decoding anything.
     pub fn size(&self, bytes: &[u8]) -> Result<(u32, u32)> { let (mut w, mut h) = (0, 0); unsafe { self.open(bytes)?.GetSize(&mut w, &mut h)? } Ok((w, h)) }
     pub fn size_file(&self, path: &str) -> Result<(u32, u32)> { let (mut w, mut h) = (0, 0); unsafe { self.open_file(path)?.GetSize(&mut w, &mut h)? } Ok((w, h)) }
+    /// One rectangle of a picture file that is wanted: `choose` gets its size, the way the camera was held, and says how large all of it becomes and which part.
+    pub fn upright(&self, path: &str, choose: impl FnOnce(u32, u32) -> std::result::Result<((u32, u32), (u32, u32, u32, u32)), String>) -> std::result::Result<Pixels, String> {
+        use noon::front::{held, lies};
+        let src = self.open_file(path).map_err(|e| e.message())?;
+        // Phones do not turn the picture, they only note how they were held.
+        let mut head = Vec::new();
+        let _ = std::fs::File::open(path).and_then(|f| std::io::Read::read_to_end(&mut std::io::Read::take(f, 1 << 18), &mut head));
+        let held = held(&head);
+        let side = |(a, b): (u32, u32)| if held > 4 { (b, a) } else { (a, b) };
+        let (mut w, mut h) = (0, 0);
+        unsafe { src.GetSize(&mut w, &mut h).map_err(|e| e.message())? }
+        let (w, h) = side((w, h));
+        let (full, (x, y, w, h)) = choose(w, h)?;
+        let (a, b) = (lies(held, full, (x, y)), lies(held, full, (x + w - 1, y + h - 1)));
+        let (l, t) = (a.0.min(b.0), a.1.min(b.1));
+        let (sw, sh) = side((w, h));
+        let mut data = vec![0u8; (w * h * 4) as usize];
+        self.piece(&src, side(full), (l, t, sw, sh), WICBitmapInterpolationModeFant, &GUID_WICPixelFormat32bppPBGRA, 4, &mut data).map_err(|e| e.message())?;
+        if held > 1 { let d: &[[u8; 4]] = data.as_chunks().0; data = (0..w * h).flat_map(|i| { let p = lies(held, (w, h), (i % w, i / w)); d[(p.1 * sw + p.0) as usize] }).collect(); }
+        Ok(Pixels { w, h, data })
+    }
     /// A picture file that is read piece by piece from top to bottom, never all at once.
     pub fn slow(&self, path: &std::path::Path) -> Result<(IWICBitmapSource, u32, u32)> {
         unsafe {
@@ -161,18 +182,28 @@ impl Pics {
         unsafe {
             let s = self.0.CreateStream()?;
             s.InitializeFromFilename(&HSTRING::from(path.as_os_str()), windows::Win32::Foundation::GENERIC_WRITE.0)?;
-            self.write(&s.cast()?, w, h)
+            self.write(&s.cast()?, w, h, None)
         }
     }
     /// The same picture as such a file, but only in memory.
-    pub fn pack(&self, p: &Pixels) -> Result<Vec<u8>> {
+    pub fn pack(&self, p: &Pixels) -> Result<Vec<u8>> { self.held(|s| { let mut f = self.write(s, p.w, p.h, None)?; f.rows(&p.data, p.w as usize * 4)?; f.end() }) }
+    /// The same as a JPEG that is not progressive, so that it can be read row by row. `q`: how good, 0 to 1.
+    pub fn jpg(&self, p: &Pixels, q: f32) -> Result<Vec<u8>> { self.held(|s| { let mut f = self.write(s, p.w, p.h, Some(q))?; f.rows(&p.data, p.w as usize * 4)?; f.end() }) }
+    /// Greys, one byte a point.
+    pub fn grey(&self, w: u32, h: u32, data: &[u8]) -> Result<Vec<u8>> {
+        self.held(|s| unsafe {
+            let (e, f) = self.sheet(s, w, h, None, GUID_WICPixelFormat8bppGray)?;
+            f.WritePixels(h, w, data)?;
+            f.Commit()?;
+            e.Commit()
+        })
+    }
+    fn held(&self, go: impl FnOnce(&windows::Win32::System::Com::IStream) -> Result<()>) -> Result<Vec<u8>> {
         unsafe {
             let s = windows::Win32::UI::Shell::SHCreateMemStream(None).ok_or_else(windows::core::Error::empty)?;
-            let mut f = self.write(&s, p.w, p.h)?;
-            f.rows(&p.data, p.w as usize * 4)?;
-            f.end()?;
+            go(&s)?;
             let mut n = 0;
-            s.Seek(0, windows::Win32::System::Com::STREAM_SEEK_CUR, Some(&mut n))?;
+            s.Seek(0, windows::Win32::System::Com::STREAM_SEEK_END, Some(&mut n))?;
             s.Seek(0, windows::Win32::System::Com::STREAM_SEEK_SET, None)?;
             let (mut out, mut got) = (vec![0u8; n as usize], 0);
             s.Read(out.as_mut_ptr().cast(), out.len() as u32, Some(&mut got)).ok()?;
@@ -180,18 +211,23 @@ impl Pics {
             Ok(out)
         }
     }
-    fn write(&self, s: &windows::Win32::System::Com::IStream, w: u32, h: u32) -> Result<Png> {
+    fn write(&self, s: &windows::Win32::System::Com::IStream, w: u32, h: u32, q: Option<f32>) -> Result<Png> { let (e, f) = self.sheet(s, w, h, q, GUID_WICPixelFormat24bppBGR)?; Ok(Png { e, f, w: w as usize, rows: vec![] }) }
+    fn sheet(&self, s: &windows::Win32::System::Com::IStream, w: u32, h: u32, q: Option<f32>, mut kind: windows::core::GUID) -> Result<(IWICBitmapEncoder, IWICBitmapFrameEncode)> {
         unsafe {
-            let e = self.0.CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null())?;
+            let e = self.0.CreateEncoder(if q.is_some() { &GUID_ContainerFormatJpeg } else { &GUID_ContainerFormatPng }, std::ptr::null())?;
             e.Initialize(s, WICBitmapEncoderNoCache)?;
-            let mut f = None;
-            e.CreateNewFrame(&mut f, std::ptr::null_mut())?;
+            let (mut f, mut more) = (None, None);
+            e.CreateNewFrame(&mut f, &mut more)?;
             let f = f.ok_or_else(windows::core::Error::empty)?;
-            f.Initialize(None)?;
+            if let (Some(q), Some(more)) = (q, &more) {
+                let mut name = w!("ImageQuality").as_wide().iter().copied().chain([0]).collect::<Vec<u16>>();
+                let o = windows::Win32::System::Com::StructuredStorage::PROPBAG2 { pstrName: windows::core::PWSTR(name.as_mut_ptr()), ..Default::default() };
+                let _ = more.Write(1, &o, &windows::Win32::System::Variant::VARIANT::from(q));
+            }
+            f.Initialize(more.as_ref())?;
             f.SetSize(w, h)?;
-            let mut kind = GUID_WICPixelFormat24bppBGR;
             f.SetPixelFormat(&mut kind)?;
-            Ok(Png { e, f, w: w as usize, rows: vec![] })
+            Ok((e, f))
         }
     }
     fn fit(&self, src: &IWICBitmapSource, max: u32) -> Result<Pixels> {

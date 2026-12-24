@@ -125,30 +125,23 @@ fn edges(rgb: &[Plane; 3], w: usize, h: usize) -> Plane {
     let k = s[s.len() * 7 / 10].max(0.03);
     e.iter().map(|v| 0.03 + 0.97 / (1.0 + (v / k) * (v / k))).collect()
 }
-fn half(p: &[f32], w: usize, h: usize) -> Plane { let (a, b) = (w / 2, h / 2); let mut o = Vec::with_capacity(a * b); for y in 0..b { for x in 0..a { let i = y * 2 * w + x * 2; o.push((p[i] + p[i + 1] + p[i + w] + p[i + w + 1]) / 4.0) } } o }
-fn twice(p: &[f32], pw: usize, ph: usize, w: usize, h: usize) -> Plane {
-    let mut o = vec![0.0; w * h];
-    for (y, row) in o.chunks_mut(w).enumerate() { let v = ((y as f32 + 0.5) / h as f32 * ph as f32 - 0.5).clamp(0.0, ph as f32 - 1.0); let (y0, fy) = (v as usize, v.fract()); let (a, b) = (&p[y0 * pw..][..pw], &p[(y0 + 1).min(ph - 1) * pw..][..pw]);
-        for (x, o) in row.iter_mut().enumerate() { let u = ((x as f32 + 0.5) / w as f32 * pw as f32 - 0.5).clamp(0.0, pw as f32 - 1.0); let (x0, fx) = (u as usize, u.fract()); let x1 = (x0 + 1).min(pw - 1);
-            *o = (a[x0] * (1.0 - fx) + a[x1] * fx) * (1.0 - fy) + (b[x0] * (1.0 - fx) + b[x1] * fx) * fy; } }
-    o
-}
-
+/// How wide the map is once it was drawn to the edges.
+const MAP: usize = 800;
+fn planes(pic: &Sheet) -> [Plane; 3] { std::array::from_fn(|k| pic.data.iter().skip(k).step_by(pic.n).map(|v| *v as f32 / 255.0).collect()) }
 /// A picture that is being cut. What does not depend on where the clock stands is worked out once.
-pub struct Cutter { w: usize, h: usize, rgb: [Plane; 3], z: Plane, step: Plane, band: usize }
+pub struct Cutter { w: usize, h: usize, rgb: [Plane; 3], z: Plane, band: usize, pub near: Deep, step: Plane }
 impl Cutter {
     /// `pic`: blue, green, red, and one more.
     pub fn new(pic: &Sheet, d: &Deep) -> Self {
-        let (w, h) = (pic.w, pic.h);
-        let rgb: [Plane; 3] = std::array::from_fn(|k| pic.data.iter().skip(k).step_by(pic.n).map(|v| *v as f32 / 255.0).collect());
-        let (a, b) = (w / 2, h / 2);
-        let small: [Plane; 3] = std::array::from_fn(|k| half(&rgb[k], w, h));
-        let step = edges(&small, a, b);
+        let a = pic.w.min(MAP); let b = (a * pic.h).div_ceil(pic.w).min(pic.h);
+        let step = edges(&planes(&pic.small(a, b)), a, b);
         let z = settle(&stretch(d, a, b), &step, a, b, HOLD, 300);
-        Self { w, h, rgb, z: twice(&z, a, b, w, h), step, band: (w / 110).max(3) }
+        Self { step, ..Self::again(pic, Deep { w: a, h: b, z: z.iter().map(|v| (v * 255.0 + 0.5) as u8).collect() }) }
     }
-    /// How near everything was found to be, after it was drawn to the edges.
-    pub fn near(&self) -> Sheet { Sheet { w: self.w, h: self.h, n: 1, data: self.z.iter().map(|v| (v * 255.0 + 0.5) as u8).collect() } }
+    /// With a map that was drawn to the edges before.
+    pub fn again(pic: &Sheet, near: Deep) -> Self { let (w, h) = (pic.w, pic.h); Self { w, h, rgb: planes(pic), z: stretch(&near, w, h), band: (w / 110).max(3), near, step: vec![] } }
+    /// About the front, at once, for while the hand is still moving.
+    pub fn quick(&self, cut: f32) -> Sheet { Sheet { w: self.w, h: self.h, n: 1, data: self.z.iter().map(|z| (smooth((z - cut) / 0.03 + 0.5) * 255.0) as u8).collect() } }
     /// What stands in front of a clock that is `cut` near (0 the furthest, 1 the nearest).
     pub fn front(&self, cut: f32) -> Sheet {
         let (w, h, n) = (self.w, self.h, self.w * self.h);
@@ -208,11 +201,12 @@ impl Cutter {
     /// Where a clock stands best: behind something, easy to read, and with the end of what hides it on a true edge of the picture.
     pub fn place(&self) -> Place {
         const W: usize = 160; const H: usize = 90;
+        if self.step.is_empty() { return Place { x: 0.5, y: 0.36, s: 0.5, cut: 0.5, light: 0.5 } }
         let (mut z, mut g, mut l) = (vec![0f32; W * H], vec![0f32; W * H], vec![0f32; W * H]);
         for y in 0..H { for x in 0..W { let i = y * W + x; let (px, py) = ((2 * x + 1) * self.w / (2 * W), (2 * y + 1) * self.h / (2 * H));
             z[i] = self.z[py * self.w + px]; l[i] = 0.114 * self.rgb[0][py * self.w + px] + 0.587 * self.rgb[1][py * self.w + px] + 0.299 * self.rgb[2][py * self.w + px];
             // The strongest edge near this point.
-            let (a, b, r) = (self.w / 2, self.h / 2, (self.w / 2 / W).max(1)); let (cx, cy) = (px / 2, py / 2); let mut m = 1f32;
+            let (a, b, r) = (self.near.w, self.near.h, (self.near.w / W).max(1)); let (cx, cy) = (px * a / self.w, py * b / self.h); let mut m = 1f32;
             for v in cy.saturating_sub(r)..(cy + r + 1).min(b) { for u in cx.saturating_sub(r)..(cx + r + 1).min(a) { m = m.min(self.step[v * a + u]) } } g[i] = m; } }
         let mut best = (f32::MIN, Place { x: 0.5, y: 0.36, s: 0.5, cut: 1.0, light: 0.5 });
         for c in 1..40 { let cut = c as f32 / 50.0; for s in [0.54, 0.48, 0.42, 0.36] { for y in 0..14 { let y = 0.22 + y as f32 * 0.025; for x in [0.5, 0.42, 0.58, 0.34, 0.66] {
@@ -238,6 +232,34 @@ impl Cutter {
 /// A place for the clock: its middle and size as a share of the picture, how near it stands, and how light the picture is behind it.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Place { pub x: f32, pub y: f32, pub s: f32, pub cut: f32, pub light: f32 }
+
+/// How a camera was held, 1 to 8 as it is written into its files: they are not turned, only marked. 1 when nothing is said. `b`: the beginning of the file.
+pub fn held(b: &[u8]) -> u8 {
+    if !b.starts_with(&[0xff, 0xd8]) { return 1 }
+    let mut i = 2;
+    while let Some(&[0xff, kind, hi, lo]) = b.get(i..i + 4) {
+        let long = u16::from_be_bytes([hi, lo]) as usize;
+        // The picture itself begins: nothing more is said after this.
+        if kind == 0xda || long < 2 { return 1 }
+        let part = b.get(i + 4..i + 2 + long).unwrap_or(b.get(i + 4..).unwrap_or(&[]));
+        if kind == 0xe1 && let Some(t) = part.strip_prefix(b"Exif\0\0") { return turned(t).unwrap_or(1) }
+        i += 2 + long;
+    }
+    1
+}
+/// Where a point of the upright picture (`size` of that one) lies in the file.
+pub fn lies(held: u8, (w, h): (u32, u32), (x, y): (u32, u32)) -> (u32, u32) {
+    let (r, d) = (w - 1 - x, h - 1 - y);
+    match held { 2 => (r, y), 3 => (r, d), 4 => (x, d), 5 => (y, x), 6 => (y, r), 7 => (d, r), 8 => (d, x), _ => (x, y) }
+}
+fn turned(t: &[u8]) -> Option<u8> {
+    let big = match t.get(..2)? { b"MM" => true, b"II" => false, _ => return None };
+    let n2 = |i: usize| Some({ let b = t.get(i..i + 2)?; if big { u16::from_be_bytes([b[0], b[1]]) } else { u16::from_le_bytes([b[0], b[1]]) } } as usize);
+    let n4 = |i: usize| Some(if big { n2(i)? << 16 | n2(i + 2)? } else { n2(i + 2)? << 16 | n2(i)? });
+    let at = n4(4)?;
+    let n = n2(at)?;
+    (0..n).map(|k| at + 2 + k * 12).find(|e| n2(*e) == Some(0x112)).and_then(|e| n2(e + 8)).filter(|v| (1..=8).contains(v)).map(|v| v as u8)
+}
 
 #[cfg(test)]
 mod tests {
@@ -287,11 +309,31 @@ mod tests {
         for x in 10..W - 10 { let y = (0..H).find(|y| real[y * W + x]).unwrap(); for y in y - 3..y { assert!(p.data[(y * W + x) * 4] < 110, "{x} {y} {}", p.data[(y * W + x) * 4]) } }
     }
     #[test]
+    fn how_the_camera_was_held() {
+        let exif = |big: bool, v: u16| {
+            let (a, b) = if big { (u16::to_be_bytes as fn(u16) -> [u8; 2], u32::to_be_bytes as fn(u32) -> [u8; 4]) } else { (u16::to_le_bytes as _, u32::to_le_bytes as _) };
+            let mut t = if big { b"MM".to_vec() } else { b"II".to_vec() };
+            t.extend(a(42)); t.extend(b(8)); t.extend(a(2));
+            for (tag, v) in [(0x10f, 9), (0x112, v)] { t.extend(a(tag)); t.extend(a(3)); t.extend(b(1)); t.extend(a(v)); t.extend(a(0)) }
+            t
+        };
+        let file = |t: &[u8]| { let mut f = vec![0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, 0xe1]; f.extend((t.len() as u16 + 8).to_be_bytes()); f.extend(b"Exif\0\0"); f.extend(t); f.extend([0xff, 0xda, 0, 2]); f };
+        for big in [true, false] { for v in 1..=8 { assert_eq!(held(&file(&exif(big, v))), v as u8) } assert_eq!(held(&file(&exif(big, 77))), 1) }
+        // A picture three wide and two high, held in every way, and turned back.
+        for v in 1..=8u8 { let (w, h) = (3u32, 2u32); let (sw, _) = if v > 4 { (h, w) } else { (w, h) };
+            let mut all: Vec<_> = (0..w * h).map(|i| { let p = lies(v, (w, h), (i % w, i / w)); p.1 * sw + p.0 }).collect(); all.sort(); assert_eq!(all, [0, 1, 2, 3, 4, 5]); }
+        // Held with its right side up: the first row of the picture is the left column of the file, from below.
+        assert_eq!((lies(6, (2, 3), (0, 0)), lies(6, (2, 3), (1, 0)), lies(8, (2, 3), (0, 0))), ((0, 1), (0, 0), (2, 0)));
+        // Cut anywhere, or nonsense, it never falls.
+        let f = file(&exif(false, 6)); for n in 0..f.len() { held(&f[..n]); }
+        assert!(held(b"") == 1 && held(b"\x89PNG") == 1 && held(&[0xff; 40]) == 1);
+    }
+    #[test]
     fn any_shape_of_picture_goes() {
         for (w, h) in [(90, 50), (161, 90), (64, 200)] {
             let pic = Sheet { w, h, n: 4, data: (0..w * h * 4).map(|i| (i * 31 % 251) as u8).collect() };
             let c = Cutter::new(&pic, &even(&(0..14 * 9).map(|i| (i % 14) as f32).collect::<Vec<_>>(), 14, 9));
-            let f = c.front(0.5); assert_eq!(c.plate(&f).data.len(), w * h * 4); c.place(); c.near();
+            let f = c.front(0.5); assert_eq!(c.plate(&f).data.len(), w * h * 4); c.place(); c.quick(0.4); assert_eq!(Cutter::again(&pic, Deep { w: c.near.w, h: c.near.h, z: c.near.z.clone() }).front(0.5).data, f.data);
         }
     }
 }

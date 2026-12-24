@@ -34,21 +34,23 @@ pub fn sky(id: &str) -> &'static Sky { SKIES.iter().find(|s| s.id == id).unwrap_
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Paint { Photo, Hills, Sea, Silk }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Group { Mountains, Desert, City, Sea, Space, Nature, Painted }
+pub enum Group { Mine, Mountains, Desert, City, Sea, Space, Nature, Painted }
 type Span = (f32, f32);
 /// How far things may go. Nothing outside can be reached, whatever is asked for.
 #[derive(Clone, Copy)]
-pub struct Go { pub x: Span, pub y: Span, pub s: Span, pub mx: Span, pub my: Span, pub mr: Span, pub haze: Span, pub a: Span, pub b: Span, pub d: Span, pub depth: (u8, u8), pub warm: Span, pub light: Span }
+pub struct Go { pub x: Span, pub y: Span, pub s: Span, pub mx: Span, pub my: Span, pub mr: Span, pub haze: Span, pub a: Span, pub b: Span, pub d: Span, pub depth: (u8, u8), pub near: Span, pub warm: Span, pub light: Span }
 /// One background as it comes.
 pub struct Scene {
     pub id: &'static str, pub he: &'static str, pub en: &'static str, pub group: Group, pub paint: Paint, pub font: &'static str, pub skies: &'static [&'static str],
     /// The clock as it comes: colour, centre, size.
     ink: u32, x: f32, y: f32, s: f32, x_lock: Option<Span>,
     dark: bool, keep: f32, lum: f32, haze_y: f32, haze: f32, orb: bool, own_stars: f32, stars: f32, alpha: f32,
+    /// A picture of the user's own: how near its clock stands as it comes, 0 to 1. The clock can go forwards and backwards there.
+    near: Option<f32>,
 }
 const OWN: &[&str] = &["own"];
 const LAND: &[&str] = &["own", "rose", "gold", "dusk", "night"];
-const P: Scene = Scene { id: "", he: "", en: "", group: Group::Mountains, paint: Paint::Photo, font: "tall", skies: OWN, ink: 0xffffff, x: 0.5, y: 0.4, s: 0.5, x_lock: None, dark: false, keep: 0.0, lum: 0.5, haze_y: 0.55, haze: 0.0, orb: false, own_stars: 1.0, stars: 0.0, alpha: 1.0 };
+const P: Scene = Scene { id: "", he: "", en: "", group: Group::Mountains, paint: Paint::Photo, font: "tall", skies: OWN, ink: 0xffffff, x: 0.5, y: 0.4, s: 0.5, x_lock: None, dark: false, keep: 0.0, lum: 0.5, haze_y: 0.55, haze: 0.0, orb: false, own_stars: 1.0, stars: 0.0, alpha: 1.0, near: None };
 pub const SCENES: &[Scene] = &[
     Scene { id: "dawn", he: "הר בזריחה", en: "Mountain at sunrise", ink: 0xfff6ec, y: 0.335, haze_y: 0.62, haze: 0.6, ..P },
     Scene { id: "day", he: "הר בצהריים", en: "Mountain at noon", ink: 0x173f6e, y: 0.335, haze_y: 0.62, haze: 0.6, ..P },
@@ -77,20 +79,36 @@ pub const SCENES: &[Scene] = &[
     Scene { id: "sea", he: "ירח מעל הים", en: "Moon over the sea", group: Group::Painted, paint: Paint::Sea, font: "fine", ink: 0xf4f8ff, y: 0.43, s: 0.54, skies: &["wMoon", "wSun", "wPearl", "wJade"], stars: 0.9, ..P },
     Scene { id: "silk", he: "גלי צבע", en: "Waves of colour", group: Group::Painted, paint: Paint::Silk, font: "round", y: 0.37, skies: &["kDeep", "kPeach", "kPlum", "kSand", "kMint"], ..P },
 ];
-pub fn scene(id: &str) -> Option<&'static Scene> { SCENES.iter().find(|s| s.id == id) }
+pub fn scene(id: &str) -> Option<&'static Scene> { SCENES.iter().find(|s| s.id == id).or_else(|| mine().into_iter().find(|s| s.id == id)) }
+
+/// The pictures of the user's own, the newest first. A number is never given twice, so one that is gone never comes back as another.
+static MINE: std::sync::RwLock<Vec<&'static Scene>> = std::sync::RwLock::new(vec![]);
+pub fn mine() -> Vec<&'static Scene> { MINE.read().map(|v| v.clone()).unwrap_or_default() }
+/// Where the clock stands in such a picture, how near, and its colour. Lives as long as the program: a few words for each picture.
+pub fn adopt(n: u32, at: &crate::front::Place) -> &'static Scene {
+    if let Some(s) = scene(&format!("my{n}")) { return s }
+    let id: &'static str = format!("my{n}").leak();
+    // White on what is dark, dark on what is light.
+    let ink = if at.light < 0.68 { 0xfff8ee } else { 0x222834 };
+    let s: &'static Scene = Box::leak(Box::new(Scene { id, he: "תמונה שלי", en: "My picture", group: Group::Mine, font: "poster", ink, x: at.x.clamp(0.2, 0.8), y: at.y.clamp(0.15, 0.75), s: at.s.clamp(0.25, 0.6), dark: at.light < 0.3, lum: at.light, haze: 1.0, near: Some(at.cut.clamp(0.0, 1.0)), ..P }));
+    if let Ok(mut v) = MINE.write() { v.push(s); v.sort_by_key(|s| std::cmp::Reverse(s.id[2..].parse::<u32>().unwrap_or(0))) }
+    s
+}
+pub fn forget(id: &str) { if let Ok(mut v) = MINE.write() { v.retain(|s| s.id != id) } }
 
 impl PartialEq for Scene { fn eq(&self, o: &Self) -> bool { self.id == o.id } }
 
 /// What was changed in a background. The clock itself is an element of the desktop, like the date.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Look { pub sky: &'static str, pub warm: f32, pub light: f32, pub haze: f32, pub stars: f32, pub moon: bool, pub mx: f32, pub my: f32, pub mr: f32, pub a: f32, pub b: f32, pub d: f32, pub depth: u8, pub seed: u8 }
+pub struct Look { pub sky: &'static str, pub warm: f32, pub light: f32, pub haze: f32, pub stars: f32, pub moon: bool, pub mx: f32, pub my: f32, pub mr: f32, pub a: f32, pub b: f32, pub d: f32, pub depth: u8, pub seed: u8, pub near: f32 }
 
 impl Scene {
     pub fn go(&self) -> Go {
         let (x, y, s) = (self.x, self.y, self.s);
-        let g = Go { x: self.x_lock.unwrap_or(((x - 0.16).max(0.3), (x + 0.16).min(0.7))), y: (y - 0.05, y + 0.07), s: (s * 0.78, s * 1.12), mx: (0.08, 0.92), my: (0.10, 0.34), mr: (0.03, 0.10), haze: (0.0, self.haze), a: (0.0, 0.0), b: (0.0, 0.0), d: (0.0, 0.0), depth: (0, 0), warm: (-1.0, 1.0), light: (0.75, 1.15) };
+        let g = Go { x: self.x_lock.unwrap_or(((x - 0.16).max(0.3), (x + 0.16).min(0.7))), y: (y - 0.05, y + 0.07), s: (s * 0.78, s * 1.12), mx: (0.08, 0.92), my: (0.10, 0.34), mr: (0.03, 0.10), haze: (0.0, self.haze), a: (0.0, 0.0), b: (0.0, 0.0), d: (0.0, 0.0), depth: (0, 0), near: (0.0, 0.0), warm: (-1.0, 1.0), light: (0.75, 1.15) };
         let p = Go { x: (0.34, 0.66), light: (0.8, 1.12), ..g };
         match self.paint {
+            Paint::Photo if self.near.is_some() => Go { x: (0.12, 0.88), y: (0.10, 0.90), s: (0.16, 0.66), near: (0.0, 1.0), ..g },
             Paint::Photo => g,
             Paint::Hills => Go { y: (0.34, 0.50), s: (0.38, 0.60), mx: (0.10, 0.90), my: (0.12, 0.48), mr: (0.035, 0.13), haze: (0.25, 1.0), b: (0.0, 1.0), depth: (1, 4), ..p },
             Paint::Sea => Go { y: (0.30, 0.50), s: (0.36, 0.62), mx: (0.25, 0.75), my: (0.22, 0.60), mr: (0.06, 0.17), haze: (0.0, 1.0), a: (0.0, 1.0), ..p },
@@ -98,7 +116,7 @@ impl Scene {
         }
     }
     pub fn look(&self) -> Look {
-        let l = Look { sky: self.skies[0], warm: 0.0, light: 1.0, haze: 0.0, stars: self.stars, moon: false, mx: 0.85, my: 0.18, mr: 0.06, a: 0.0, b: 0.0, d: 0.0, depth: 0, seed: 1 };
+        let l = Look { sky: self.skies[0], warm: 0.0, light: 1.0, haze: 0.0, stars: self.stars, moon: false, mx: 0.85, my: 0.18, mr: 0.06, a: 0.0, b: 0.0, d: 0.0, depth: 0, seed: 1, near: self.near.unwrap_or(0.0) };
         match self.paint {
             Paint::Photo => l,
             Paint::Hills => Look { moon: true, mx: 0.87, my: 0.22, mr: 0.05, haze: 0.7, b: 0.72, depth: 2, seed: 4, ..l },
@@ -135,7 +153,7 @@ impl Scene {
         let k = |v: f32, s: Span, or: f32| if v.is_finite() { v.clamp(s.0, s.1) } else { or };
         Look {
             sky: if self.skies.contains(&l.sky) { l.sky } else { self.skies[0] }, warm: k(l.warm, g.warm, 0.0), light: k(l.light, g.light, 1.0), haze: k(l.haze, g.haze, o.haze), stars: k(l.stars, (0.0, 1.0), o.stars), moon: l.moon,
-            mx: k(l.mx, g.mx, o.mx), my: k(l.my, g.my, o.my), mr: k(l.mr, g.mr, o.mr), a: k(l.a, g.a, o.a), b: k(l.b, g.b, o.b), d: k(l.d, g.d, o.d), depth: l.depth.clamp(g.depth.0, g.depth.1), seed: l.seed.clamp(1, 99),
+            mx: k(l.mx, g.mx, o.mx), my: k(l.my, g.my, o.my), mr: k(l.mr, g.mr, o.mr), a: k(l.a, g.a, o.a), b: k(l.b, g.b, o.b), d: k(l.d, g.d, o.d), depth: l.depth.clamp(g.depth.0, g.depth.1), seed: l.seed.clamp(1, 99), near: k(l.near, g.near, o.near),
         }
     }
     /// Something else that still looks right: the background's own limits, and a clock near where it belongs.
@@ -162,13 +180,13 @@ impl Scene {
     pub fn clock(&self) -> (f32, f32, f32) { (self.x, self.y, self.s) }
 }
 impl Look {
-    pub fn write(&self) -> String { format!("look {} {:.3} {:.3} {:.3} {:.3} {} {:.4} {:.4} {:.4} {:.3} {:.3} {:.3} {} {}\n", self.sky, self.warm, self.light, self.haze, self.stars, self.moon as u8, self.mx, self.my, self.mr, self.a, self.b, self.d, self.depth, self.seed) }
+    pub fn write(&self) -> String { format!("look {} {:.3} {:.3} {:.3} {:.3} {} {:.4} {:.4} {:.4} {:.3} {:.3} {:.3} {} {} {:.3}\n", self.sky, self.warm, self.light, self.haze, self.stars, self.moon as u8, self.mx, self.my, self.mr, self.a, self.b, self.d, self.depth, self.seed, self.near) }
     /// Reads what `write` made, for one background. Anything damaged or out of bounds is put right.
     pub fn read(s: &str, of: &Scene) -> Self {
         let v: Vec<&str> = s.lines().find(|l| l.starts_with("look ")).unwrap_or("").split(' ').collect();
-        if v.len() != 15 { return of.look() }
-        let n = |i: usize| v[i].parse::<f32>().unwrap_or(f32::NAN);
-        of.tame(&Self { sky: of.skies.iter().find(|s| **s == v[1]).copied().unwrap_or(of.skies[0]), warm: n(2), light: n(3), haze: n(4), stars: n(5), moon: v[6] == "1", mx: n(7), my: n(8), mr: n(9), a: n(10), b: n(11), d: n(12), depth: v[13].parse().unwrap_or(2), seed: v[14].parse().unwrap_or(1) })
+        if !matches!(v.len(), 15 | 16) { return of.look() }
+        let n = |i: usize| v.get(i).and_then(|v| v.parse::<f32>().ok()).unwrap_or(f32::NAN);
+        of.tame(&Self { sky: of.skies.iter().find(|s| **s == v[1]).copied().unwrap_or(of.skies[0]), warm: n(2), light: n(3), haze: n(4), stars: n(5), moon: v[6] == "1", mx: n(7), my: n(8), mr: n(9), a: n(10), b: n(11), d: n(12), depth: v[13].parse().unwrap_or(2), seed: v[14].parse().unwrap_or(1), near: n(15) })
     }
 }
 
@@ -219,8 +237,17 @@ impl Sheet {
     }
 }
 /// What belongs to a photo: its front with clean edges, where the front is, and how close it is. All three stretch over the whole picture. Colours are blue, green, red.
-pub struct Photo { plate: Sheet, mask: Sheet, near: Sheet }
-impl Photo { pub fn new(plate: Sheet, mask: Sheet) -> Self { let near = mask.small(72, 41); Self { plate, mask, near } } }
+pub struct Photo { plate: Sheet, mask: Sheet, near: Sheet, deep: Option<(Sheet, C3)> }
+impl Photo {
+    pub fn new(plate: Sheet, mask: Sheet) -> Self { let near = mask.small(72, 41); Self { plate, mask, near, deep: None } }
+    /// With how near everything is, so that mist lies on what is far. Mist takes the colour of the furthest things, a little lighter.
+    pub fn with(plate: Sheet, mask: Sheet, deep: Sheet, pic: &Sheet) -> Self {
+        let (mut c, mut n) = ([0f32; 3], 0f32);
+        for y in 0..60 { for x in 0..100 { let (u, v) = ((x as f32 + 0.5) / 100.0, (y as f32 + 0.5) / 60.0); if deep.at::<1>(u, v)[0] < 0.12 { let p: [f32; 3] = pic.at(u, v); c = add3(c, [p[2], p[1], p[0]], 1.0); n += 1.0 } } }
+        let c = if n > 0.0 { mul3(c, 1.0 / n) } else { [0.75; 3] };
+        Self { deep: Some((deep, [0.27 + c[0] * 0.72, 0.29 + c[1] * 0.72, 0.31 + c[2] * 0.72])), ..Self::new(plate, mask) }
+    }
+}
 
 /// A background about to be drawn. The whole picture is `size`; only `window` of it (left, top, width, height) is wanted.
 pub struct Bake<'a> {
@@ -323,7 +350,15 @@ impl<'a> Bake<'a> {
             hz = (l.haze * (-((y - s.haze_y) / 0.15).powi(2)).exp() * (0.62 + 0.55 * f2(x * 5.0 + l.seed as f32, y * 9.0 + l.seed as f32))).clamp(0.0, 0.92);
             hc = if self.own { mix3(self.sky[2], [1.0; 3], 0.25) } else { mix3(self.sky[2], self.sky[1], 0.15) };
         }
-        let hf = hz * 0.55;
+        let mut hf = hz * 0.55;
+        if let Some((deep, far)) = &ph.deep {
+            // The sky itself stays clear, and nothing lies on letters.
+            let d = deep.at::<1>(x, y)[0];
+            (hc, hz) = (*far, l.haze * 0.9 * (d / 0.1).min(1.0) * (1.0 - d).powf(1.7));
+            hf = hz;
+            let (p, f) = (mix3(p, hc, hz), mix3(f, hc, hf));
+            return Dot { all: p, over: mul3(f, a), through: (1.0 - a) * (1.0 - 0.30 * near * near) };
+        }
         p = mix3(p, hc, mix(hz, hf, a));
         f = mix3(f, hc, hf);
         let b = mix3(b, hc, hz);
@@ -585,6 +620,26 @@ mod tests {
             assert!(g.x.0 <= s.x && s.x <= g.x.1 && g.y.0 <= s.y && s.y <= g.y.1 && g.s.0 <= s.s && s.s <= g.s.1, "{}", s.id);
             assert_eq!(s.desk().get(0).unwrap().at, Some((s.x, s.y, s.s)));
         }
+    }
+    #[test]
+    fn a_picture_of_the_user_goes_like_the_others() {
+        let at = crate::front::Place { x: 0.42, y: 0.5, s: 0.5, cut: 0.3, light: 0.8 };
+        let s = adopt(901, &at);
+        assert!(scene("my901") == Some(s) && adopt(901, &at).id == "my901" && s.look().near == 0.3 && s.ink("own") == 0x222834);
+        assert!(adopt(902, &at) != s && mine()[0].id == "my902");
+        let mut l = s.look(); (l.near, l.haze) = (0.62, 0.5);
+        assert_eq!(Look::read(&l.write(), s), l);
+        // Written before there was such a number.
+        let old = l.write(); assert_eq!(Look::read(old.rsplit_once(' ').unwrap().0, s).near, 0.3);
+        // Mist lies on what is far, not on what is near and not on the furthest.
+        let (pic, p) = photo(60, 40); let deep = Sheet { w: 1, h: 4, n: 1, data: vec![0, 60, 60, 255] };
+        let p = Photo::with(p.plate, p.mask, deep, &Sheet { w: 60, h: 40, n: 4, data: pic.clone() });
+        let go = |l: &Look| { let (mut a, mut o) = (pic.clone(), vec![0; pic.len()]); Bake::new(s, l, Some(&p), None, (60, 40), (0, 0, 60, 40), 0.5, false).draw(0, &mut a, &mut o, false); (a, o) };
+        let (clear, misty) = (go(&Look { haze: 0.0, ..l }), go(&l));
+        let at = |v: &[u8], y: usize| v[(y * 60 + 30) * 4 + 2] as i32;
+        assert!(at(&misty.0, 15) > at(&clear.0, 15) + 8 && at(&misty.0, 0) - at(&clear.0, 0) < 4 && at(&misty.0, 39) - at(&clear.0, 39) < 4);
+        assert!(misty.1[3] == 0 && misty.1[(39 * 60 + 30) * 4 + 3] == 255);
+        forget("my901"); assert!(scene("my901").is_none()); forget("my902");
     }
     #[test]
     fn luck_never_leaves_the_limits() {

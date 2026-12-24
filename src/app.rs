@@ -299,7 +299,7 @@ impl App {
             let mut ready = None;
             if let Some(s) = self.set.pic.scene() {
                 let cut = Cut::of(&Cut::frame(s, size));
-                if way == Way::Moving { if !picture::have(s) { return self.prepare(None) } }
+                if way == Way::Moving { if !picture::ready(s, &self.look) { return self.prepare(None) } }
                 else if let Some(r) = Ready::find(&picture::key(s, &self.look, &cut, clock_x(&self.doc)), &cut) { ready = Some((s, self.look, r)) } else { return self.prepare(Some(cut)) }
             }
             let made = match way {
@@ -569,11 +569,14 @@ pub fn start() -> Result<()> {
     let a: Vec<String> = std::env::args().collect();
     let has = |k: &str| a.iter().position(|x| x == k);
     let get = |i: usize| a.get(i).map_or("", |s| s.as_str());
+    // The user's own pictures are backgrounds like all others, so they have to be known before anything else is read.
+    crate::own::gather();
     let set = Settings::read(&std::fs::read_to_string(folder().join("settings.txt")).unwrap_or_default());
     let timer = has("--timer").and_then(|i| game::timer_read(get(i + 1)));
     // Game mode needs nothing of what follows.
     if let Some(i) = has("--game") { return if setup::only(10_000)? { game::rest(get(i + 1).parse().unwrap_or(0), set.rtl, timer) } else { Ok(()) } }
     unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? }
+    if a.get(1).is_some_and(|k| k == "--own") { crate::own::work(&a[2..], set.rtl); return Ok(()) }
     if let Some(i) = has("--shot") { return shot::run(get(i + 1), get(i + 2).parse().unwrap_or(1.0), get(i + 3).parse().ok()) }
     if let Some(i) = has("--desk") { return shot::desk(get(i + 1)) }
     if let Some(i) = has("--settings-shot") { return prefs::shots(get(i + 1), get(i + 2).parse().unwrap_or(1.0)) }

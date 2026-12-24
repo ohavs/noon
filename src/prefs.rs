@@ -247,7 +247,7 @@ impl Prefs {
         self.g.rtl = f.set.rtl;
         if self.word.is_none() { self.word = Some(self.g.bitmap(&self.g.dev.pics.decode(include_bytes!("../assets/word.png"), (96.0 * self.s) as u32 * 2)?)?) }
         if self.big || self.page == DESK || self.page == 1 {
-            let small = |id| self.g.dev.pics.decode(picture::small(id), (220.0 * self.s) as u32).and_then(|p| self.g.bitmap(&p)).ok();
+            let small = |id| self.g.dev.pics.decode(&picture::small(id), (220.0 * self.s) as u32).and_then(|p| self.g.bitmap(&p)).ok();
             if self.pics[0].is_none() { self.pics[0] = small("dawn") }
             if self.ours != f.set.last { (self.pics[1], self.ours) = (small(f.set.last), f.set.last) }
             let own = wallpaper();
@@ -257,7 +257,7 @@ impl Prefs {
         let size = f.set.looks[1];
         if self.big {
             let tile = shelf(one, size).1;
-            if tile != self.tile { self.tile = tile; for (a, o) in self.all.iter_mut().zip(SCENES) { *a = None; *a = self.g.dev.pics.decode(picture::small(o.id), (tile * self.s).ceil() as u32).and_then(|p| self.g.bitmap(&p)).ok() } }
+            if tile != self.tile { self.tile = tile; for (a, o) in self.all.iter_mut().zip(SCENES) { *a = None; *a = self.g.dev.pics.decode(&picture::small(o.id), (tile * self.s).ceil() as u32).and_then(|p| self.g.bitmap(&p)).ok() } }
         } else if self.tile > 0.0 { self.tile = 0.0; for a in &mut self.all { *a = None } }
         let t = self.t0.elapsed().as_secs_f64();
         let dt = (t - self.last).min(0.05) as f32;
@@ -944,7 +944,7 @@ pub fn shots(dir: &str, s: f32) -> Result<()> {
     let sizes = [H, 1020.0].map(|h| (((W + 2.0 * M) * s) as u32, ((h + 2.0 * M) * s) as u32));
     let outs = [g.target(sizes[0].0, sizes[0].1)?, g.target(sizes[1].0, sizes[1].1)?];
     let word = g.bitmap(&g.dev.pics.decode(include_bytes!("../assets/word.png"), 400)?)?;
-    let pics = ["dawn", "dune"].map(|id| g.dev.pics.decode(picture::small(id), (220.0 * s) as u32).and_then(|p| g.bitmap(&p)).ok());
+    let pics = ["dawn", "dune"].map(|id| g.dev.pics.decode(&picture::small(id), (220.0 * s) as u32).and_then(|p| g.bitmap(&p)).ok());
     let pics = [pics[0].clone(), pics[1].clone(), None];
     for he in [true, false] {
         for page in 0..PAGES {

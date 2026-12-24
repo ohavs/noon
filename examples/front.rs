@@ -13,7 +13,7 @@ fn main() {
     let d = if let Ok(m) = std::fs::metadata(&z) && m.len() > 0 { let s = load(&z); front::Deep { w: s.w, h: s.h, z: s.data } } else {
         let (raw, names) = (std::fs::read(&a[1]).unwrap(), std::fs::read_to_string(&a[2]).unwrap());
         let t = Instant::now(); let d = depth::of(&pic, &depth::Weights::new(&raw, &names), 4); println!("depth {}x{} {:?}", d.w, d.h, t.elapsed()); save(&z, d.w, d.h, 1, &d.z); d };
-    let t = Instant::now(); let c = front::Cutter::new(&pic, &d); print!("ready {:?}", t.elapsed()); let q = c.near(); save(&format!("{}.q", a[4]), q.w, q.h, 1, &q.data);
+    let t = Instant::now(); let c = front::Cutter::new(&pic, &d); print!("ready {:?}", t.elapsed()); save(&format!("{}.q", a[4]), c.near.w, c.near.h, 1, &c.near.z);
     let t = Instant::now(); let p = c.place(); println!("  place {:?} {p:?}", t.elapsed());
     std::fs::write(format!("{}.place", a[4]), format!("{} {} {} {} {}", p.x, p.y, p.s, p.cut, p.light)).unwrap();
     let mine = [format!("{:.3}", p.cut)];

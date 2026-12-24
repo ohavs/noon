@@ -202,7 +202,7 @@ impl Easel {
         self.plan.frame = Cut::frame(s, size);
         (self.cut, self.raw, self.half, self.failed) = (Cut::of(&self.plan.frame), None, vec![], false);
         self.was = self.shot.take();
-        self.shot = self.g.dev.pics.decode(picture::small(s.id), 320).and_then(|p| self.g.bitmap(&p)).ok();
+        self.shot = self.g.dev.pics.decode(&picture::small(s.id), 320).and_then(|p| self.g.bitmap(&p)).ok();
         self.turned = self.now();
         (self.plan.doc, self.plan.home) = (self.st.doc.clone(), s.desk());
         self.load = Some((picture::load(s, self.cut), self.turned));
@@ -407,7 +407,7 @@ impl Easel {
             return Ok(false);
         }
         if r.shape == Shape::Wall { for i in gone { self.small[i] = None } for w in &mut self.worn { *w = None } }
-        for i in seen { if self.small[i].is_none() { self.small[i] = self.g.dev.pics.decode(picture::small(SCENES[i].id), (r.tile.0 * r.s).ceil() as u32).and_then(|p| self.g.bitmap(&p)).ok() } }
+        for i in seen { if self.small[i].is_none() { self.small[i] = self.g.dev.pics.decode(&picture::small(SCENES[i].id), (r.tile.0 * r.s).ceil() as u32).and_then(|p| self.g.bitmap(&p)).ok() } }
         Ok(false)
     }
     fn can_save(&self) -> bool { self.raw.is_some() && (self.open_end() || self.shown == Shown::No) }
@@ -970,7 +970,7 @@ impl Pad {
 /// A round sample of a sky.
 fn dot(s: &Scene, id: &str, g: &Gfx) -> Option<Pixels> {
     const N: u32 = 48;
-    if id == "own" { return g.dev.pics.decode(picture::small(s.id), 180).ok().map(|p| { let (x0, y0) = (0, 0); let data = (0..N * N).flat_map(|i| { let k = (((y0 + i / N).min(p.h - 1) * p.w + (x0 + i % N).min(p.w - 1)) * 4) as usize; [p.data[k], p.data[k + 1], p.data[k + 2], 255] }).collect(); Pixels { w: N, h: N, data } }) }
+    if id == "own" { return g.dev.pics.decode(&picture::small(s.id), 180).ok().map(|p| { let (x0, y0) = (0, 0); let data = (0..N * N).flat_map(|i| { let k = (((y0 + i / N).min(p.h - 1) * p.w + (x0 + i % N).min(p.w - 1)) * 4) as usize; [p.data[k], p.data[k + 1], p.data[k + 2], 255] }).collect(); Pixels { w: N, h: N, data } }) }
     let k = sky(id);
     let of: Vec<Rgba> = if s.paint == Paint::Silk { vec![hex(k.p[2], 1.0), hex(k.p[0], 1.0), hex(k.p[1], 1.0)] } else { k.c.iter().map(|c| hex(*c, 1.0)).collect() };
     let data = (0..N * N).flat_map(|i| {

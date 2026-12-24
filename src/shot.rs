@@ -23,7 +23,7 @@ pub fn save(g: &Gfx, b: &ID2D1Bitmap1, w: u32, h: u32, path: &str) -> Result<()>
 }
 
 pub fn sample(g: &Gfx, view: &str, he: bool) -> Data {
-    let cover = g.dev.pics.decode(crate::picture::small("dawn"), 480).ok();
+    let cover = g.dev.pics.decode(&crate::picture::small("dawn"), 480).ok();
     let tint = cover.as_ref().map_or(WHITE, |c| c.accent());
     let music = !matches!(view, "r_idle" | "r_timer" | "quiet" | "line" | "l_timer" | "l_pill" | "l_cam" | "l_using" | "r_cam" | "g_cam");
     Data {
@@ -50,7 +50,7 @@ fn kit(g: &Gfx, view: &str) -> view::kit::Kit {
     use noon::copies::{Copies, Kind::*};
     use view::kit::*;
     let mut k = Kit { ready: [true; 3], list: view.starts_with("k_list"), time: 100_000, over: view == "k_over", ..Default::default() };
-    let small = |id| g.dev.pics.decode(crate::picture::small(id), 320).ok().and_then(|p| g.bitmap(&p).ok());
+    let small = |id| g.dev.pics.decode(&crate::picture::small(id), 320).ok().and_then(|p| g.bitmap(&p).ok());
     let files: &[(&str, &str)] = &[("D:\\לוגו סופי.psd", "24 MB"), ("D:\\תקציב 2027.xlsx", "88 KB"), ("D:\\גופנים.zip", "6.2 MB"), ("D:\\שקיעה.jpg", "3.4 MB"), ("D:\\חוזה חתום של הדירה ברחוב האלון.pdf", "1.8 MB"), ("D:\\טיול", "-"), ("E:\\Summer mix.mp3", "8.1 MB"), ("E:\\old.docx", "?"), ("D:\\x.torrent", "12 KB"), ("D:\\setup.exe", "90 MB")];
     let n = match view { "k_shelf" | "k_drag" => 3, "k_list" => 4, "k_many" | "k_list_many" => 10, _ => 0 };
     for (p, s) in &files[..n] { k.files.push(Filed { path: p.to_string(), size: Some(s.to_string()), there: *s != "?", dir: *s == "-", art: if p.ends_with("jpg") { small("dune") } else { None } }) }
@@ -134,7 +134,7 @@ fn pile(view: &str) -> noon::toast::Pile {
 /// Screenshots to show, made of our own small backgrounds.
 fn shots(g: &Gfx, view: &str) -> Vec<crate::snap::Shot> {
     let of: &[&str] = match view { "h_shot" | "home" => &["dawn"], "h_shots" => &["dune", "night", "dawn"], _ => &[] };
-    of.iter().enumerate().filter_map(|(i, id)| { let thumb = g.dev.pics.decode(crate::picture::small(id), 260).ok()?; Some(crate::snap::Shot { id: i as u32, file: Default::default(), made: None, size: (1920, 1080), art: g.bitmap(&thumb).ok(), thumb, sheet: None, k: 1.0, at: 0.0, ready: true }) }).collect()
+    of.iter().enumerate().filter_map(|(i, id)| { let thumb = g.dev.pics.decode(&crate::picture::small(id), 260).ok()?; Some(crate::snap::Shot { id: i as u32, file: Default::default(), made: None, size: (1920, 1080), art: g.bitmap(&thumb).ok(), thumb, sheet: None, k: 1.0, at: 0.0, ready: true }) }).collect()
 }
 
 /// `--shot DIR [scale] [milliseconds after the change]`
