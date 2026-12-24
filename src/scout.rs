@@ -13,7 +13,7 @@ use windows::Win32::System::Registry::*;
 use windows::Win32::System::Search::*;
 use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
 use windows::Win32::UI::Shell::*;
-use windows::core::{GUID, HSTRING, Interface, PWSTR, Result, w};
+use windows::core::{GUID, HSTRING, Interface, PWSTR, Result};
 
 /// A program: its name, how Windows calls it, and how much it is used.
 #[derive(Clone, Debug, PartialEq)]
@@ -199,7 +199,7 @@ impl Index {
 pub fn open(what: String) {
     let _ = std::thread::Builder::new().name("open".into()).spawn(move || unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        ShellExecuteW(None, w!("open"), &HSTRING::from(what), None, None, windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL);
+        crate::app::launch(&HSTRING::from(what));
         CoUninitialize();
     });
 }

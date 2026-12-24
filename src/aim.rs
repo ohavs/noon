@@ -47,6 +47,7 @@ impl Aim {
                 Got::Wait => if n.m.view == View::Hud(Hud::Aim) { let (x, y) = l.mouse(); if n.within(x, y - 90) || n.within(x, y) { n.m.close(t) } },
                 Got::Colour(c) => {
                     self.lens = None;
+                    n.clicked();
                     let mut was = read();
                     was.add(c);
                     keep("colours.txt", &was.write());

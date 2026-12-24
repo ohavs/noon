@@ -1,5 +1,6 @@
 //! Installing, for this Windows user only: one folder, one Start menu entry, one line that starts it with Windows.
 use std::path::PathBuf;
+use std::os::windows::process::CommandExt;
 use std::process::Command;
 use noon::release::{self, Home, VERSION};
 use windows::Win32::Foundation::*;
@@ -65,10 +66,12 @@ fn quit_running() -> bool {
         free
     }
 }
-pub fn launch(args: &[&str]) -> bool { home().is_some_and(|h| Command::new(h.exe()).args(args).current_dir(&h.0).spawn().is_ok()) }
+/// Not behind everything else, as the one that starts it may be.
+const NORMAL: u32 = windows::Win32::System::Threading::NORMAL_PRIORITY_CLASS.0;
+pub fn launch(args: &[&str]) -> bool { home().is_some_and(|h| Command::new(h.exe()).args(args).current_dir(&h.0).creation_flags(NORMAL).spawn().is_ok()) }
 
 /// Starts this very program again: the installed one, or the file it runs from.
-pub fn again(args: &[String]) -> bool { std::env::current_exe().is_ok_and(|e| Command::new(if here().is_some() { home().unwrap().exe() } else { e }).args(args).spawn().is_ok()) }
+pub fn again(args: &[String]) -> bool { std::env::current_exe().is_ok_and(|e| Command::new(if here().is_some() { home().unwrap().exe() } else { e }).args(args).creation_flags(NORMAL).spawn().is_ok()) }
 
 pub fn starts_with_windows() -> bool { text(RUN, w!("Noon")).is_some() }
 pub fn start_with_windows(on: bool) {

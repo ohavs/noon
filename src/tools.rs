@@ -16,9 +16,7 @@ use noon::stash::{self, Stash};
 use std::path::Path;
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
-use windows::Win32::UI::Shell::ShellExecuteW;
-use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-use windows::core::{HSTRING, w};
+use windows::core::HSTRING;
 
 /// What a file on the shelf is, as found just now.
 pub struct Found { path: String, size: Option<String>, there: bool, dir: bool, art: Option<Pixels> }
@@ -142,7 +140,7 @@ impl Tools {
                 let twice = self.click.take().is_some_and(|(p, t)| p == f.path && now - t < unsafe { GetDoubleClickTime() } as f64 / 1000.0);
                 if !twice { self.click = Some((f.path.clone(), now)); return }
                 let p = HSTRING::from(f.path.as_str());
-                let _ = std::thread::Builder::new().name("open".into()).spawn(move || unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); ShellExecuteW(None, w!("open"), &p, None, None, SW_SHOWNORMAL); CoUninitialize(); });
+                let _ = std::thread::Builder::new().name("open".into()).spawn(move || unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); crate::app::launch(&p); CoUninitialize(); });
                 n.shut();
             },
             Act::Rid(i) => if (i as usize) < n.d.kit.files.len() {

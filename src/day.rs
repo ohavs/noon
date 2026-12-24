@@ -17,9 +17,7 @@ use windows::Win32::Foundation::SYSTEMTIME;
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::Time::SystemTimeToTzSpecificLocalTime;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
-use windows::Win32::UI::Shell::ShellExecuteW;
-use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-use windows::core::{HSTRING, w};
+use windows::core::HSTRING;
 
 /// What comes back from the side: the calendars were read, so many bytes; the weather; places with a name that was asked for.
 pub enum Mail { Read(usize, bool), Sky(Option<Sky>), Places(Option<Vec<Place>>) }
@@ -355,5 +353,5 @@ fn write(t: &Tasks) { keep("tasks.txt", &t.text()) }
 /// Opens the meeting. Asked once more whether it is one: the link came from outside.
 fn go(link: String) {
     if !joinable(&link) { return }
-    let _ = std::thread::Builder::new().name("open".into()).spawn(move || unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); ShellExecuteW(None, w!("open"), &HSTRING::from(link), None, None, SW_SHOWNORMAL); CoUninitialize(); });
+    let _ = std::thread::Builder::new().name("open".into()).spawn(move || unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); crate::app::launch(&HSTRING::from(link)); CoUninitialize(); });
 }

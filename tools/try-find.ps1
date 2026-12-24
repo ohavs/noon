@@ -28,7 +28,7 @@ Keys 0x1B; Start-Sleep 1; if ((Hear).Count) { $bad += 'the second one stayed' };
 # A program: found by the beginning of its name, opened by Enter.
 Open; Say 'calc'; Start-Sleep 1; Shot 's-program'; Keys 0x1B; Start-Sleep 1
 $old = @(Get-Process mspaint, wordpad, charmap, magnify, regedit -ErrorAction SilentlyContinue).Count
-Open; Say 'character'; Start-Sleep 1; Shot 's-charmap'; Keys 0x0D; $seen = ''; $t = [Diagnostics.Stopwatch]::StartNew(); while ($t.ElapsedMilliseconds -lt 1600) { $f = [U]::What([U]::GetForegroundWindow()); if ($f -ne $seen) { $seen = $f; Note 'Front' "$($t.ElapsedMilliseconds) ms $f" }; Start-Sleep -Milliseconds 5 }; Await 'A program opened after' 8 { (Get-Process charmap -ErrorAction SilentlyContinue).MainWindowHandle }; Start-Sleep 1; Note 'In front' (Front); if ((Front) -ne 'charmap') { $bad += 'the program did not come to the front' }; Shot 's-opened'
+Open; Say 'character'; Start-Sleep 1; Shot 's-charmap'; Keys 0x0D; Await 'A program in front after' 10 { (Front) -eq 'charmap' }; Start-Sleep 1; if ((Front) -ne 'charmap') { $bad += "the program did not stay in front, but $(Front)" }; $c = (Get-Process charmap -ErrorAction SilentlyContinue).PriorityClass; Note 'It comes' $c; if ($c -ne 'Normal') { $bad += "the program comes after others: $c" }
 Stop-Process -Name charmap -ErrorAction SilentlyContinue; Start-Sleep 1
 
 # A sum goes to the clipboard, a timer runs, a page of the settings opens.

@@ -28,6 +28,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Registry::*;
 use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::System::Threading::{BELOW_NORMAL_PRIORITY_CLASS, GetCurrentProcess, GetCurrentThread, NORMAL_PRIORITY_CLASS, SetPriorityClass, SetThreadPriority, THREAD_PRIORITY_HIGHEST};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, Result, w};
 
@@ -609,12 +610,12 @@ impl App {
             Want::Eye(i) => { let p = PAGES[i as usize]; let off = s.page(p).is_some_and(|on| !std::mem::replace(on, true)); if off { if s.order.hides(p) { s.order.turn(p) } } else { s.order.turn(p) } }
             Want::Paste => { let words = services::pasted(n.feel()).unwrap_or_default(); let set = self.set; self.why = self.day.connect(n, &set, &words) }
             Want::Part(i) => { self.why = None; self.day.part(n, i as usize) }
-            Want::Site(i) => unsafe { ShellExecuteW(None, w!("open"), [w!("https://calendar.google.com/calendar/r/settings"), w!("https://outlook.live.com/calendar/0/options/calendar/SharedCalendars"), w!("https://www.icloud.com/calendar"), w!("https://open-meteo.com")][i.min(3) as usize], None, None, SW_SHOWNORMAL); },
+            Want::Site(i) => { launch([w!("https://calendar.google.com/calendar/r/settings"), w!("https://outlook.live.com/calendar/0/options/calendar/SharedCalendars"), w!("https://www.icloud.com/calendar"), w!("https://open-meteo.com")][i.min(3) as usize]) },
             Want::Search => if let Some(p) = &self.prefs { let (words, set) = (p.city().to_string(), self.set); self.day.search(n, &set, &words) },
             Want::Place(i) => { let set = self.set; self.day.settle(n, &set, i as usize) }
             Want::Lift(_) | Want::City => {}
             Want::Writer(i) => if let Some(w) = self.writers.get(i as usize) { n.choice.turn(&w.0); n.turned = true; keep("messages.txt", &n.choice.text()) },
-            Want::Allow => unsafe { ShellExecuteW(None, w!("open"), w!("ms-settings:privacy-notifications"), None, None, SW_SHOWNORMAL); },
+            Want::Allow => launch(w!("ms-settings:privacy-notifications")),
             Want::Close => self.prefs = None,
             Want::Large => s.large ^= true,
             Want::Size(v) => s.looks[1] = v,
@@ -653,9 +654,9 @@ impl App {
             Want::Check => if let Some(a) = &self.ask { let _ = a.send(()); },
             Want::Update => win::note(Ev::Update),
             Want::Edit => { self.prefs = None; self.edit(n) }
-            Want::Report => { self.report(n); unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(folder().join("report.txt").as_os_str()), None, None, SW_SHOWNORMAL); } }
+            Want::Report => { self.report(n); launch(&HSTRING::from(folder().join("report.txt").as_os_str())) }
             // These run on their own, so they can close this one.
-            Want::Install => if let Ok(me) = std::env::current_exe() { let _ = std::process::Command::new(me).arg("--setup").spawn(); },
+            Want::Install => if let Ok(me) = std::env::current_exe() { let _ = guest(|| std::process::Command::new(me).arg("--setup").spawn()); },
             Want::Remove => { self.prefs = None; setup::launch(&["--uninstall"]); }
             Want::Quit => win::note(Ev::Quit),
         }
@@ -713,6 +714,22 @@ fn remove(he: bool, quiet: bool) -> Result<()> {
     Ok(())
 }
 
+/// So many things are being started right now that are not ours; none while we have not stepped back.
+static GUESTS: std::sync::Mutex<Option<u32>> = std::sync::Mutex::new(None);
+/// From now on whatever else runs comes before our drawing. Only this thread, which listens to the mouse, stays where it is.
+fn step_back() { unsafe { *GUESTS.lock().unwrap() = Some(0); let _ = SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS); let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST); } }
+/// What is started from here would come after everything else too, and it should not.
+pub fn guest<T>(f: impl FnOnce() -> T) -> T {
+    let turn = |by: i32| if let Some(n) = &mut *GUESTS.lock().unwrap() { *n = n.saturating_add_signed(by); let _ = unsafe { SetPriorityClass(GetCurrentProcess(), if *n > 0 { NORMAL_PRIORITY_CLASS } else { BELOW_NORMAL_PRIORITY_CLASS }) }; };
+    turn(1);
+    let r = f();
+    // Windows may do it only a moment later.
+    if std::thread::Builder::new().stack_size(64 << 10).spawn(move || { std::thread::sleep(std::time::Duration::from_secs(2)); turn(-1) }).is_err() { turn(-1) }
+    r
+}
+/// Opens a file, a folder, an address or a page of Windows' settings the way Windows does it.
+pub fn launch<P: windows::core::Param<PCWSTR>>(what: P) { guest(|| unsafe { ShellExecuteW(None, w!("open"), what, None, None, SW_SHOWNORMAL); }) }
+
 pub fn start() -> Result<()> {
     let a: Vec<String> = std::env::args().collect();
     let has = |k: &str| a.iter().position(|x| x == k);
@@ -742,6 +759,7 @@ pub fn start() -> Result<()> {
     // One Noon at a time. A second start only asks the first to show itself.
     if !setup::only(if has("--wait").is_some() { 10_000 } else { 0 })? { setup::call(); return Ok(()) }
     log(&format!("start {VERSION}"));
+    if has("--forward").is_none() { step_back() }
     if let Some(h) = &here {
         if h.starting(VERSION) == Start::WentBack { log("this version did not get through its start; back to the one before"); setup::launch(&["--wait", "--back"]); return Ok(()) }
         if set.auto && let Some(v) = h.waiting(VERSION) && h.update().is_ok() { if setup::launch(&["--wait", "--updated"]) { log("updating"); return Ok(()) } h.back(&v); }

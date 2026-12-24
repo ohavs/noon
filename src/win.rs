@@ -567,6 +567,8 @@ impl Notch {
         }).ok());
         made.unwrap_or(Pixels { w: 1, h: 1, data: vec![0; 4] })
     }
+    /// The last click was ours, even if it was not on the island: it closes nothing.
+    pub fn clicked(&self) { let _ = unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) }; }
     /// While files of ours are dragged: the island gets out of the way once they left it. Called again and again on the way.
     pub fn during(&mut self) {
         let now = self.now();

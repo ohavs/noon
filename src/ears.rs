@@ -219,7 +219,7 @@ pub fn open(key: String) {
             if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); }
             if SetForegroundWindow(h).as_bool() { return }
         }
-        ShellExecuteW(None, w!("open"), &HSTRING::from(format!("shell:AppsFolder\\{key}")), None, None, SW_SHOWNORMAL);
+        crate::app::launch(&HSTRING::from(format!("shell:AppsFolder\\{key}")));
         CoUninitialize();
     });
 }
