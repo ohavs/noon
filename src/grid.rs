@@ -114,26 +114,6 @@ pub fn share(wide: f32, high: f32, n: usize, gap: f32) -> (usize, f32, f32) {
     (c, of(c).0, of(c).1)
 }
 
-/// Shares out parts of these heights over `n` columns, in their order inside each: the lowest whole there can be,
-/// and when one part alone is that tall, the others as even as they get.
-/// Returns the column of every part and the height of all.
-pub fn columns(tall: &[f32], n: usize, gap: f32) -> (Vec<usize>, f32) {
-    let n = n.max(1);
-    let mut best: (Vec<usize>, f32) = (vec![0; tall.len()], f32::MAX);
-    let mut even = f32::MAX;
-    for k in 0..n.pow(tall.len() as u32) {
-        let (mut k, mut of, mut sum) = (k, vec![], vec![-gap; n]);
-        for t in tall { of.push(k % n); sum[k % n] += t + gap; k /= n }
-        let all = sum.iter().copied().fold(0.0, f32::max);
-        // The first part starts the first column, the next new one the second, and so on.
-        let mut next = 0;
-        if of.iter().any(|c| { let bad = *c > next; next = next.max(c + 1); bad }) { continue }
-        let spread = sum.iter().map(|s| s * s).sum::<f32>();
-        if all < best.1 - 0.5 || all < best.1 + 0.5 && spread < even { (best, even) = ((of, all), spread) }
-    }
-    best
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -177,16 +157,5 @@ mod tests {
         assert_eq!(share(288.0, 644.0, 27, 6.0).0, 3);
         let (c, w, h) = share(900.0, 320.0, 27, 6.0);
         assert!(w > 85.0 && h > 60.0, "{c} {w} {h}");
-    }
-    #[test]
-    fn parts_go_into_columns_as_low_as_they_can() {
-        let (of, all) = columns(&[284.0, 304.0, 324.0, 334.0, 396.0], 2, 24.0);
-        let sum = |c| of.iter().zip([284.0, 304.0, 324.0, 334.0, 396.0]).filter(|(o, _)| **o == c).map(|(_, t)| t + 24.0).sum::<f32>() - 24.0;
-        assert_eq!((of[0], all), (0, sum(0).max(sum(1))));
-        assert!(all < 975.0, "{all}");
-        assert_eq!(columns(&[10.0, 20.0], 1, 5.0), (vec![0, 0], 35.0));
-        assert_eq!(columns(&[10.0, 20.0], 3, 5.0).1, 20.0);
-        // One long part: the rest is still shared evenly.
-        assert_eq!(columns(&[20.0, 25.0, 30.0, 140.0, 25.0, 30.0], 3, 5.0).0.iter().filter(|c| **c == 1).count(), 2);
     }
 }

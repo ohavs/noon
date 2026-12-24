@@ -41,8 +41,8 @@ Pref 640 236; Shot '4-messages'; Pref 640 280; Shot '4-shots'
 Pref 640 368; Pref 75 200; Start-Sleep 2; Shot '4-own'; Pref 440 200; Start-Sleep 2; Shot '4-ours'
 Pref 640 412; Shot '4-game'; Pref 640 456; Shot '4-about'
 Note 'Settings open' (Mem $run.Id)
-# As large as the screen, with every page at once.
-Keys 0x7A; Start-Sleep 2; Shot '4-large'; Note 'Settings, as large as the screen' (Mem $run.Id)
+# As large as the screen.
+Pref 640 368; Keys 0x7A; Start-Sleep 2; Shot '4-large'; Note 'Settings, as large as the screen' (Mem $run.Id)
 if (!(Wide 'NoonSettings')) { $bad += 'the settings did not get large' }
 Keys 0x7A; Start-Sleep 1
 if (Wide 'NoonSettings') { $bad += 'the settings did not get small again' }
