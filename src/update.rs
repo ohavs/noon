@@ -27,6 +27,11 @@ fn open(h: *mut core::ffi::c_void) -> Result<Handle, String> { if h.is_null() { 
 pub fn get(url: &str, max: usize) -> Result<Vec<u8>, String> { let mut all = Vec::new(); pull(url, max, &mut |b| all.extend_from_slice(b))?; Ok(all) }
 /// The same, handed over piece by piece. Returns how many bytes there were.
 pub fn pull(url: &str, max: usize, take: &mut dyn FnMut(&[u8])) -> Result<usize, String> {
+    // While trying it out everything is asked of a server on this computer.
+    #[cfg(debug_assertions)]
+    let there = match std::env::var("NOON_NET") { Ok(v) => url.replacen("https://", &v, 1), _ => url.to_string() };
+    #[cfg(debug_assertions)]
+    let url = there.as_str();
     let (safe, rest) = match (url.strip_prefix("https://"), url.strip_prefix("http://")) { (Some(r), _) => (true, r), (_, Some(r)) if cfg!(debug_assertions) => (false, r), _ => return Err("not a safe address".into()) };
     let (host, path) = rest.split_once('/').ok_or("no path")?;
     let (host, port) = match host.split_once(':') { Some((h, p)) => (h, p.parse().map_err(|_| "port")?), None => (host, if safe { 443 } else { 80 }) };

@@ -270,7 +270,7 @@ impl Prefs {
         self.goal = self.goal.min(self.limit());
         self.scroll += (self.goal - self.scroll) * (1.0 - (-dt / 0.060).exp());
         if (self.goal - self.scroll).abs() < 0.4 { self.scroll = self.goal } else { self.busy = true }
-        let mut p = Pen { he: f.set.rtl, l: 0.0, r: 0.0, hover: self.hover, down: self.down, hits: vec![], knobs: std::mem::take(&mut self.knobs), k, busy: false, first, city: self.city.clone(), typing: self.typing, lifted: self.down.filter(|_| self.lifted), at: { let m = if self.big { 0.0 } else { M }; (self.at.0 / self.s - m, self.at.1 / self.s - m) } };
+        let mut p = Pen { he: f.set.rtl, l: 0.0, r: 0.0, hover: self.hover, down: self.down, hits: vec![], knobs: std::mem::take(&mut self.knobs), k, busy: false, first, city: self.city.clone(), typing: self.typing, lifted: self.down.filter(|_| self.lifted), at: { let m = if self.big { 0.0 } else { M }; (self.at.0 / self.s - m, self.at.1 / self.s - m) }, fixed: false, name: "" };
         let (s, page, tab, word, pics, turned) = (self.s, self.page, self.tab, self.word.as_ref(), &self.pics, self.turned);
         let (big, w, h, all, begun, mut tall, limit) = (self.big, self.w, self.h, &self.all, self.begun, self.tall, self.limit());
         let scroll = (self.scroll * s).round() / s;
@@ -320,15 +320,20 @@ impl Prefs {
             let keep = g.xf;
             g.set(shift(0.0, 8.0 * (1.0 - turn)) * keep);
             g.alpha = a.min(1.0) * turn;
-            // A page higher than the window moves under its edges.
+            // A page higher than the window moves under its name, and under the lower edge.
             let mine = p.hits.len();
             if limit > 0.0 {
                 g.set(keep);
-                g.clip(p.l - 10.0, 14.0, p.r - p.l + 20.0, H - 28.0, |g| { g.set(shift(0.0, 8.0 * (1.0 - turn) - scroll) * keep); tall[page] = p.page(g, page, f, pics) - 28.0; g.set(keep) });
-                for q in &mut p.hits[mine..] { q.1[1] -= scroll; let (t, b) = (q.1[1].max(14.0), (q.1[1] + q.1[3]).min(H - 14.0)); (q.1[1], q.1[3]) = (t, (b - t).max(0.0)) }
-                let (view, all) = (H - 60.0, H - 60.0 + limit);
+                p.fixed = true;
+                g.clip(p.l - 10.0, UNDER, p.r - p.l + 20.0, H - 14.0 - UNDER, |g| { g.set(shift(0.0, 8.0 * (1.0 - turn) - scroll) * keep); tall[page] = p.page(g, page, f, pics) - 28.0; g.set(keep) });
+                p.fixed = false;
+                let name = p.name;
+                p.title(g, name);
+                if scroll > 0.5 { g.bar(p.l, UNDER - 1.0, p.r - p.l, 1.0, 0.0, white(0.07 * (scroll / 20.0).min(1.0))) }
+                for q in &mut p.hits[mine..] { q.1[1] -= scroll; let (t, b) = (q.1[1].max(UNDER), (q.1[1] + q.1[3]).min(H - 14.0)); (q.1[1], q.1[3]) = (t, (b - t).max(0.0)) }
+                let (view, all) = (H - UNDER - 30.0, H - UNDER - 30.0 + limit);
                 let long = view * view / all;
-                g.bar(if he { 9.0 } else { W - 13.0 }, 30.0 + (view - long) * scroll / limit, 4.0, long, 2.0, white(0.22));
+                g.bar(if he { 9.0 } else { W - 13.0 }, UNDER + (view - long) * scroll / limit, 4.0, long, 2.0, white(0.22));
             } else { tall[page] = p.page(g, page, f, pics) - 28.0 }
             g.set(keep);
             g.alpha = 1.0;
@@ -347,7 +352,7 @@ impl Prefs {
 }
 
 /// Lays out one page from top to bottom, for either reading direction.
-struct Pen { he: bool, l: f32, r: f32, hover: Option<Want>, down: Option<Want>, hits: Vec<(Want, [f32; 4])>, knobs: Vec<(Want, f32)>, k: f32, busy: bool, first: bool, city: Field, typing: bool, lifted: Option<Want>, at: (f32, f32) }
+struct Pen { he: bool, l: f32, r: f32, hover: Option<Want>, down: Option<Want>, hits: Vec<(Want, [f32; 4])>, knobs: Vec<(Want, f32)>, k: f32, busy: bool, first: bool, city: Field, typing: bool, lifted: Option<Want>, at: (f32, f32), fixed: bool, name: &'static str }
 impl Pen {
     fn t<'a>(&self, he: &'a str, en: &'a str) -> &'a str { if self.he { he } else { en } }
     fn start(&self) -> (f32, At) { if self.he { (self.r, At::Right) } else { (self.l, At::Left) } }
@@ -364,7 +369,7 @@ impl Pen {
         if (goal - *v).abs() < 0.004 { *v = goal } else { self.busy = true }
         *v
     }
-    fn title(&self, g: &Gfx, s: &str) { let (x, at) = self.start(); g.text(s, x, 43.0, 21.0, 700, INK, at, 300.0); }
+    fn title(&mut self, g: &Gfx, s: &'static str) { if self.fixed { self.name = s; return } let (x, at) = self.start(); g.text(s, x, 43.0, 21.0, 700, INK, at, 300.0); }
     fn head(&self, g: &Gfx, y: f32, s: &str) { let (x, at) = self.start(); g.text(s, x + if self.he { -4.0 } else { 4.0 }, y, 13.0, 600, MUTE, at, 400.0); }
     fn group(&self, g: &Gfx, y: f32, rows: usize) {
         g.tile(self.l, y, self.r - self.l, ROW * rows as f32, 18.0, white(0.055));
@@ -497,7 +502,7 @@ impl Pen {
         let (l, r) = if self.he { (l + 10.0, r) } else { (l, r - 10.0) };
         let row = |i: f32| 78.0 + i * LINE;
         g.tile(l, row(tab), r - l, LINE - 3.0, 13.0, white(0.11));
-        for (i, (he, en)) in [("כללי", "General"), ("האי", "Island"), ("עמודים", "Pages"), ("יומן ומזג אוויר", "Calendar, weather"), ("התראות", "Alerts"), ("הודעות", "Messages"), ("צילום מסך", "Screenshots"), ("כלים", "Tools"), ("שולחן העבודה", "Desktop"), ("מצב משחק", "Game mode"), ("אודות", "About")].iter().enumerate() {
+        for (i, (he, en)) in [("כללי", "General"), ("האי", "Island"), ("עמודים", "Pages"), ("יומן ומזג אוויר", "Calendar, tasks"), ("התראות", "Alerts"), ("הודעות", "Messages"), ("צילום מסך", "Screenshots"), ("כלים", "Tools"), ("שולחן העבודה", "Desktop"), ("מצב משחק", "Game mode"), ("אודות", "About")].iter().enumerate() {
             let (y, on, want) = (row(i as f32), i == page, Want::Page(i));
             if self.hover == Some(want) && !on { g.tile(l, y, r - l, LINE - 3.0, 13.0, white(0.05)) }
             let y = y - 2.5;
@@ -678,7 +683,7 @@ impl Pen {
         self.head(g, y, self.t("מה מופיע בבית, עד שלושה", "What Home shows, three at most"));
         let y = y + 14.0;
         for (i, t) in TILES.iter().enumerate() {
-            let (name, icon) = match t { Tile::Song => (self.t("השיר", "The song"), "music"), Tile::Date => (self.t("תאריך", "The date"), "calendar"), Tile::Next => (self.t("הפגישה הבאה", "Next meeting"), "video"), Tile::Todo => (self.t("משימות", "Tasks"), "list-todo"), Tile::Sky => (self.t("מזג אוויר", "Weather"), "cloud-sun"), Tile::Volume => (self.t("ווליום", "Volume"), "volume-2") };
+            let (name, icon) = match t { Tile::Song => (self.t("השיר", "The song"), "music"), Tile::Date => (self.t("תאריך", "The date"), "calendar"), Tile::Next => (self.t("פגישות", "Meetings"), "video"), Tile::Todo => (self.t("משימות", "Tasks"), "list-todo"), Tile::Sky => (self.t("מזג אוויר", "Weather"), "cloud-sun"), Tile::Volume => (self.t("ווליום", "Volume"), "volume-2") };
             let (x, y, want) = (self.x((i % 3) as f32 * (w + 10.0), w), y + (i / 3) as f32 * (h + 1.0), Want::Tile(i as u8));
             let (h, on) = (h - 8.0, s.tiles.all().iter().position(|o| o == t));
             let v = self.knob(want, on.is_some());
@@ -722,7 +727,7 @@ impl Pen {
     }
     fn day(&mut self, g: &mut Gfx, f: &Facts) -> f32 {
         let s = f.set;
-        self.title(g, self.t("יומן ומזג אוויר", "Calendar and weather"));
+        self.title(g, self.t("יומן, משימות ומזג אוויר", "Calendar, tasks and weather"));
         self.head(g, 80.0, self.t("יומן", "Calendar"));
         let mut y = 94.0;
         let n = f.cals.len();
@@ -915,6 +920,8 @@ const PICTURE: f32 = 86.0;
 const SIDES: f32 = 40.0;
 const LANE: f32 = 30.0;
 const FIRST: f32 = 78.0;
+/// Where the name of a page in the small window ends.
+const UNDER: f32 = 66.0;
 /// How many backgrounds go in a line this wide, and how wide each is.
 fn shelf(wide: f32, size: u8) -> (usize, f32) { let n = [4, 3, 2][size.min(2) as usize]; (n, (wide + 10.0) / n as f32 - 10.0) }
 /// The sign for one of three sizes: many small ones, four, or a single large one. `v`: how much it is the chosen one.
@@ -931,8 +938,9 @@ fn mb(b: usize) -> String { let v = b as f32 / 1048576.0; if v < 10.0 { format!(
 /// Draws every page to a picture file, for looking at the design without a screen.
 pub fn shots(dir: &str, s: f32) -> Result<()> {
     let mut g = Gfx::new(Device::new(Need::Ui)?, true)?;
-    let (w, h) = (((W + 2.0 * M) * s) as u32, ((H + 2.0 * M) * s) as u32);
-    let out = g.target(w, h)?;
+    // Those that are higher than the window show whole.
+    let sizes = [H, 1020.0].map(|h| (((W + 2.0 * M) * s) as u32, ((h + 2.0 * M) * s) as u32));
+    let outs = [g.target(sizes[0].0, sizes[0].1)?, g.target(sizes[1].0, sizes[1].1)?];
     let word = g.bitmap(&g.dev.pics.decode(include_bytes!("../assets/word.png"), 400)?)?;
     let pics = ["dawn", "dune"].map(|id| g.dev.pics.decode(picture::small(id), (220.0 * s) as u32).and_then(|p| g.bitmap(&p)).ok());
     let pics = [pics[0].clone(), pics[1].clone(), None];
@@ -940,20 +948,21 @@ pub fn shots(dir: &str, s: f32) -> Result<()> {
         for page in 0..PAGES {
             let set = Settings { rtl: he, pic: Pic::Scene("dune"), last: "dune", ..Default::default() };
             let f = Facts { set, startup: Some(true), updates: true, ready: None, rest: Some(9_437_184), games: noon::games::Notes { last: Some(("hades2".into(), true)), took: Some(1_300_000), ..Default::default() }, now: 52 << 20, free: true, mic_free: true, clips_free: true, access: 1, task_free: true, cals: vec![("עבודה".into(), 0x6aa8ff, 29_698_242, false), ("Family".into(), 0xff9a62, 29_698_100, true)], why: None, place: (page != DAY || he).then(|| "חיפה".into()), places: (!he).then(|| vec![("Haifa".into(), "Haifa District, Israel".into()), ("Haifa".into(), "Tyre, Lebanon".into())]), searching: false, writers: ["WhatsApp", "Outlook", "Chrome", "Discord", "Telegram Desktop", "Microsoft Teams", "Slack", "Spotify"].iter().enumerate().map(|(i, n)| (n.to_string(), i != 7)).collect() };
+            let (high, (w, h), out) = if page == DAY { (1020.0, sizes[1], &outs[1]) } else { (H, sizes[0], &outs[0]) };
             g.rtl = he;
-            let mut p = Pen { he, l: 0.0, r: 0.0, hover: None, down: None, hits: vec![], knobs: vec![], k: 1.0, busy: false, first: true, city: Field::default(), typing: false, lifted: None, at: (0.0, 0.0) };
+            let mut p = Pen { he, l: 0.0, r: 0.0, hover: None, down: None, hits: vec![], knobs: vec![], k: 1.0, busy: false, first: true, city: Field::default(), typing: !he, lifted: (page == 2 && !he).then_some(Want::Lift(4)), at: (430.0, 130.0), fixed: false, name: "" };
             unsafe {
-                g.dc.SetTarget(&out);
+                g.dc.SetTarget(out);
                 g.dc.BeginDraw();
                 g.dc.Clear(Some(&windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F { r: 0.62, g: 0.70, b: 0.82, a: 1.0 }));
                 g.set(shift(M, M) * scale_at(s, 0.0, 0.0));
-                sheet(&mut g, W, H, 34.0, (if he { W - 150.0 } else { 150.0 }, 130.0));
+                sheet(&mut g, W, high, 34.0, (if he { W - 150.0 } else { 150.0 }, 130.0));
                 p.side(&mut g, page, page as f32, Some(&word), &f);
                 (p.l, p.r) = if he { (26.0, W - SIDE - 18.0) } else { (SIDE + 18.0, W - 26.0) };
                 p.page(&mut g, page, &f, &pics);
                 g.dc.EndDraw(None, None)?;
             }
-            crate::shot::save(&g, &out, w, h, &format!("{dir}/set-{}-{page}.bmp", if he { "he" } else { "en" }))?;
+            crate::shot::save(&g, out, w, h, &format!("{dir}/set-{}-{page}.bmp", if he { "he" } else { "en" }))?;
         }
     }
     Ok(())

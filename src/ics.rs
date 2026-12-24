@@ -156,6 +156,12 @@ pub fn meeting(text: &str) -> Option<String> {
         joinable(u).then(|| u.to_string())
     })
 }
+/// Where it is, in words: a link says only whose it is. Without a place, whoever holds the meeting is told.
+fn place(p: &str, link: Option<&str>) -> String {
+    let of = if p.starts_with("https://") || p.starts_with("http://") { Some(p) } else if p.is_empty() { link } else { None };
+    let Some(host) = of.and_then(|u| u.split_once("://")).and_then(|u| u.1.split('/').next()) else { return p.into() };
+    [("zoom.us", "Zoom"), ("meet.google.com", "Google Meet"), ("teams.microsoft.com", "Teams"), ("teams.live.com", "Teams"), ("webex.com", "Webex"), ("whereby.com", "Whereby"), ("meet.jit.si", "Jitsi")].iter().find(|n| host == n.0 || host.strip_suffix(n.0).is_some_and(|b| b.ends_with('.'))).map_or(host.trim_start_matches("www."), |n| n.1).into()
+}
 /// Whether a link leads to a meeting. Asked once more before it is opened.
 pub fn joinable(u: &str) -> bool {
     let Some(rest) = u.strip_prefix("https://") else { return false };
@@ -258,7 +264,7 @@ impl<'a> Reader<'a> {
         for o in all {
             let a = self.here(o);
             if a + long.max(1) <= self.from || a >= self.to || not.contains(&a) || r.not.iter().any(|n| n.kind == Kind::Date && n.min == o.min.div_euclid(1440) * 1440) || self.found.len() > 20_000 { continue }
-            self.found.push((r.uid, a, r.of.is_some(), Event { start: a, end: a + long, whole, title: r.title.clone(), place: r.place.clone(), link: r.link.clone() }));
+            self.found.push((r.uid, a, r.of.is_some(), Event { start: a, end: a + long, whole, title: r.title.clone(), place: place(&r.place, r.link.as_deref()), link: r.link.clone() }));
         }
     }
 }
@@ -292,6 +298,10 @@ mod tests {
     fn a_whole_day_and_several() {
         let e = read("BEGIN:VEVENT\r\nUID:a\r\nDTSTART;VALUE=DATE:20261224\r\nSUMMARY:x\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:b\r\nDTSTART;VALUE=DATE:20261130\r\nDTEND;VALUE=DATE:20261203\r\nSUMMARY:y\r\nEND:VEVENT\r\n", (2026, 12, 1), (2027, 1, 1));
         assert_eq!(e.iter().map(|e| (e.whole, e.title.as_str(), e.end - e.start)).collect::<Vec<_>>(), [(true, "y", 3 * 1440), (true, "x", 1440)]);
+    }
+    #[test]
+    fn a_link_is_said_in_words() {
+        for (p, l, is) in [("https://meet.google.com/abc", None, "Google Meet"), ("", Some("https://us02web.zoom.us/j/8"), "Zoom"), ("Room 4", Some("https://us02web.zoom.us/j/8"), "Room 4"), ("https://www.example.org/map", None, "example.org"), ("", None, "")] { assert_eq!(place(p, l), is) }
     }
     #[test]
     fn comes_again() {
