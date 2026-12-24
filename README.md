@@ -11,3 +11,5 @@ All photos are in the public domain:
 | Unsplash photos published as CC0, through [Pop!_OS wallpapers](https://github.com/pop-os/wallpapers) | fullmoon (Tim McCartney), mesa (Jasper van der Meij), dolomites (Benjamin Voros), jelly (NG), nightdune (Jared Evans), frames (Tony Webster), tarn (Sean Afnan) |
 | Unsplash photo published as CC0, through [elementary wallpapers](https://github.com/elementary/wallpapers) | arch (Ashim D'Silva) |
 | Drawn for Noon by `tools/terrain.py` | dawn, day, night |
+
+`1/depth.bin` is not a photo. It tells Noon what is near and what is far in a picture of the user's own, and is fetched once, when the first such picture is chosen: the weights of [Depth Anything V2 Small](https://github.com/DepthAnything/Depth-Anything-V2), Copyright the Depth Anything V2 authors, under the Apache License 2.0 (see `depth-license.txt`). Changed for Noon: stored as 16-bit numbers in an order of our own.
