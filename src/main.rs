@@ -73,6 +73,7 @@ mod snap;
 #[cfg(windows)]
 mod tools;
 #[cfg(windows)]
+mod tally;
 mod update;
 mod used;
 #[cfg(windows)]

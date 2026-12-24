@@ -80,7 +80,7 @@ impl Ctx<'_> {
         });
         // The programs.
         let u = &self.d.kit.used;
-        let top: Vec<(String, String, u32)> = u.usage.top(today).into_iter().take(SHOWN).map(|(i, s)| { let a = &u.usage.apps[i]; (a.path.clone(), if a.name.is_empty() { noon::voices::program("", &a.path) } else { a.name.clone() }, s) }).collect();
+        let top: Vec<(String, String, u32)> = u.usage.top(today).into_iter().filter(|a| a.1 >= 60).take(SHOWN).map(|(i, s)| { let a = &u.usage.apps[i]; (a.path.clone(), if a.name.is_empty() { noon::voices::program("", &a.path) } else { a.name.clone() }, s) }).collect();
         let a = PAD + wide + 28.0;
         let w = self.w - a - PAD;
         if top.is_empty() { let (cx, cy) = (self.x(a, w) + w / 2.0, TOP + 100.0); return self.piece(How::Rise, cx, cy, |c| { c.g.icon("gauge", cx - 13.0, cy - 30.0, 26.0, white(0.42), false); c.g.text(if rtl { "התוכנות יופיעו כאן בעוד רגע" } else { "The programs come here in a moment" }, cx, cy + 14.0, 14.5, 500, MUTE, At::Mid, w); }) }

@@ -11,6 +11,8 @@ pub enum Page { Home, Music, Focus,
     Notes,
     /// How long one sits in front of what, and how busy the computer is.
     Used,
+    /// Cups of water, and what was spent.
+    Tally,
     /// The search. It is called by a shortcut and has no sign in the row.
     Find,
     /// A colour that was taken from the screen. It comes after it was taken.
@@ -18,14 +20,14 @@ pub enum Page { Home, Music, Focus,
     /// A look into a file from the shelf. Opened from there only.
     Peek }
 /// All of them, in the order they have until the user makes another one.
-pub const PAGES: [Page; 11] = [Page::Home, Page::Music, Page::Focus, Page::Cal, Page::Todo, Page::Sky, Page::Shelf, Page::Clips, Page::Notes, Page::Used, Page::Sound];
+pub const PAGES: [Page; 12] = [Page::Home, Page::Music, Page::Focus, Page::Cal, Page::Todo, Page::Sky, Page::Shelf, Page::Clips, Page::Notes, Page::Used, Page::Tally, Page::Sound];
 /// So many of them are as large as what is on them.
-pub const GROWS: usize = 8;
+pub const GROWS: usize = 9;
 impl Page {
     /// Which of the pages that are as large as what is on them this is.
-    pub fn tool(self) -> Option<usize> { match self { Self::Shelf => Some(0), Self::Clips => Some(1), Self::Sound => Some(2), Self::Cal => Some(3), Self::Todo => Some(4), Self::Sky => Some(5), Self::Find => Some(6), Self::Used => Some(7), _ => None } }
+    pub fn tool(self) -> Option<usize> { match self { Self::Shelf => Some(0), Self::Clips => Some(1), Self::Sound => Some(2), Self::Cal => Some(3), Self::Todo => Some(4), Self::Sky => Some(5), Self::Find => Some(6), Self::Used => Some(7), Self::Tally => Some(8), _ => None } }
     /// The name it has in the settings file.
-    pub fn id(self) -> &'static str { match self { Self::Home => "home", Self::Music => "music", Self::Focus => "focus", Self::Cal => "calendar", Self::Todo => "tasks", Self::Sky => "weather", Self::Used => "screen-time", Self::Shelf => "shelf", Self::Clips => "copies", Self::Sound => "sound", Self::Notes => "notes", Self::Find => "search", Self::Hue => "colour", Self::Peek => "file" } }
+    pub fn id(self) -> &'static str { match self { Self::Home => "home", Self::Music => "music", Self::Focus => "focus", Self::Cal => "calendar", Self::Todo => "tasks", Self::Sky => "weather", Self::Used => "screen-time", Self::Tally => "water-money", Self::Shelf => "shelf", Self::Clips => "copies", Self::Sound => "sound", Self::Notes => "notes", Self::Find => "search", Self::Hue => "colour", Self::Peek => "file" } }
 }
 
 /// What can be on the home page: one next to the other, three at most.
@@ -56,7 +58,7 @@ impl Tiles {
 
 /// The order of the pages, and which of them are not in the row of signs.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Order { pub all: [Page; 11], pub off: u16 }
+pub struct Order { pub all: [Page; 12], pub off: u16 }
 impl Default for Order { fn default() -> Self { Self { all: PAGES, off: 0 } } }
 impl Order {
     /// `home music -focus …`: a dash before those that are not shown. Pages that are not named come where they always were.
@@ -92,6 +94,8 @@ pub enum Hud { Volume, Charge, Unplugged, LowBattery, Lang, Caps, Num, Game, Tim
     Meet, Mind, Wet, Eve,
     /// The user sits here for a long time already.
     Tired,
+    /// Two hours without a cup of water.
+    Drink,
     /// Something is being dragged here and can be let go; a colour is being taken from the screen.
     Drop, Aim }
 
@@ -100,7 +104,7 @@ pub enum View { Rest(Rest), Page(Page), Hud(Hud) }
 
 impl View {
     /// Has buttons of its own: the mouse on it opens no page, and it stays as long as the mouse does.
-    pub fn asks(self) -> bool { matches!(self, View::Hud(Hud::Update | Hud::Shot | Hud::Pick | Hud::Count | Hud::Toast | Hud::Light | Hud::Mic | Hud::Using | Hud::Drop | Hud::Meet | Hud::Mind | Hud::Wet | Hud::Eve | Hud::Tired)) }
+    pub fn asks(self) -> bool { matches!(self, View::Hud(Hud::Update | Hud::Shot | Hud::Pick | Hud::Count | Hud::Toast | Hud::Light | Hud::Mic | Hud::Using | Hud::Drop | Hud::Meet | Hud::Mind | Hud::Wet | Hud::Eve | Hud::Tired | Hud::Drink)) }
 }
 
 /// Elements that fly from one view to the next instead of fading.
@@ -219,6 +223,7 @@ impl Model {
             View::Hud(Hud::Drop) => (470.0, 132.0),
             View::Hud(Hud::Meet | Hud::Mind) => (520.0, 82.0),
             View::Hud(Hud::Wet | Hud::Eve | Hud::Tired) => (380.0, 82.0),
+            View::Hud(Hud::Drink) => (430.0, 82.0),
             View::Hud(Hud::Aim) => (330.0, 54.0),
             View::Hud(_) => (268.0, 40.0),
         }
@@ -337,11 +342,11 @@ impl Model {
         let small = matches!(h, Hud::Lang | Hud::Caps | Hud::Num);
         // Screenshots are asked for, so they may take the place of a page. While one is being taken nothing else talks.
         let shot = matches!(h, Hud::Shot | Hud::Pick | Hud::Count | Hud::Drop | Hud::Aim);
-        if self.is_open() && !shot || self.hidden && small || matches!(self.view, View::Hud(Hud::Pick | Hud::Count | Hud::Drop | Hud::Aim)) && !shot || matches!(self.view, View::Hud(Hud::Shot | Hud::Toast | Hud::Meet | Hud::Mind | Hud::Wet | Hud::Eve | Hud::Tired)) && small { return }
+        if self.is_open() && !shot || self.hidden && small || matches!(self.view, View::Hud(Hud::Pick | Hud::Count | Hud::Drop | Hud::Aim)) && !shot || matches!(self.view, View::Hud(Hud::Shot | Hud::Toast | Hud::Meet | Hud::Mind | Hud::Wet | Hud::Eve | Hud::Tired | Hud::Drink)) && small { return }
         // Nor does one that the mouse is on give way to one that comes by itself.
-        if self.inside && self.view.asks() && View::Hud(h) != self.view && matches!(h, Hud::Toast | Hud::Blue | Hud::Using | Hud::Meet | Hud::Mind | Hud::Wet | Hud::Eve | Hud::Tired) { return }
+        if self.inside && self.view.asks() && View::Hud(h) != self.view && matches!(h, Hud::Toast | Hud::Blue | Hud::Using | Hud::Meet | Hud::Mind | Hud::Wet | Hud::Eve | Hud::Tired | Hud::Drink) { return }
         if shot { (self.open_at, self.close_at, self.pinned) = (None, None, false) }
-        self.hud_until = Some(now + match h { Hud::Shot if self.inside => HELD, h if self.inside && View::Hud(h).asks() && h != Hud::Update => 1e9, Hud::Toast => 6.0 * self.stay.max(1.0) as f64, Hud::Meet | Hud::Mind => 12.0 * self.stay.max(1.0) as f64, Hud::Wet | Hud::Eve | Hud::Tired => 7.0 * self.stay.max(1.0) as f64, Hud::Blue => 4.0 * self.stay.max(1.0) as f64, Hud::Using => 3.2, Hud::Mic => 2.2, Hud::Shot => 4.0 * self.stay.max(0.75) as f64, Hud::Pick | Hud::Count | Hud::Drop | Hud::Aim => 1e9, Hud::TimerDone => 6.0, Hud::Update => 9.0, Hud::Note => 3.2, Hud::Game => GAME_SAYS, Hud::Lang | Hud::Caps | Hud::Num => 1.4 * self.stay as f64, Hud::Volume => 1.7 * self.stay as f64, _ => 2.6 * self.stay as f64 });
+        self.hud_until = Some(now + match h { Hud::Shot if self.inside => HELD, h if self.inside && View::Hud(h).asks() && h != Hud::Update => 1e9, Hud::Toast => 6.0 * self.stay.max(1.0) as f64, Hud::Meet | Hud::Mind => 12.0 * self.stay.max(1.0) as f64, Hud::Wet | Hud::Eve | Hud::Tired | Hud::Drink => 7.0 * self.stay.max(1.0) as f64, Hud::Blue => 4.0 * self.stay.max(1.0) as f64, Hud::Using => 3.2, Hud::Mic => 2.2, Hud::Shot => 4.0 * self.stay.max(0.75) as f64, Hud::Pick | Hud::Count | Hud::Drop | Hud::Aim => 1e9, Hud::TimerDone => 6.0, Hud::Update => 9.0, Hud::Note => 3.2, Hud::Game => GAME_SAYS, Hud::Lang | Hud::Caps | Hud::Num => 1.4 * self.stay as f64, Hud::Volume => 1.7 * self.stay as f64, _ => 2.6 * self.stay as f64 });
         self.show(View::Hud(h), now);
     }
     /// Picks what the closed notch shows from what is really going on.
@@ -727,11 +732,11 @@ mod tests {
         o.put(Page::Sound, 1);
         o.turn(Page::Focus);
         o.turn(Page::Home);
-        assert_eq!(o.text(), "home sound music -focus calendar tasks weather shelf copies notes screen-time");
+        assert_eq!(o.text(), "home sound music -focus calendar tasks weather shelf copies notes screen-time water-money");
         o.put(Page::Home, 99);
-        assert_eq!((Order::read(&o.text()), o.all[10], o.all[0]), (o, Page::Home, Page::Sound));
+        assert_eq!((Order::read(&o.text()), o.all[11], o.all[0]), (o, Page::Home, Page::Sound));
         // What an older version wrote, or somebody by hand.
-        assert_eq!(Order::read("music home rubbish music -home").text(), "music home focus calendar tasks weather shelf copies notes screen-time sound");
+        assert_eq!(Order::read("music home rubbish music -home").text(), "music home focus calendar tasks weather shelf copies notes screen-time water-money sound");
         assert_eq!(Order::read("").all, PAGES);
     }
     #[test]

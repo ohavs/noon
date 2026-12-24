@@ -400,6 +400,10 @@ fn locale(id: u16, what: u32) -> String {
     let n = unsafe { GetLocaleInfoW(id as u32, what, Some(&mut b)) };
     String::from_utf16_lossy(&b[..(n.max(1) - 1) as usize])
 }
+/// What the user's part of the world writes for money, and between the cells of a table.
+pub const MONEY: u32 = LOCALE_SCURRENCY;
+pub const LIST: u32 = LOCALE_SLIST;
+pub fn here(what: u32) -> String { locale(0x0400, what) }
 /// The language's own name for itself: עברית, English.
 pub fn language(id: u16) -> String {
     let n = locale(id, LOCALE_SNATIVELANGUAGENAME);

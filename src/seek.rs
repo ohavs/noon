@@ -40,16 +40,8 @@ impl Seek {
             Ev::Blur if n.d.kit.ask.typing && n.m.is_open() && self.took.take().is_some_and(|k| t - k < 0.5) => n.focus(true),
             Ev::Blur => if n.d.kit.ask.typing { (n.d.kit.ask.typing, n.m.held) = (false, false); if n.m.is_open() { n.shut() } n.again() },
             Ev::Type(c) if n.d.kit.ask.typing => {
-                let f = &mut n.d.kit.ask.field;
-                match c {
-                    8 => f.go(Go::Back), 127 => f.go(Go::Word),
-                    22 => if let Some(s) = crate::services::pasted(n.feel()) { n.d.kit.ask.field.put(s.lines().next().unwrap_or("")) },
-                    0xd800..0xdc00 => { self.half = c; return }
-                    0xdc00..0xe000 => if let Some(Ok(c)) = char::decode_utf16([self.half, c]).next() { f.put(c.encode_utf8(&mut [0; 4])) },
-                    32.. => if let Some(c) = char::from_u32(c as u32) { f.put(c.encode_utf8(&mut [0; 4])) },
-                    _ => return,
-                }
-                self.changed(n, set);
+                let feel = n.feel();
+                if n.d.kit.ask.field.typed(c, &mut self.half, || crate::services::pasted(feel)) { self.changed(n, set) }
             }
             Ev::Key(c) if n.d.kit.ask.typing => {
                 let k = &mut n.d.kit.ask;

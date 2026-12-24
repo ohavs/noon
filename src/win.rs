@@ -892,7 +892,7 @@ impl Notch {
             Act::Mic => self.hush(),
             Act::Row(_) => {}
             Act::Hour(_) | Act::Gauge(..) => {}
-            Act::Usage(_) | Act::Connect(_) | Act::Month(_) | Act::Day(_) | Act::Week | Act::Join(_) | Act::Attend | Act::Write | Act::Check(_) | Act::Erase(_) | Act::Did | Act::Wait => note(Ev::Tool(a)),
+            Act::Cup(_) | Act::Drunk | Act::Spend | Act::Unspend | Act::Kind(_) | Act::Usage(_) | Act::Connect(_) | Act::Month(_) | Act::Day(_) | Act::Week | Act::Join(_) | Act::Attend | Act::Write | Act::Check(_) | Act::Erase(_) | Act::Did | Act::Wait => note(Ev::Tool(a)),
             Act::Shut => self.over(false),
             Act::Open => { if let Some(t) = self.d.pile.all.last() && t.id != 0 { crate::ears::open(t.key.clone()) } self.over(true) }
             Act::Code => if let Some(c) = &self.d.code { self.d.copied = services::copy(self.feel, c, true); if self.d.copied { self.copied_at = Some(now + 1.1) } },
@@ -1134,6 +1134,8 @@ impl Notch {
         if self.d.light.rest(0.002) { self.d.light.snap() } else { moving = true }
         self.d.kit.scroll.step(step);
         if self.d.kit.scroll.rest(0.3) { self.d.kit.scroll.snap() } else { moving = true }
+        self.d.kit.tally.level.step(step);
+        if self.d.kit.tally.level.rest(0.002) { self.d.kit.tally.level.snap() } else { moving = true }
         self.d.kit.pad.scroll.step(step);
         if self.d.kit.pad.scroll.rest(0.3) { self.d.kit.pad.scroll.snap() } else { moving = true }
         self.tune(now, step);

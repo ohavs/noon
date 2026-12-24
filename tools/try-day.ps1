@@ -35,7 +35,7 @@ foreach ($f in Get-ChildItem $data -File) { $raw = [IO.File]::ReadAllBytes($f.Fu
 # The city, by its name.
 Page 'todo'; Pref 300 417; Say 'haifa'; Start-Sleep -Milliseconds 400; Keys 0x0D; Start-Sleep 4; Shot 'g-city'; Pref 300 473; Await 'The city chosen after' 5 { (Size 'city.txt') -gt 5 }; Await 'The weather read after' 20 { (Size 'weather.txt') -gt 100 }; Start-Sleep 1; Shot 'g-city-chosen'
 # The word before a day of rest is the last line of the calendar's page. Turning it on shows it.
-Page 'day'; Point ($mid - 60) 700; Down10; Shot 'g-rests'; Pref 63 578; Shot 'g-eve'; if (!(Select-String '^rest-word on$' "$data\settings.txt" -Quiet)) { $bad += 'the word before Shabbat was not turned on' }
+Page 'day'; Point ($mid - 60) 700; Down10; Shot 'g-rests'; Pref 63 578; Shot 'g-eve'; Point $mid 700; Start-Sleep 8; if (!(Select-String '^rest-word on$' "$data\settings.txt" -Quiet)) { $bad += 'the word before Shabbat was not turned on' }
 Note 'With the settings open' (Mem $run.Id); Keys 0x1B; Start-Sleep 1
 
 # The pages.

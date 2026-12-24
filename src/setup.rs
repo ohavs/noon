@@ -142,7 +142,7 @@ pub fn uninstall(settings: bool) -> std::result::Result<(), String> {
     let choice = crate::app::folder().join("messages.txt");
     if let Ok(t) = std::fs::read_to_string(&choice) { let mut c = noon::toast::Choice::read(&t); for (k, v) in std::mem::take(&mut c.hushed) { crate::ears::banner(&k, v); } if !settings { crate::app::keep("messages.txt", &c.text()) } }
     // Screenshots, copies, files at hand and the meetings that were read are not settings: they never stay behind, and neither does what Noon can fetch again. The files on the shelf themselves are where they always were.
-    if let Some(p) = local() { for d in ["shots", "copies"] { let _ = std::fs::remove_dir_all(p.join("Noon").join(d)); } for f in ["shelf.txt", "meetings.bin", "screen.bin", "weather.txt", "pictures/depth.bin"] { let _ = std::fs::remove_file(p.join("Noon").join(f)); } }
+    if let Some(p) = local() { for d in ["shots", "copies"] { let _ = std::fs::remove_dir_all(p.join("Noon").join(d)); } for f in ["shelf.txt", "meetings.bin", "screen.bin", "money.bin", "water.txt", "weather.txt", "pictures/depth.bin"] { let _ = std::fs::remove_file(p.join("Noon").join(f)); } }
     if settings && let Some(p) = local() {
         let p = p.join("Noon");
         for f in ["settings.txt", "settings.new", "desk.txt", "desk.new", "games.txt", "games.new", "messages.txt", "messages.new", "calendars.bin", "calendars.new", "tasks.txt", "tasks.new", "city.txt", "city.new", "report.txt", "report.new", "log.txt"] { let _ = std::fs::remove_file(p.join(f)); }

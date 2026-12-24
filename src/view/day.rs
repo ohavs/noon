@@ -167,7 +167,7 @@ impl Ctx<'_> {
         w
     }
     /// A short word about time, with a sign, that ends `a` from the far end. Returns how wide it is.
-    fn chip(&mut self, icon: &'static str, word: &str, a: f32, cy: f32, c: (Rgba, Rgba)) -> f32 {
+    pub(super) fn chip(&mut self, icon: &'static str, word: &str, a: f32, cy: f32, c: (Rgba, Rgba)) -> f32 {
         let rtl = self.m.rtl;
         let w = self.g.width(word, 13.0, 600) + 36.0;
         let x = self.x(self.w - a - w, w);
@@ -620,7 +620,7 @@ impl Ctx<'_> {
 
     // ---------- what comes down by itself ----------
     /// The large sign of it, two lines of words, and what it can be answered with takes `end` of the far side.
-    fn tell(&mut self, icon: &'static str, c: Rgba, end: f32, title: &str, more: &str, sub: &[&str]) {
+    pub(super) fn tell(&mut self, icon: &'static str, c: Rgba, end: f32, title: &str, more: &str, sub: &[&str]) {
         let x = self.x(16.0, 46.0);
         self.piece(How::Pop, x + 23.0, 41.0, |g| { g.g.tile(x, 18.0, 46.0, 46.0, 14.0, c); g.g.icon(icon, x + 11.0, 29.0, 24.0, DARK, false) });
         let room = self.w - 76.0 - end - 12.0;

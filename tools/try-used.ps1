@@ -16,7 +16,7 @@ function Page9 { Point $mid 1; Start-Sleep 2; At ($mid - 36) 25; Start-Sleep 2 }
 $run = Start-Process $noon '--startup' -PassThru; Start-Sleep 5
 $board = Start-Process powershell.exe '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$PSScriptRoot\board.ps1", '-Out', $Out, '-From', $Out -PassThru
 $t = [Diagnostics.Stopwatch]::StartNew(); while (![U]::IsWindowVisible([U]::FindWindow([NullString]::Value, 'Board')) -and $t.ElapsedMilliseconds -lt 20000) { Start-Sleep -Milliseconds 50 }; Start-Sleep 1
-Point 520 740; Start-Sleep -Milliseconds 300; Click; Work 25
+Point 520 740; Start-Sleep -Milliseconds 300; Click; $since = [Diagnostics.Stopwatch]::StartNew(); Work 62
 $pad = Start-Process notepad.exe -PassThru; Start-Sleep 3; Work 12
 Note 'Resting, while it counts' (Mem $run.Id)
 
@@ -33,8 +33,8 @@ Point $mid 700; Start-Sleep 3
 if ((Get-Process -Id $run.Id).Modules.ModuleName -contains 'pdh.dll') { $bad += 'the counters of Windows were loaded' }
 
 # What is kept: the right time, and nothing anyone else can read.
-$s = Seconds; Note 'Seconds counted' $s; Note 'What is kept' ((Kept) -join ' | ')
-if ($s -lt 38 -or $s -gt 100) { $bad += "$s seconds were counted" }
+$s = Seconds; Note 'Seconds counted' "$s, of $([int]$since.Elapsed.TotalSeconds)"; Note 'What is kept' ((Kept) -join ' | ')
+if ($s -lt 74 -or $s -gt $since.Elapsed.TotalSeconds + 5) { $bad += "$s seconds were counted" }
 if (!((Kept) -match 'powershell')) { $bad += 'the first program was not counted' }
 if (!((Kept) -match 'notepad')) { $bad += 'the second program was not counted' }
 foreach ($f in Get-ChildItem $data -File) { $raw = [IO.File]::ReadAllBytes($f.FullName); foreach ($e in [Text.Encoding]::UTF8, [Text.Encoding]::Unicode) { if ($e.GetString($raw) -match 'notepad') { $bad += "what was used can be read in $($f.Name)" } } }

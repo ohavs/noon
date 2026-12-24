@@ -23,7 +23,7 @@ use windows::core::HSTRING;
 /// What comes back from the side: the calendars were read, so many bytes; the weather; places with a name that was asked for.
 pub enum Mail { Read(usize, bool), Sky(Option<Sky>), Places(Option<Vec<Place>>) }
 /// Something to say once there is room for it.
-pub enum Say { Meet(Event), Mind(Task), Wet((i64, i64, f32)), Eve(Rest), Tired(i64) }
+pub enum Say { Meet(Event), Mind(Task), Wet((i64, i64, f32)), Eve(Rest), Tired(i64), Drink }
 
 /// Meetings are kept from so many days ago until so many days ahead.
 const BACK: i64 = 62;
@@ -175,7 +175,8 @@ impl Day {
         self.fetch(n, set);
         if n.m.is_open() { n.size_up(); n.again() }
     }
-    pub fn say(&mut self, s: Say) { if !(matches!(s, Say::Tired(_)) && self.say.iter().any(|s| matches!(s, Say::Tired(_)))) { self.say.push_back(s) } }
+    /// Something to say when the island is free. The same thing does not wait twice.
+    pub fn say(&mut self, s: Say) { if !self.say.iter().any(|o| std::mem::discriminant(o) == std::mem::discriminant(&s)) { self.say.push_back(s) } }
     /// Says what waits, one after the other, whenever the island is free.
     fn speak(&mut self, n: &mut Notch) {
         if self.say.is_empty() || n.m.is_open() || n.m.hidden || n.m.view.asks() { return }
@@ -189,6 +190,8 @@ impl Day {
             Say::Mind(t) => { if !d.tasks.all.iter().any(|o| o.id == t.id && o.done.is_none()) { return } d.mind = Some(t); Hud::Mind }
             Say::Eve(r) => { if at >= r.from { return } d.eve = Some(r); Hud::Eve }
             Say::Tired(m) => { d.tired = m; Hud::Tired }
+            // It waited, and in the meantime they drank.
+            Say::Drink => { let w = &n.d.kit.tally.water; if at - w.last < 60 { return } Hud::Drink }
             Say::Wet(w) => { if at > w.0 + 10 { return } d.wet = Some(w); Hud::Wet }
         };
         n.m.hud(h, t);
@@ -208,16 +211,8 @@ impl Day {
             Ev::Blur if n.d.kit.diary.typing && n.m.is_open() && self.took.take().is_some_and(|k| t - k < 0.5) => n.focus(true),
             Ev::Blur => if n.d.kit.diary.typing { (n.d.kit.diary.typing, n.m.held) = (false, false); if !n.m.inside && n.m.is_open() { n.shut() } n.again() },
             Ev::Type(c) if n.d.kit.diary.typing => {
-                let f = &mut n.d.kit.diary.field;
-                match c {
-                    8 => f.go(Go::Back), 127 => f.go(Go::Word),
-                    22 => if let Some(s) = crate::services::pasted(n.feel()) { n.d.kit.diary.field.put(s.lines().next().unwrap_or("")) },
-                    0xd800..0xdc00 => { self.half = c; return }
-                    0xdc00..0xe000 => if let Some(Ok(c)) = char::decode_utf16([self.half, c]).next() { f.put(c.encode_utf8(&mut [0; 4])) },
-                    32.. => if let Some(c) = char::from_u32(c as u32) { f.put(c.encode_utf8(&mut [0; 4])) },
-                    _ => return,
-                }
-                n.again();
+                let feel = n.feel();
+                if n.d.kit.diary.field.typed(c, &mut self.half, || crate::services::pasted(feel)) { n.again() }
             }
             Ev::Key(c) if n.d.kit.diary.typing => {
                 let f = &mut n.d.kit.diary.field;

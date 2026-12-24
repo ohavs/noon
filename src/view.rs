@@ -11,6 +11,7 @@ pub mod deck;
 pub mod kit;
 pub mod note;
 pub mod peek;
+pub mod tally;
 pub mod used;
 
 pub const W: f32 = 920.0;
@@ -48,6 +49,8 @@ pub enum Act { Go(Page), Play, Next, Prev, Seek, Timer, Mode(u8), Ruler, Update,
     Player(u8),
     /// The load of the computer, or the time in front of the screen; an hour of the day; and one of the last seconds of what is measured.
     Usage(bool), Hour(u8), Gauge(u8, u8),
+    /// One cup more or less, or one when it was asked for; writing down what was spent, taking the last of it back, and moving it to another kind.
+    Cup(bool), Drunk, Spend, Unspend, Kind(u8),
     Phone, Side(u8), Form(u8), Good, Make, Halt, Launch, Roll, Spot, Track, Sheet(i8) }
 #[derive(Clone, Copy)]
 pub struct Hit { pub x: f32, pub y: f32, pub w: f32, pub h: f32, pub act: Act }
@@ -107,6 +110,8 @@ impl Data {
             View::Hud(Hud::Wet) | View::Page(Page::Sky) => hex(0x8fc3ff, 1.0),
             View::Page(Page::Todo) => GREEN,
             View::Page(Page::Used) => hex(0x6aa8ff, 1.0),
+            View::Page(Page::Tally) => if self.kit.tally.has.0 { hex(0x4aa3f0, 1.0) } else { GREEN },
+            View::Hud(Hud::Drink) => hex(0x4aa3f0, 1.0),
             View::Hud(Hud::Tired) => hex(0xffd38a, 1.0),
             View::Page(Page::Notes) => hex(0xffe9a8, 1.0),
             View::Hud(Hud::Drop) | View::Page(Page::Shelf | Page::Clips | Page::Peek) => if self.hot.own { self.hot.sun } else { hex(0x8fb4ff, 1.0) },
@@ -209,7 +214,7 @@ impl Ctx<'_> {
     }
     /// The sign and the name of a page.
     fn label(&self, p: Page) -> (&'static str, &'static str) {
-        let (icon, he, en) = match p { Page::Home => ("house", "בית", "Home"), Page::Music => ("music", "מוזיקה", "Music"), Page::Focus => ("timer", "מיקוד", "Focus"), Page::Cal => ("calendar-days", "יומן", "Calendar"), Page::Todo => ("list-todo", "משימות", "Tasks"), Page::Used => if self.d.kit.used.load { ("gauge", "המחשב", "Computer") } else { ("gauge", "היום שלך", "Your day") }, Page::Sky => ("cloud-sun", "מזג אוויר", "Weather"), Page::Shelf => ("archive", "קבצים", "Files"), Page::Notes => ("sticky-note", "פתקים", "Notes"), Page::Clips => ("clipboard-list", "העתקות", "Copied"), Page::Sound => ("volume-2", "צליל", "Sound"), Page::Find => ("search", "חיפוש", "Search"), Page::Hue => ("pipette", "צבע", "Colour"), Page::Peek => ("archive", "קובץ", "File") };
+        let (icon, he, en) = match p { Page::Home => ("house", "בית", "Home"), Page::Music => ("music", "מוזיקה", "Music"), Page::Focus => ("timer", "מיקוד", "Focus"), Page::Cal => ("calendar-days", "יומן", "Calendar"), Page::Todo => ("list-todo", "משימות", "Tasks"), Page::Tally => match self.d.kit.tally.has { (true, true) => ("droplets", "מים והוצאות", "Water, money"), (_, true) => ("wallet", "הוצאות", "Expenses"), _ => ("droplets", "מים", "Water") }, Page::Used => if self.d.kit.used.load { ("gauge", "המחשב", "Computer") } else { ("gauge", "היום שלך", "Your day") }, Page::Sky => ("cloud-sun", "מזג אוויר", "Weather"), Page::Shelf => ("archive", "קבצים", "Files"), Page::Notes => ("sticky-note", "פתקים", "Notes"), Page::Clips => ("clipboard-list", "העתקות", "Copied"), Page::Sound => ("volume-2", "צליל", "Sound"), Page::Find => ("search", "חיפוש", "Search"), Page::Hue => ("pipette", "צבע", "Colour"), Page::Peek => ("archive", "קובץ", "File") };
         (icon, if self.m.rtl { he } else { en })
     }
     fn header(&mut self) {
@@ -545,6 +550,7 @@ impl Ctx<'_> {
             Hud::Wet => self.wet(),
             Hud::Eve => self.eve(),
             Hud::Tired => self.tired(),
+            Hud::Drink => self.thirst(),
             Hud::Aim => {
                 let (word, end) = if rtl { ("לוחצים על הצבע", "Esc לביטול") } else { ("Click the colour", "Esc to stop") };
                 let (a, b) = (self.g.width(word, 15.0, 600), self.g.width(end, 13.0, 500));
@@ -687,7 +693,7 @@ impl Ctx<'_> {
             View::Page(Page::Peek) => self.peep(),
             View::Page(p) => {
                 if self.m.from_rest && self.out.is_none() { let w = self.w; self.piece(How::Rise, w / 2.0, 25.0, |c| c.header()) } else if self.out.is_none() || !self.m.is_open() { self.header() }
-                match p { Page::Home => self.home(), Page::Music => self.music(), Page::Focus => self.focus(), Page::Cal => self.calendar(), Page::Todo => self.tasks(), Page::Notes => self.notes(), Page::Sky => self.forecast(), Page::Used => self.used(), Page::Shelf => self.shelf(), Page::Clips => self.clips(), Page::Sound => self.sound(), Page::Find | Page::Hue | Page::Peek => {} }
+                match p { Page::Home => self.home(), Page::Music => self.music(), Page::Focus => self.focus(), Page::Cal => self.calendar(), Page::Todo => self.tasks(), Page::Notes => self.notes(), Page::Sky => self.forecast(), Page::Used => self.used(), Page::Tally => self.tally(), Page::Shelf => self.shelf(), Page::Clips => self.clips(), Page::Sound => self.sound(), Page::Find | Page::Hue | Page::Peek => {} }
             }
             View::Rest(r) => self.rest(r),
             View::Hud(h) => self.hud(h),

@@ -46,7 +46,7 @@ impl Used {
         self.turned(n);
         n.size_up();
     }
-    fn keep(&mut self, n: &mut Notch) {
+    pub fn keep(&mut self, n: &mut Notch) {
         let u = &mut n.d.kit.used.usage;
         if std::mem::take(&mut u.changed) { lock(FILE, &if u.days.is_empty() && u.gone.is_none() { String::new() } else { u.text() }) }
         self.save = n.now() + 300.0;
@@ -85,7 +85,7 @@ impl Used {
                 if n.now() >= self.save { self.keep(n) }
                 if self.shown && n.d.kit.used.now.div_euclid(60) != self.minute { self.faces(n); n.again() }
             }
-            Ev::Quit => self.keep(n),
+            Ev::Keep => self.keep(n),
             Ev::Tool(Act::Usage(load)) if load != n.d.kit.used.load => { n.d.kit.used.load = load; self.turned(n); n.size_up(); n.again() }
             _ => {}
         }

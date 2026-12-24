@@ -35,6 +35,7 @@ pub mod toast;
 pub mod tone;
 pub mod release;
 pub mod scene;
+pub mod purse;
 pub mod usage;
 pub mod voices;
 pub mod widget;

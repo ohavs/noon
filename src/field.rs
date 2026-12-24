@@ -58,6 +58,18 @@ impl Field {
         self.from = self.at;
     }
     pub fn go(&mut self, g: Go) { self.moved(g, false) }
+    /// A letter as Windows sends it, in a field of one line. `half` keeps the first part of one that comes in two, and `paste` is what was copied. Whether anything was done with it.
+    pub fn typed(&mut self, c: u16, half: &mut u16, paste: impl FnOnce() -> Option<String>) -> bool {
+        match c {
+            8 => self.go(Go::Back), 127 => self.go(Go::Word),
+            22 => if let Some(s) = paste() { self.put(s.lines().next().unwrap_or("")) },
+            0xd800..0xdc00 => { *half = c; return false }
+            0xdc00..0xe000 => if let Some(Ok(c)) = char::decode_utf16([*half, c]).next() { self.put(c.encode_utf8(&mut [0; 4])) },
+            32.. => if let Some(c) = char::from_u32(c as u32) { self.put(c.encode_utf8(&mut [0; 4])) },
+            _ => return false,
+        }
+        true
+    }
     /// The same, but it chooses what is on the way when `hold`.
     pub fn moved(&mut self, g: Go, hold: bool) {
         let (a, b) = self.span();

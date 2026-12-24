@@ -554,14 +554,21 @@ impl Gfx {
         unsafe { self.dc.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: rect(x, y, w, h), radiusX: r, radiusY: r }, self.ink(c), line, None) }
     }
     pub fn line(&self, a: (f32, f32), b: (f32, f32), w: f32, c: Rgba) { unsafe { self.dc.DrawLine(v2(a), v2(b), self.ink(c), w, &self.round) } }
+    /// A shape whose colour runs from one to another between two points.
+    pub fn shade(&self, segs: &[Seg], from: (f32, f32), to: (f32, f32), a: Rgba, b: Rgba) { if let (Some(br), Ok(g)) = (self.runs(from, to, a, b), self.geometry(segs)) { unsafe { self.dc.FillGeometry(&g, &br, None) } } }
+    fn runs(&self, from: (f32, f32), to: (f32, f32), a: Rgba, b: Rgba) -> Option<ID2D1LinearGradientBrush> {
+        unsafe {
+            let all: &ID2D1RenderTarget = &self.dc;
+            let stops = all.CreateGradientStopCollection(&[D2D1_GRADIENT_STOP { position: 0.0, color: color(a) }, D2D1_GRADIENT_STOP { position: 1.0, color: color(b) }], D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP).ok()?;
+            self.dc.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: v2(from), endPoint: v2(to) }, Some(&D2D1_BRUSH_PROPERTIES { opacity: self.alpha.clamp(0.0, 1.0), transform: Matrix3x2::identity() }), &stops).ok()
+        }
+    }
     /// A tile whose colour runs from one to another, down and a little to the left.
     pub fn slope(&self, x: f32, y: f32, w: f32, h: f32, r: f32, a: Rgba, b: Rgba) {
         let (sin, cos) = (20f32.to_radians().sin(), 20f32.to_radians().cos());
         let (l, cx, cy) = ((w * sin + h * cos) / 2.0, x + w / 2.0, y + h / 2.0);
+        let Some(br) = self.runs((cx + sin * l, cy - cos * l), (cx - sin * l, cy + cos * l), a, b) else { return };
         unsafe {
-            let all: &ID2D1RenderTarget = &self.dc;
-            let Ok(stops) = all.CreateGradientStopCollection(&[D2D1_GRADIENT_STOP { position: 0.0, color: color(a) }, D2D1_GRADIENT_STOP { position: 1.0, color: color(b) }], D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { return };
-            let Ok(br) = self.dc.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: v2((cx + sin * l, cy - cos * l)), endPoint: v2((cx - sin * l, cy + cos * l)) }, Some(&D2D1_BRUSH_PROPERTIES { opacity: self.alpha.clamp(0.0, 1.0), transform: Matrix3x2::identity() }), &stops) else { return };
             if r <= 0.0 { self.dc.FillRectangle(&rect(x, y, w, h), &br) } else if let Ok(g) = self.geometry(&shape::tile(x, y, w, h, r)) { self.dc.FillGeometry(&g, &br, None) }
         }
     }
