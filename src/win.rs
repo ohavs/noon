@@ -39,7 +39,8 @@ pub fn lost() { unsafe { let _ = PostMessageW(Some(HWND(services::UI.load(std::s
 
 /// What the window procedure saw. It only notes things down; the loop acts on them, so nothing ever runs twice at once.
 #[derive(Clone, Copy, Debug)]
-pub enum Ev { Move(i32, i32), Leave, Down, Up, Wheel(f32, bool), Beat, Near, Power, Screen, Tray, Hotkey(i32), Colors, Lost, Update, Settings, Quit, /// Whatever is not written down yet: it may be too late in a moment.
+pub enum Ev { Move(i32, i32), Leave, Down, Up, Wheel(f32, bool), Beat, Near, Power, Screen, Tray, Hotkey(i32), Colors, Lost, Update, Settings, Quit, /// Somebody is back at the computer while the clock is on the whole screen.
+    Awake, /// Whatever is not written down yet: it may be too late in a moment.
     Keep, Clip, Snap(Ask),
     /// The pages that can be left out: something pressed there, something pulled off, how loud a program shall be. Then what is dragged over us, and that it was let go; and the keyboard while we have it.
     Tool(Act), Pull(Act), Level(u8, f32), Drag(Option<(i32, i32)>), Dropped, Key(u16), Type(u16), Blur,
@@ -259,8 +260,10 @@ pub fn pixels(hwnd: HWND, w: i32, h: i32, at: Option<POINT>, fill: impl FnOnce(&
     sheet(w, h, fill, |dc| unsafe { UpdateLayeredWindow(hwnd, None, at.as_ref().map(|p| p as *const _), Some(&SIZE { cx: w, cy: h }), Some(dc), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA) })
 }
 /// The same for a window that lies directly in the desktop of Windows 11 24H2 and later. Only this way reaches the screen there.
-pub fn paint(hwnd: HWND, w: i32, h: i32, fill: impl FnOnce(&mut [u8]) -> Result<()>) -> Result<()> {
-    sheet(w, h, fill, |dc| unsafe { let to = GetDC(Some(hwnd)); let r = BitBlt(to, 0, 0, w, h, Some(dc), 0, 0, SRCCOPY); let _ = GdiFlush(); ReleaseDC(Some(hwnd), to); r })
+pub fn paint(hwnd: HWND, w: i32, h: i32, fill: impl FnOnce(&mut [u8]) -> Result<()>) -> Result<()> { paint_at(hwnd, (0, 0), w, h, fill) }
+/// Only a part of it, which begins there.
+pub fn paint_at(hwnd: HWND, (x, y): (i32, i32), w: i32, h: i32, fill: impl FnOnce(&mut [u8]) -> Result<()>) -> Result<()> {
+    sheet(w, h, fill, |dc| unsafe { let to = GetDC(Some(hwnd)); let r = BitBlt(to, x, y, w, h, Some(dc), 0, 0, SRCCOPY); let _ = GdiFlush(); ReleaseDC(Some(hwnd), to); r })
 }
 fn sheet(w: i32, h: i32, fill: impl FnOnce(&mut [u8]) -> Result<()>, give: impl FnOnce(HDC) -> Result<()>) -> Result<()> {
     unsafe {

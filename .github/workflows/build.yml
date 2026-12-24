@@ -18,7 +18,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --target x86_64-pc-windows-gnu && rustup default stable
-      - run: sudo apt-get update -q && sudo apt-get install -qy gcc-mingw-w64-x86-64
+      # The package servers sometimes answer nothing at all: ask again instead of waiting twenty minutes.
+      - run: |
+          for i in 1 2 3 4; do
+            sudo timeout -k 5 60 apt-get -o Acquire::http::Timeout=15 -o Acquire::Retries=2 update -q && sudo timeout -k 5 150 apt-get -o Acquire::http::Timeout=15 -o Acquire::Retries=2 install -qy gcc-mingw-w64-x86-64 && exit 0
+            sudo dpkg --configure -a; sleep 5
+          done; exit 1
       - uses: actions/cache@v4
         with:
           path: |
@@ -295,6 +300,25 @@ jobs:
         with:
           name: real-read
           path: shots
+  idle:
+    # A background that goes through the day, and the clock on the whole screen while nobody is there.
+    needs: build
+    if: ${{ !inputs.only || contains(format(' {0} ', inputs.only), ' idle ') }}
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Noon
+          path: got
+      - shell: pwsh
+        run: tools/try-idle.ps1 got/Noon.exe shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-idle
+          path: shots
   files:
     # Files: looked into, played, turned into other kinds, and to a phone and back.
     needs: build
@@ -335,7 +359,7 @@ jobs:
           path: shots
   release:
     # A new version number in Cargo.toml, once it ran well on Windows, becomes a release. Installed copies then offer it.
-    needs: [build, windows, game, shots, told, tools, day, own, widgets, find, notes, files, players, used, tally, read, mouse]
+    needs: [build, windows, game, shots, told, tools, day, own, widgets, find, notes, files, players, used, tally, read, idle, mouse]
     if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/0.9') && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -377,7 +401,7 @@ jobs:
           if-no-files-found: ignore
   pictures:
     # What the real Windows showed, on a branch of its own that always holds only the last run.
-    needs: [windows, game, shots, told, tools, day, own, widgets, find, notes, files, players, used, tally, read, update]
+    needs: [windows, game, shots, told, tools, day, own, widgets, find, notes, files, players, used, tally, read, idle, update]
     if: always() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/next' || github.ref == 'refs/heads/hand' || github.ref == 'refs/heads/days' || github.ref == 'refs/heads/0.9') && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5

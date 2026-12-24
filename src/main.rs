@@ -28,6 +28,8 @@ mod ears;
 #[cfg(windows)]
 mod give;
 #[cfg(windows)]
+mod idle;
+#[cfg(windows)]
 mod lens;
 #[cfg(windows)]
 mod light;

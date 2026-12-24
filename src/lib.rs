@@ -37,5 +37,6 @@ pub mod release;
 pub mod scene;
 pub mod purse;
 pub mod usage;
+pub mod vigil;
 pub mod voices;
 pub mod widget;

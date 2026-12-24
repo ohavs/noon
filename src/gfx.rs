@@ -765,11 +765,17 @@ impl Gfx {
                 let a = (0.5 + 0.5 * (d * std::f32::consts::PI).cos()).powf(1.15);
                 for v in [c[2], c[1], c[0], 1.0] { data.push((v * a * 255.0 + 0.5) as u8) }
             }
-            if m.len() > 7 { m.clear() }
+            if m.len() > 10 { m.clear() }
             let Ok(b) = self.bitmap(&Pixels { w: N, h: N, data }) else { return };
             m.insert(key, b);
         }
         unsafe { self.dc.DrawBitmap(&m[&key], Some(&rect(x - rx, y - ry, rx * 2.0, ry * 2.0)), c[3] * self.alpha, D2D1_INTERPOLATION_MODE_LINEAR, None, None) }
+    }
+    /// A picture that is made once and kept as long as this drawing is there. `key`: above all colours, so that it is nobody else's.
+    pub fn kept(&self, key: u32, make: impl FnOnce() -> Result<Pixels>) -> Option<ID2D1Bitmap1> {
+        let mut m = self.glows.borrow_mut();
+        if !m.contains_key(&key) { m.insert(key, self.bitmap(&make().ok()?).ok()?); }
+        m.get(&key).cloned()
     }
     /// Draws `f` moved, faded and blurred, as one entering or leaving piece.
     pub fn piece(&mut self, alpha: f32, xf: Matrix3x2, blur: f32, f: impl FnOnce(&mut Self)) {

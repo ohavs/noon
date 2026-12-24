@@ -70,7 +70,9 @@ pub enum Want { Wall, Cell(u8), Tidy, Hue(u8), HueClock, Page(usize), Lang(bool)
     /// Notes, and the shortcut for a new one.
     Notes, NoteKey,
     /// The teleprompter, its shortcut, and that it is not seen when the screen is shared.
-    Prompt, PromptKey, Unseen }
+    Prompt, PromptKey, Unseen,
+    /// The clock on the whole screen while nobody is here: at all, after how long, how it looks, whether it wanders, and to see it now.
+    Wait, WaitAfter(u8), WaitLook(u8), WaitMoves, WaitNow }
 /// What the pages show. Asked for anew before every drawing.
 #[derive(Clone, PartialEq)]
 pub struct Facts { pub cells: [bool; 8], /// The wallpaper of Windows with the clock in it, while that is what is wanted.
@@ -172,7 +174,7 @@ impl Prefs {
             IN.with(|v| v.borrow_mut().clear());
             Ok(Self {
                 c, g, s, page, turned: 0.0, tab: page as f32, t0: Instant::now(), last: 0.0, hits: vec![], hover: None, down: None, at: (-1.0, -1.0), knobs: vec![], word: None, dawn: None, own: String::new(), busy: true, dirty: true, shown: None,
-                big, stale: false, w: w as f32 / s, h: h as f32 / s, tall: [212.0, 314.0, 330.0, 900.0, 760.0, 440.0, 340.0, 420.0, 290.0, 430.0, 450.0, 430.0, 430.0, 400.0, 480.0, 960.0, 420.0, 280.0, 400.0], scroll: 0.0, goal: 0.0, all: vec![], list: vec![], tile: 0.0, begun: 0.0, pressed: None, seek: true, city: Field::default(), typing: false, held: None, lifted: false,
+                big, stale: false, w: w as f32 / s, h: h as f32 / s, tall: [212.0, 314.0, 330.0, 900.0, 760.0, 440.0, 340.0, 420.0, 290.0, 430.0, 450.0, 430.0, 430.0, 400.0, 480.0, 960.0, 420.0, 470.0, 280.0, 400.0], scroll: 0.0, goal: 0.0, all: vec![], list: vec![], tile: 0.0, begun: 0.0, pressed: None, seek: true, city: Field::default(), typing: false, held: None, lifted: false,
             })
         }
     }
@@ -442,7 +444,7 @@ impl Pen {
     }
 
     /// One page, from its title on. Returns where it ends.
-    fn page(&mut self, g: &mut Gfx, i: usize, f: &Facts, dawn: Option<&ID2D1Bitmap1>, (all, list, size): (&[Option<ID2D1Bitmap1>], &[&'static scene::Scene], Option<u8>)) -> f32 { match i { 0 => self.general(g, f), 1 => self.island(g, f, dawn), 2 => self.order(g, f), DAY => self.day(g, f), TODO => self.todo(g, f), 5 => self.music(g, f), 6 => self.alerts(g, f), 7 => self.messages(g, f), 8 => self.shots(g, f), 9 => self.files(g, f), 10 => self.tools(g, f), 11 => self.jots(g, f), 12 => self.seek(g, f), 13 => self.used(g, f), 14 => self.tally(g, f), DESK => self.desk(g, f, all, list, size), WALL => self.wall(g, f), 17 => self.game(g, f), _ => self.about(g, f) } }
+    fn page(&mut self, g: &mut Gfx, i: usize, f: &Facts, dawn: Option<&ID2D1Bitmap1>, (all, list, size): (&[Option<ID2D1Bitmap1>], &[&'static scene::Scene], Option<u8>)) -> f32 { match i { 0 => self.general(g, f), 1 => self.island(g, f, dawn), 2 => self.order(g, f), DAY => self.day(g, f), TODO => self.todo(g, f), 5 => self.music(g, f), 6 => self.alerts(g, f), 7 => self.messages(g, f), 8 => self.shots(g, f), 9 => self.files(g, f), 10 => self.tools(g, f), 11 => self.jots(g, f), 12 => self.seek(g, f), 13 => self.used(g, f), 14 => self.tally(g, f), DESK => self.desk(g, f, all, list, size), WALL => self.wall(g, f), IDLE => self.idle(g, f), 18 => self.game(g, f), _ => self.about(g, f) } }
     /// Large or small, and close, in the far corner. `x`: where that corner is.
     fn corner(&mut self, g: &mut Gfx, x: f32, big: bool) {
         for (want, icon, a) in [(Want::Close, "x", 0.0), (Want::Large, if big { "minimize-2" } else { "maximize-2" }, 34.0)] {
@@ -473,7 +475,7 @@ impl Pen {
         let (from, line, tall) = if big { let line = ((high - 190.0) / PAGES as f32).min(48.0); (100.0, line, (line - 3.0).min(40.0)) } else { (78.0, LINE, LINE - 3.0) };
         let row = |i: f32| from + i * line;
         g.tile(l, row(tab), r - l, tall, 13.0, white(0.11));
-        for (i, (he, en)) in [("כללי", "General"), ("האי", "Island"), ("עמודים", "Pages"), ("יומן", "Calendar"), ("משימות ותחזית", "Tasks, weather"), ("מוזיקה", "Music"), ("התראות", "Alerts"), ("הודעות", "Messages"), ("צילום מסך", "Screenshots"), ("קבצים", "Files"), ("כלים", "Tools"), ("פתקים והקראה", "Notes, reading"), ("חיפוש", "Search"), ("זמן מסך", "Screen time"), ("מים והוצאות", "Water, money"), ("שולחן העבודה", "Desktop"), ("ווידג׳טים", "Widgets"), ("מצב משחק", "Game mode"), ("אודות", "About")].iter().enumerate() {
+        for (i, (he, en)) in [("כללי", "General"), ("האי", "Island"), ("עמודים", "Pages"), ("יומן", "Calendar"), ("משימות ותחזית", "Tasks, weather"), ("מוזיקה", "Music"), ("התראות", "Alerts"), ("הודעות", "Messages"), ("צילום מסך", "Screenshots"), ("קבצים", "Files"), ("כלים", "Tools"), ("פתקים והקראה", "Notes, reading"), ("חיפוש", "Search"), ("זמן מסך", "Screen time"), ("מים והוצאות", "Water, money"), ("שולחן העבודה", "Desktop"), ("ווידג׳טים", "Widgets"), ("מסך המתנה", "Idle screen"), ("מצב משחק", "Game mode"), ("אודות", "About")].iter().enumerate() {
             let (y, on, want) = (row(i as f32), i == page, Want::Page(i));
             if self.hover == Some(want) && !on { g.tile(l, y, r - l, tall, 13.0, white(0.05)) }
             let y = y + tall / 2.0 - 20.0;
@@ -481,7 +483,7 @@ impl Pen {
             let x = if self.he { r - 13.0 - 18.0 } else { l + 13.0 };
             match i {
                 1 => { g.frame(x + 1.0, y + 12.5, 16.0, 14.5, 4.0, 1.5, c); g.fill(&shape::notch(x + 9.0, 8.0, 4.0, 2.0, 1.0, y + 12.5), c) }
-                _ => g.icon(["sliders-horizontal", "", "layout-grid", "calendar-days", "list-todo", "music", "bell", "message-circle", "crop", "archive", "clipboard-list", "sticky-note", "search", "gauge", "droplets", "image", "layout-dashboard", "gamepad-2", "info"][i], x, y + 11.0, 18.0, c, false),
+                _ => g.icon(["sliders-horizontal", "", "layout-grid", "calendar-days", "list-todo", "music", "bell", "message-circle", "crop", "archive", "clipboard-list", "sticky-note", "search", "gauge", "droplets", "image", "layout-dashboard", "monitor", "gamepad-2", "info"][i], x, y + 11.0, 18.0, c, false),
             }
             g.text(self.t(he, en), if self.he { x - 10.0 } else { x + 28.0 }, y + 20.0, 14.5, 600, c, if self.he { At::Right } else { At::Left }, 126.0);
             self.hits.push((want, [l, row(i as f32), r - l, tall]));
@@ -1041,6 +1043,25 @@ impl Pen {
         self.hits.push((want, [self.x(a, w + 54.0), y - 5.0, w + 54.0, 35.0]));
         a + 50.0 + w
     }
+    fn idle(&mut self, g: &mut Gfx, f: &Facts) -> f32 {
+        self.title(g, self.t("מסך המתנה", "Idle screen"));
+        let s = f.set;
+        self.group(g, 76.0, 2);
+        self.toggle(g, 76.0, self.t("שעון גדול כשאף אחד לא ליד המחשב", "A big clock while nobody is here"), self.t("נעלם בתנועה הראשונה, ולא מופיע באמצע סרט או שיחה", "Gone at the first touch, and never during a film or a call"), Want::Wait, s.wait);
+        self.pick(g, 76.0 + ROW, self.t("אחרי כמה דקות", "After how many minutes"), "", &[0u8, 1, 2, 3].map(|n| (["5", "10", "20", "30"][n as usize], Want::WaitAfter(n), s.wait_after == n)));
+        let y = 76.0 + 2.0 * ROW + 20.0;
+        self.head(g, y + 4.0, self.t("איך הוא נראה", "How it looks"));
+        let (y, he) = (y + 22.0, self.he);
+        for (i, (h, e)) in [("זריחה", "Sunrise"), ("קלפים", "Cards"), ("שעון בלבד", "Only the clock")].into_iter().enumerate() {
+            self.choice(g, i, y, self.t(h, e), Want::WaitLook(i as u8), s.wait_look == i as u8, |g, x, y, w, h| if let Some(b) = g.kept(1 << 24 | (i as u32) << 1 | he as u32, || crate::idle::sample(i as u8, 480, (480.0 * h / w) as u32, he, 20)) { g.photo(&b, x, y, w, h, 13.0) });
+        }
+        let y = y + PICTURE + 30.0 + 16.0;
+        self.group(g, y, 2);
+        self.toggle(g, y, self.t("השעון זז קצת כל דקה", "The clock moves a little every minute"), self.t("שומר על מסכי OLED", "Spares OLED screens"), Want::WaitMoves, s.wait_moves);
+        self.words(g, y + ROW, self.t("לראות אותו עכשיו", "See it now"), self.t("תנועה של העכבר או מקש מחזירים", "Move the mouse or press a key to come back"), 330.0);
+        self.button(g, y + ROW, self.t("הצג", "Show"), Want::WaitNow, false);
+        y + 2.0 * ROW + 16.0
+    }
     fn game(&mut self, g: &mut Gfx, f: &Facts) -> f32 {
         self.title(g, self.t("מצב משחק", "Game mode"));
         let small = |s: &Self, g: &Gfx, y: f32, w: &str| { let (x, at) = s.start(); g.text(w, x + if s.he { -4.0 } else { 4.0 }, y, 12.5, 400, MUTE, at, 450.0); };
@@ -1092,9 +1113,9 @@ impl Pen {
     }
 }
 const ROW: f32 = 56.0;
-const PAGES: usize = 19;
+const PAGES: usize = 20;
 /// How far one line of the list of pages is from the next.
-const LINE: f32 = 27.0;
+const LINE: f32 = 26.0;
 /// The page of the calendar, and the one of things to do and the weather.
 pub const DAY: usize = 3;
 pub const TODO: usize = 4;
@@ -1102,6 +1123,8 @@ pub const TODO: usize = 4;
 pub const DESK: usize = 15;
 /// The page of the widgets.
 pub const WALL: usize = 16;
+/// The page of the clock on the whole screen.
+const IDLE: usize = 17;
 /// Where the backgrounds on it begin.
 const SHELF: f32 = 118.0;
 const PICTURE: f32 = 86.0;
