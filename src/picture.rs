@@ -1,7 +1,8 @@
 //! Backgrounds as files: the photo, fetched once when it is chosen, and the finished picture the desktop is drawn from.
 //! The finished one lies on the disk and is read a few rows at a time, so a background takes no memory while it is shown.
 use crate::app::{folder, keep, log};
-use crate::gfx::Pics;
+use crate::desk::wallpaper;
+use crate::gfx::{Pics, Pixels};
 use crate::update;
 use noon::layout::{Desk, Frame, Kind};
 use noon::scene::{Bake, Look, Paint, Photo, Scene, Sheet};
@@ -10,6 +11,7 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, channel};
+use windows::Win32::Graphics::Gdi::{COLOR_BACKGROUND, GetSysColor};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 
 /// Name, size and checksum of every photo there is to fetch.
@@ -22,6 +24,9 @@ const SMALL: &[(&str, &[u8])] = small!("dawn" "day" "night" "dolomites" "lake" "
 /// A small picture of a background, clock and all.
 pub fn small(id: &str) -> &'static [u8] { SMALL.iter().find(|s| s.0 == id).map_or(SMALL[0].1, |s| s.1) }
 
+/// A background to choose from, about this wide. Of the user's own wallpaper there is only what Windows shows now.
+pub fn thumb(p: &Pics, s: &Scene, w: u32) -> Option<Pixels> { if s.is_windows() { p.decode_file(&wallpaper(), w).ok() } else { p.decode(small(s.id), w).ok() } }
+
 type Told<T> = std::result::Result<T, String>;
 fn said(e: impl std::fmt::Debug) -> String { format!("{e:?}") }
 
@@ -30,7 +35,7 @@ fn listed(id: &str) -> Option<(usize, &'static str)> { INDEX.lines().map(|l| l.s
 fn path(id: &str) -> PathBuf { folder().join("pictures").join(format!("{id}.pack")) }
 fn built_in(id: &str) -> Option<&'static [u8]> { HERE.iter().find(|h| h.0 == id).map(|h| h.1) }
 /// Whether everything a background needs is on this computer.
-pub fn have(s: &Scene) -> bool { s.paint != Paint::Photo || built_in(s.id).is_some() || std::fs::metadata(path(s.id)).is_ok_and(|m| listed(s.id).is_some_and(|l| l.0 as u64 == m.len())) }
+pub fn have(s: &Scene) -> bool { s.is_windows() || s.paint != Paint::Photo || built_in(s.id).is_some() || std::fs::metadata(path(s.id)).is_ok_and(|m| listed(s.id).is_some_and(|l| l.0 as u64 == m.len())) }
 fn fetch(s: &Scene) -> Told<()> {
     // One at a time: the desktop and the editor may want the same photo.
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -63,7 +68,10 @@ fn pack(id: &str) -> Told<(Cow<'static, [u8]>, [usize; 4])> {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Cut { pub whole: (u32, u32, u32, u32), pub size: (u32, u32) }
 impl Cut {
-    pub fn frame(s: &Scene, screen: (f32, f32)) -> Frame { Frame::cover((1600.0, 900.0), screen, s.focus()) }
+    pub fn frame(s: &Scene, screen: (f32, f32)) -> Frame {
+        if s.is_windows() { let p = Pics::new().and_then(|p| p.size_file(&wallpaper())).unwrap_or((screen.0 as u32, screen.1 as u32)); return Frame::cover((p.0 as f32, p.1 as f32), screen, (0.5, 0.5)) }
+        Frame::cover((1600.0, 900.0), screen, s.focus())
+    }
     pub fn of(f: &Frame) -> Self {
         let (w, h) = (f.w.round().max(f.sw) as u32, f.h.round().max(f.sh) as u32);
         Self { whole: ((-f.x).round().clamp(0.0, w as f32 - f.sw) as u32, (-f.y).round().clamp(0.0, h as f32 - f.sh) as u32, w, h), size: (f.sw as u32, f.sh as u32) }
@@ -79,6 +87,13 @@ pub fn moon(p: &Pics) -> Told<Sheet> { let mut m = Sheet { w: 512, h: 512, n: 1,
 /// A photo that cannot be read goes away, so that the next try fetches it again.
 fn raw(p: &Pics, s: &Scene, c: &Cut) -> Told<Raw> { read_raw(p, s, c).inspect_err(|_| if built_in(s.id).is_none() { let _ = std::fs::remove_file(path(s.id)); }) }
 fn read_raw(p: &Pics, s: &Scene, c: &Cut) -> Told<Raw> {
+    if s.is_windows() {
+        let mut pic = vec![0; (c.size.0 * c.size.1 * 4) as usize];
+        let read = std::fs::read(wallpaper()).map_err(said).and_then(|b| p.part(&b, (c.whole.2, c.whole.3), (c.whole.0, c.whole.1, c.size.0, c.size.1), false, &mut pic).map_err(said));
+        // Without a picture there is a plain colour behind the icons.
+        if read.is_err() { let k = unsafe { GetSysColor(COLOR_BACKGROUND) }; for d in pic.chunks_exact_mut(4) { d.copy_from_slice(&[(k >> 16) as u8, (k >> 8) as u8, k as u8, 255]) } }
+        return Ok(Raw { pic, photo: None, moon: Sheet { w: 1, h: 1, n: 1, data: vec![0] } });
+    }
     let moon = moon(p)?;
     let mut pic = vec![0; (c.size.0 * c.size.1 * 4) as usize];
     if s.paint != Paint::Photo { return Ok(Raw { pic, photo: None, moon }) }
@@ -177,17 +192,17 @@ pub fn prepare(s: &'static Scene, look: Look, clock_x: f32, still: Option<Cut>) 
 pub fn load(s: &'static Scene, c: Cut) -> Receiver<Told<Raw>> { aside(move || { fetch(s)?; raw(&Pics::new().map_err(said)?, s, &c) }) }
 
 // ---------- what the user made of it ----------
-fn notes(id: &str) -> PathBuf { folder().join("desks").join(format!("{id}.txt")) }
+fn notes(s: &Scene) -> String { if s.is_windows() { "desk.txt".into() } else { format!("desks/{}.txt", s.id) } }
 /// A background the way the user left it, or the way it comes. `now`: the arrangement on the desktop at this moment; the user's own words move along.
 pub fn read(s: &'static Scene, now: &Desk) -> (Look, Desk) {
-    if let Ok(t) = std::fs::read_to_string(notes(s.id)) { return (Look::read(&t, s), Desk::read(&t)) }
+    if let Ok(t) = std::fs::read_to_string(folder().join(notes(s))) { return (Look::read(&t, s), Desk::read(&t)) }
     // From before backgrounds had an arrangement each.
     if matches!(s.id, "dawn" | "night") && let Ok(t) = std::fs::read_to_string(folder().join("desk.txt")) { return (s.look(), Desk::read(&t)) }
     (s.look(), home(s, now))
 }
 /// The arrangement a background comes with, and the user's own words.
 pub fn home(s: &Scene, now: &Desk) -> Desk { let mut d = s.desk(); for e in now.els.iter().filter(|e| e.kind == Kind::Text) { let mut e = e.clone(); e.id = d.next; d.next += 1; d.els.push(e) } d }
-pub fn write(s: &Scene, l: &Look, d: &Desk) { let _ = std::fs::create_dir_all(folder().join("desks")); keep(&format!("desks/{}.txt", s.id), &(l.write() + &d.write())) }
+pub fn write(s: &Scene, l: &Look, d: &Desk) { let _ = std::fs::create_dir_all(folder().join("desks")); keep(&notes(s), &(if s.is_windows() { String::new() } else { l.write() } + &d.write())) }
 /// Everything this made, for the removal.
 pub fn remove(p: &std::path::Path) {
     for f in ["picture.bin", "picture.new"] { let _ = std::fs::remove_file(p.join(f)); }

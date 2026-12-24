@@ -8,7 +8,7 @@ A notch for Windows, and a big desktop clock that hides behind the mountain, the
 
 At rest it is a line at the top edge, or nothing at all. The graphics card is only used while something is shown: point at the line, change the volume, start a song. Everything is set in its own window, one click on the tray icon.
 
-26 backgrounds come with it. Their editor changes the sky, the light, the mist, the moon and where the clock stands, live and inside the limits that keep each of them beautiful. It shows them in three sizes, in a window or on the whole screen, and the desktop changes when you save. Photos are fetched once, when chosen, from the `backgrounds` branch here.
+26 backgrounds come with it. Click one and it is on the desktop; click its pencil and it opens in the editor. There you drag the clock, the date and your own words on the picture itself, and change the sky, the light, the mist and the moon, live and inside the limits that keep each of them beautiful. The desktop changes when you save. The wallpaper you already have can be edited the same way. Photos are fetched once, when chosen, from the `backgrounds` branch here.
 
 <p align="center"><img src="docs/backgrounds.jpg" alt="The background editor: a live picture, its controls, the clocks and a gallery of backgrounds" width="720"></p>
 
@@ -16,7 +16,7 @@ Ctrl+Alt+S takes a screenshot of a part of the screen, a window or all of it. It
 
 <p align="center"><img src="docs/shot.jpg" alt="The notch open as an editor over the desktop: a screenshot with an arrow, a frame, numbers and a mosaic" width="720"></p>
 
-Messages of other programs come down in the notch: a click opens the program, a code in one can be copied with one button, several become one, and each program can be left out. The same goes for Bluetooth devices with their battery, the brightness (Ctrl and the wheel over the notch, on external screens too), the microphone (Ctrl+Alt+M silences it everywhere) and who is using the camera, which also leaves a dot beside the line. What plays moves bars, a wave or dots. All of it sleeps until Windows says that something changed, and all of it can be turned off.
+Messages of other programs come down in the notch: a click opens the program, a code in one can be copied with one button, several become one, and each program can be left out. The same goes for Bluetooth devices with their battery, the brightness (on external screens too), the microphone (Ctrl+Alt+M silences it everywhere) and who is using the camera, which also leaves a dot beside the line. What plays moves bars, a wave or dots. The mouse wheel over the notch, alone or with Ctrl, turns the volume, the brightness or the songs, as you choose. All of it sleeps until Windows says that something changed, and all of it can be turned off.
 
 <p align="center"><img src="docs/told.jpg" alt="Four moments of the notch: a message, a code with a button that copies it, three messages as one, and who is using the camera" width="720"></p>
 
@@ -43,12 +43,12 @@ tools/pack.sh                                 # Noon.exe, latest.txt and the zip
 | `src/layout.rs`, `editor.rs`, `dates.rs` | the clock, date and texts on the desktop, magnets, Hebrew calendar |
 | `src/release.rs` | versions, swapping the program file, going back when a version fails |
 | `src/win.rs`, `view.rs`, `gfx.rs` | the notch window and its drawing |
-| `src/desk.rs`, `studio.rs` | the layer behind the desktop icons, free editing on the whole screen |
+| `src/desk.rs` | the layer behind the desktop icons |
 | `src/scene.rs` | the 26 backgrounds: what can change in each, inside which limits, and their drawing |
 | `src/picture.rs`, `easel.rs` | fetching a background and finishing it for this screen; the window that edits it |
 | `src/raster.rs` | shapes to pixels without a graphics card, for the line and the clock at rest |
 | `src/prefs.rs` | the settings window |
-| `src/grid.rs` | where everything stands in the window of backgrounds, for any screen and any size |
+| `src/grid.rs` | where everything stands in the editor of backgrounds, for any screen |
 | `src/games.rs`, `game.rs` | telling a game from a film; game mode, when only the tray icon stays |
 | `src/pick.rs`, `snap.rs`, `shots.rs` | choosing a part of the screen; the picture, the clipboard and dragging it out; how these work together |
 | `src/marks.rs`, `retouch.rs` | what is drawn on a screenshot; the notch open as its editor |

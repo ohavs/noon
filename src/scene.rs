@@ -77,6 +77,8 @@ pub const SCENES: &[Scene] = &[
     Scene { id: "sea", he: "ירח מעל הים", en: "Moon over the sea", group: Group::Painted, paint: Paint::Sea, font: "fine", ink: 0xf4f8ff, y: 0.43, s: 0.54, skies: &["wMoon", "wSun", "wPearl", "wJade"], stars: 0.9, ..P },
     Scene { id: "silk", he: "גלי צבע", en: "Waves of colour", group: Group::Painted, paint: Paint::Silk, font: "round", y: 0.37, skies: &["kDeep", "kPeach", "kPlum", "kSand", "kMint"], ..P },
 ];
+/// The picture Windows itself shows. It stays as it is; only the letters on it are ours.
+pub static WINDOWS: Scene = Scene { id: "windows", he: "הרקע של Windows", en: "Windows wallpaper", ..P };
 pub fn scene(id: &str) -> Option<&'static Scene> { SCENES.iter().find(|s| s.id == id) }
 
 impl PartialEq for Scene { fn eq(&self, o: &Self) -> bool { self.id == o.id } }
@@ -106,9 +108,12 @@ impl Scene {
             Paint::Silk => Look { a: 0.62, b: -0.22, d: 0.85, depth: 2, seed: 3, ..l },
         }
     }
-    /// The clock and the date the way they were made for this background.
+    /// Whether this is not ours to change.
+    pub fn is_windows(&self) -> bool { self.id == WINDOWS.id }
+    /// The clock and the date the way they were made for this background. On a picture nobody knows they find their own place.
     pub fn desk(&self) -> Desk {
         let mut d = Desk::default();
+        if self.is_windows() { return d }
         for e in &mut d.els { e.color = self.ink; if e.kind == Kind::Clock { (e.font, e.at) = (face(self.font).id, Some((self.x, self.y, self.s))) } }
         d
     }
