@@ -135,6 +135,8 @@ impl Wall {
     }
     /// One more or one less.
     pub fn turn(&mut self, k: Kind, now: f64) { self.board.turn(k); self.write(); self.place(now) }
+    /// All of them as they were at another time.
+    pub fn put(&mut self, b: Board, now: f64) { self.board = b; self.write(); self.place(now) }
     pub fn tidy(&mut self, now: f64) { self.board.tidy(); self.write(); self.place(now) }
     fn grow(&mut self, k: Kind, now: f64) { self.board.grow(k, self.units(), self.right); self.write(); self.place(now) }
 

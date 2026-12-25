@@ -13,13 +13,13 @@ use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow
 
 /// What a line does.
 #[derive(Clone)]
-enum Do { Program(String), Open(String), Copy(String), Timer(u32), Shot, Hue, Note, Rest }
+enum Do { Program(String), Open(String), Copy(String), Timer(u32), Shot, Hue, Note, Rest, Preset(u16) }
 /// So many lines are shown.
 const ROWS: usize = 5;
 #[derive(Default)]
 pub struct Seek {
     shown: bool, took: Option<f64>, half: u16, scout: Option<Scout>, runs: u32,
-    programs: Vec<Program>, wanted: Vec<u16>, does: Vec<Do>,
+    programs: Vec<Program>, wanted: Vec<u16>, does: Vec<Do>, presets: Vec<(u16, String)>,
     /// The number of the last question about files, when to ask it, and what came back for it.
     question: u32, at: Option<f64>, answered: bool, files: Vec<(String, bool)>,
     /// Something was opened, so the keyboard belongs to it. Should it not come, whoever had it before gets it back at this time.
@@ -92,6 +92,7 @@ impl Seek {
                 if let Some(f) = find::fit(&q, if he { "צילום מסך" } else { "Screenshot" }, "צילום מסך screenshot snip") { all.push(((f * 4 + 1, 0), icon("camera", ORANGE, if he { "צילום מסך" } else { "Screenshot" }.into(), "Noon"), Do::Shot)) }
                 if set.notes && let Some(f) = find::fit(&q, if he { "פתק חדש" } else { "New note" }, "פתק חדש new note") { all.push(((f * 4 + 1, 2), icon("sticky-note", ORANGE, if he { "פתק חדש" } else { "New note" }.into(), "Noon"), Do::Note)) }
                 if let Some(f) = find::fit(&q, if he { "מסך המתנה" } else { "Idle screen" }, "מסך המתנה שומר מסך שעון גדול idle screen saver big clock") { all.push(((f * 4 + 1, 3), icon("monitor", ORANGE, if he { "מסך המתנה" } else { "Idle screen" }.into(), "Noon"), Do::Rest)) }
+                for (i, (id, name)) in self.presets.iter().enumerate() { if let Some(f) = find::fit(&q, name, "פריסט פריסטים מצב הגדרות preset presets mode") { all.push(((f * 4, i as u32), icon("bookmark", ORANGE, name.clone(), if he { "פריסט" } else { "Preset" }), Do::Preset(*id))) } }
                 if set.hue_key && let Some(f) = find::fit(&q, if he { "צבע מהמסך" } else { "Colour from the screen" }, "color picker pipette hex rgb טפטפת צבע") { all.push(((f * 4 + 1, 1), icon("pipette", ORANGE, if he { "צבע מהמסך" } else { "Colour from the screen" }.into(), "Noon"), Do::Hue)) }
             }
             if set.seeks[0] { for (i, p) in self.programs.iter().enumerate() { if let Some(f) = find::fit(&q, &p.name, "") { all.push(((f * 4, u32::MAX - p.worth), Row { sign: Sign::Program(i as u16), name: p.name.clone(), sub: if he { "תוכנה" } else { "Program" }.into(), large: false }, Do::Program(p.key.clone()))) } } }
@@ -143,6 +144,7 @@ impl Seek {
             Do::Copy(s) => { let ok = crate::services::copy(n.feel(), &s, false); n.shut(); if ok { n.say("copy", if he { "הועתק".into() } else { "Copied".into() }) } }
             Do::Timer(m) => { n.d.timer = noon::model::Timer { total: m as f32 * 60.0, left: m as f32 * 60.0, run: true, mode: 0 }; n.shut(); n.say("timer", match (he, m) { (true, 1) => "הטיימר רץ, דקה".into(), (true, m) => format!("הטיימר רץ, {m} דקות"), (_, 1) => "The timer runs, one minute".into(), (_, m) => format!("The timer runs, {m} minutes") }) }
             Do::Rest => { n.shut(); crate::win::note(Ev::Tool(Act::Rest)) }
+            Do::Preset(id) => { n.shut(); crate::win::note(Ev::Preset(id)) }
             Do::Note => { n.shut(); crate::win::note(Ev::Tool(Act::Jot)) }
             Do::Hue => { n.shut(); crate::win::note(Ev::Tool(Act::Aim)) }
             Do::Shot => { n.shut(); crate::win::note(Ev::Snap(Ask::Begin)) }
@@ -157,10 +159,11 @@ impl Seek {
             self.shown = shown;
             if shown {
                 self.runs += 1;
+                self.presets = if set.seeks[4] { crate::sets::read().all.into_iter().map(|p| (p.id, p.name)).collect() } else { vec![] };
                 self.scout = Scout::start(n.post.clone(), self.runs).map_err(|e| log(&format!("search: {e}"))).ok();
             } else {
                 let mine = std::mem::replace(&mut n.d.kit.ask, Default::default()).typing;
-                (n.m.held, self.scout, self.programs, self.wanted, self.does, self.files, self.at) = (false, None, vec![], vec![], vec![], vec![], None);
+                (n.m.held, self.scout, self.programs, self.wanted, self.does, self.files, self.presets, self.at) = (false, None, vec![], vec![], vec![], vec![], vec![], None);
                 if mine && self.left.is_none() { n.unfocus(); }
                 n.size_up();
                 n.tidy();

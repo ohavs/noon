@@ -43,7 +43,7 @@ function Mem($id) {
 # Where something in the settings window is on screen.
 function Pref($x, $y) { Point ([int]($mid - 405 + 40 + $x)) ([int]([U]::GetSystemMetrics(1) / 2 - 368 + 40 + $y)); Start-Sleep -Milliseconds 300; Click; Start-Sleep -Milliseconds 900 }
 # A page of the settings, by its line in the list.
-function Page($name) { Pref 640 (90 + 26 * [array]::IndexOf(@('general', 'island', 'pages', 'day', 'todo', 'music', 'alerts', 'messages', 'shots', 'files', 'tools', 'notes', 'search', 'used', 'tally', 'desktop', 'widgets', 'idle', 'game', 'about'), $name)) }
+function Page($name) { Pref 640 ([int](89 + 24.75 * [array]::IndexOf(@('general', 'presets', 'island', 'pages', 'day', 'todo', 'music', 'alerts', 'messages', 'shots', 'files', 'tools', 'notes', 'search', 'used', 'tally', 'desktop', 'widgets', 'idle', 'game', 'about'), $name))) }
 # The background editor is as large as the screen.
 function Large($x, $y) { Point $x $y; Start-Sleep -Milliseconds 300; Click; Start-Sleep -Milliseconds 1500 }
 function Wide($class) { $r = New-Object U+R; [U]::GetWindowRect([U]::FindWindow($class, 'Noon'), [ref]$r) | Out-Null; ($r.r - $r.l) -ge [U]::GetSystemMetrics(0) - 4 }

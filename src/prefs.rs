@@ -3,6 +3,7 @@ use crate::app::Settings;
 use crate::easel;
 use crate::desk::{Pic, wallpaper};
 use crate::picture;
+use crate::sets::Told;
 use crate::gfx::*;
 use crate::win::{self, Canvas};
 use std::cell::RefCell;
@@ -10,6 +11,7 @@ use std::time::Instant;
 use noon::field::{Field, Go};
 use noon::model::{self, Page, TILES, Tile, Tuck};
 use noon::motion::{SOFT, progress};
+use noon::preset::Why;
 use noon::release::VERSION;
 use noon::scene;
 use noon::shape;
@@ -19,7 +21,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::GetDpiForSystem;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{PCWSTR, Result, w};
+use windows::core::{Error, PCWSTR, Result, w};
 
 #[derive(Clone, Copy)]
 enum In { Move(f32, f32), Leave, Down(f32, f32), Up, Wheel(f32), Key(u16), Type(u16), Close, Paint }
@@ -73,10 +75,20 @@ pub enum Want { Wall, Cell(u8), Tidy, Hue(u8), HueClock, Page(usize), Lang(bool)
     Prompt, PromptKey, Unseen,
     /// The clock on the whole screen while nobody is here: at all, after how long, how it looks, whether it wanders, and to see it now.
     /// Where the island is, when there are several screens; and which one the desktop's page is about.
-    Screens(u8), On(u32), Wait, WaitAfter(u8), WaitLook(u8), WaitMoves, WaitNow }
+    Screens(u8), On(u32), Wait, WaitAfter(u8), WaitLook(u8), WaitMoves, WaitNow,
+    /// Presets: one of them, a new one, writing its name and the name as it was written, away with it; saving what was changed or going back; what was put aside back again, or not needed. The desktop with them, the shortcut.
+    Preset(u16), PresetNew, Rename(u16), Named(u16), Bin(u16), PresetSave, PresetBack, Restore, Forgo, PresetDesk, PresetKey,
+    /// The code of the chosen one, the line for a code from elsewhere, and taking that in.
+    CodeCopy, CodeLine, CodeAdd }
+/// One of the presets, as much as is shown of it.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Card { pub id: u16, pub name: String, pub pill: bool, pub tuck: Tuck, pub pages: Vec<Page>, pub scene: String }
+/// All of them; whether something was changed since one was chosen, what was put aside, the code of the chosen one and whether its picture stays behind; and what to say about the last press. `here`, `desk`, `on`: what the pictures and the code were made for.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Sets { pub all: Vec<Card>, pub changed: bool, pub aside: Option<(Why, String)>, pub code: String, pub alone: bool, pub told: Told, pub about: String, pub here: &'static str, pub desk: bool, pub on: u16 }
 /// What the pages show. Asked for anew before every drawing.
 #[derive(Clone, PartialEq)]
-pub struct Facts { pub cells: [bool; 8], /// The wallpaper of Windows with the clock in it, while that is what is wanted.
+pub struct Facts { pub sets: Sets, pub cells: [bool; 8], /// The wallpaper of Windows with the clock in it, while that is what is wanted.
     pub deep: Option<&'static scene::Scene>,
     /// The screens, when there is more than one, by number and name; which of them the desktop's page is about, what is on it, and whether something is on its way to another one.
     pub screens: Vec<(u32, String, String)>, pub aimed: u32, pub there: Option<Pic>, pub coming: bool,
@@ -84,7 +96,7 @@ pub struct Facts { pub cells: [bool; 8], /// The wallpaper of Windows with the c
     /// Whether the chosen background is on the desktop (0), on its way there (1), or could not be fetched (2).
     pub soon: u8,
     /// Whether the shortcut for screenshots is ours and not another program's.
-    pub free: bool, pub mic_free: bool, pub clips_free: bool, pub task_free: bool, pub keys_free: [bool; 3],
+    pub free: bool, pub mic_free: bool, pub clips_free: bool, pub task_free: bool, pub keys_free: [bool; 4],
     /// The calendars: name, colour, when it was read, whether it could not be; and why a link was of no use. The city of the weather, whether its forecast could not be read, the cities found, and whether they are being looked for.
     pub cals: Vec<(String, u32, i64, bool)>, pub why: Option<&'static str>, pub place: Option<String>, pub dim: bool, pub places: Option<Vec<(String, String)>>, pub searching: bool,
     /// Whether Windows lets us hear messages (1 yes, 2 no), and the programs that send them: name, and whether they show.
@@ -149,7 +161,8 @@ pub struct Prefs {
     /// As large as the screen; the window in units, every page's height, how far it is moved, and all backgrounds, small. `seek`: the chosen one has to come into sight.
     big: bool, stale: bool, w: f32, h: f32, tall: [f32; PAGES], scroll: f32, goal: f32, all: Vec<Option<ID2D1Bitmap1>>, list: Vec<&'static scene::Scene>, tile: f32, begun: f64, pressed: Option<(Instant, f32, f32)>, seek: bool,
     /// The city that is being written, and whether it is; where a page of the island was taken, and that it moves now.
-    city: Field, typing: bool, held: Option<(f32, f32)>, lifted: bool,
+    city: Field, typing: bool, /// The name of a preset or a code that is being written, which of them, and how it was when it was done.
+    line: Field, into: Option<Want>, said: String, held: Option<(f32, f32)>, lifted: bool,
 }
 
 impl Facts {
@@ -181,7 +194,7 @@ impl Prefs {
             IN.with(|v| v.borrow_mut().clear());
             Ok(Self {
                 c, g, s, page, turned: 0.0, tab: page as f32, t0: Instant::now(), last: 0.0, hits: vec![], hover: None, down: None, at: (-1.0, -1.0), knobs: vec![], word: None, dawn: None, own: String::new(), busy: true, dirty: true, shown: None,
-                big, stale: false, w: w as f32 / s, h: h as f32 / s, tall: [212.0, 314.0, 330.0, 900.0, 760.0, 440.0, 340.0, 420.0, 290.0, 430.0, 450.0, 430.0, 430.0, 400.0, 480.0, 960.0, 420.0, 470.0, 280.0, 400.0], scroll: 0.0, goal: 0.0, all: vec![], list: vec![], tile: 0.0, begun: 0.0, pressed: None, seek: true, city: Field::default(), typing: false, held: None, lifted: false,
+                big, stale: false, w: w as f32 / s, h: h as f32 / s, tall: [212.0, 500.0, 314.0, 330.0, 900.0, 760.0, 440.0, 340.0, 420.0, 290.0, 430.0, 450.0, 430.0, 430.0, 400.0, 480.0, 960.0, 420.0, 470.0, 280.0, 400.0], scroll: 0.0, goal: 0.0, all: vec![], list: vec![], tile: 0.0, begun: 0.0, pressed: None, seek: true, city: Field::default(), typing: false, line: Field::default(), into: None, said: String::new(), held: None, lifted: false,
             })
         }
     }
@@ -207,8 +220,17 @@ impl Prefs {
     }
     fn limit(&self) -> f32 { (self.tall[self.page] + 28.0 + if self.big { DOWN + 44.0 - self.h } else { 22.0 - H }).max(0.0) }
     pub fn city(&self) -> &str { &self.city.text }
+    pub fn page(&self) -> usize { self.page }
+    /// What was written last.
+    pub fn said(&self) -> &str { &self.said }
+    /// The code was taken in.
+    pub fn clear(&mut self) { (self.line, self.into, self.dirty) = (Field::default(), None, true) }
+    /// A preset waits for its name.
+    pub fn rename(&mut self, id: u16) { (self.line, self.into, self.dirty) = (Field::default(), Some(Want::Rename(id)), true) }
+    /// The line that is being written in.
+    fn pen(&mut self) -> &mut Field { if self.into.is_some() { &mut self.line } else { &mut self.city } }
     /// Shows one of the pages.
-    pub fn go(&mut self, page: usize) { if page != self.page { (self.page, self.turned, self.scroll, self.goal, self.typing) = (page, self.t0.elapsed().as_secs_f64(), 0.0, 0.0, false) } self.dirty = true }
+    pub fn go(&mut self, page: usize) { if page != self.page { (self.page, self.turned, self.scroll, self.goal, self.typing, self.into) = (page, self.t0.elapsed().as_secs_f64(), 0.0, 0.0, false, None); self.line.clear() } self.dirty = true }
     pub fn front(&self) { unsafe { let _ = ShowWindow(self.c.hwnd, SW_SHOW); let _ = SetForegroundWindow(self.c.hwnd); } }
     fn find(&self, x: f32, y: f32) -> Option<Want> { let m = if self.big { 0.0 } else { M }; let (x, y) = (x / self.s - m, y / self.s - m); self.hits.iter().rev().find(|h| x >= h.1[0] && x < h.1[0] + h.1[2] && y >= h.1[1] && y < h.1[1] + h.1[3]).map(|h| h.0) }
 
@@ -232,6 +254,12 @@ impl Prefs {
                     self.hover = self.find(x, y);
                     (self.down, self.dirty) = (self.hover, true);
                     if self.typing && !matches!(self.down, Some(Want::City | Want::Search)) { self.typing = false }
+                    match self.into {
+                        // A press elsewhere is the end of the name.
+                        Some(Want::Rename(id)) if !matches!(self.down, Some(Want::Rename(i) | Want::Named(i) | Want::Bin(i)) if i == id) => out.push(Want::Named(id)),
+                        Some(Want::CodeLine) if !matches!(self.down, Some(Want::CodeLine | Want::CodeAdd)) => self.into = None,
+                        _ => {}
+                    }
                     if let Some(Want::Lift(_)) = self.down { (self.held, self.lifted) = (Some((x, y)), false); unsafe { SetCapture(self.c.hwnd); } }
                     // Two presses on an empty place at the top: large, or small again.
                     let twice = self.down.is_none() && self.pressed.take().is_some_and(|(t, px, py)| t.elapsed().as_millis() < 500 && (x - px).abs() + (y - py).abs() < 8.0);
@@ -243,10 +271,18 @@ impl Prefs {
                 In::Up if self.held.take().is_some() => { unsafe { let _ = ReleaseCapture(); } (self.down, self.lifted, self.dirty) = (None, false, true); self.hover = self.find(self.at.0, self.at.1) }
                 In::Up => { if let Some(d) = self.down.take() && self.hover == Some(d) { out.push(d) } self.dirty = true }
                 In::Wheel(n) => { self.goal = (self.goal - n * 150.0).clamp(0.0, self.limit()); self.dirty = true }
-                In::Type(c) => if self.typing && self.city.text.chars().count() < 60 || c < 32 {
-                    match c { 8 => self.city.go(Go::Back), 127 => self.city.go(Go::Word), 22 => if let Some(s) = crate::services::pasted(self.c.hwnd) { self.city.put(s.lines().next().unwrap_or("").get(..60).unwrap_or("")) }, 32.. => if let Some(c) = char::from_u32(c as u32) { self.city.put(c.encode_utf8(&mut [0; 4])) }, _ => {} }
+                In::Type(c) => if self.typing || self.into.is_some() {
+                    let most = match self.into { None => 60, Some(Want::CodeLine) => Field::MOST, _ => noon::preset::NAME };
+                    let room = most.saturating_sub(self.pen().len());
+                    match c { 8 => self.pen().go(Go::Back), 127 => self.pen().go(Go::Word), 22 => if let Some(s) = crate::services::pasted(self.c.hwnd) { let s: String = s.lines().find(|l| !l.trim().is_empty()).unwrap_or("").chars().take(room).collect(); self.pen().put(&s) }, 32.. if room > 0 => if let Some(c) = char::from_u32(c as u32) { self.pen().put(c.encode_utf8(&mut [0; 4])) }, _ => {} }
                     self.dirty = true;
                 },
+                In::Key(k) if self.into.is_some() && !matches!(VIRTUAL_KEY(k), VK_F11 | VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT) => {
+                    let into = self.into;
+                    let rtl = self.line.rtl().unwrap_or(f.set.rtl);
+                    match VIRTUAL_KEY(k) { VK_ESCAPE => self.into = None, VK_RETURN => out.push(match into { Some(Want::Rename(id)) => Want::Named(id), _ => Want::CodeAdd }), VK_LEFT => self.line.go(if rtl { Go::After } else { Go::Before }), VK_RIGHT => self.line.go(if rtl { Go::Before } else { Go::After }), VK_HOME => self.line.go(Go::Home), VK_END => self.line.go(Go::End), VK_DELETE => self.line.go(Go::Delete), _ => {} }
+                    self.dirty = true;
+                }
                 In::Key(k) if self.typing && !matches!(VIRTUAL_KEY(k), VK_F11 | VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT) => {
                     let rtl = self.city.rtl().unwrap_or(f.set.rtl);
                     match VIRTUAL_KEY(k) { VK_ESCAPE => self.typing = false, VK_RETURN => out.push(Want::Search), VK_LEFT => self.city.go(if rtl { Go::After } else { Go::Before }), VK_RIGHT => self.city.go(if rtl { Go::Before } else { Go::After }), VK_HOME => self.city.go(Go::Home), VK_END => self.city.go(Go::End), VK_DELETE => self.city.go(Go::Delete), _ => {} }
@@ -265,7 +301,12 @@ impl Prefs {
         }
         out.retain(|w| match w {
             Want::Page(p) => { self.go(*p); false }
-            Want::City => { (self.typing, self.dirty) = (true, true); false }
+            Want::City => { (self.typing, self.into, self.dirty) = (true, None, true); false }
+            Want::Rename(id) => { if self.into != Some(*w) { self.rename(*id); if let Some(c) = f.sets.all.iter().find(|c| c.id == *id) { self.line.put(&c.name) } } false }
+            Want::CodeLine => { if self.into != Some(*w) { if matches!(self.into, Some(Want::Rename(_))) { self.line.clear() } (self.into, self.typing, self.dirty) = (Some(*w), false, true) } false }
+            Want::Named(_) => { self.said = std::mem::take(&mut self.line).text; (self.into, self.dirty) = (None, true); true }
+            Want::CodeAdd => { self.said = self.line.text.clone(); true }
+            Want::Bin(_) => { (self.line, self.into) = (Field::default(), None); true }
             Want::Place(_) => { self.typing = false; self.city.clear(); true }
             _ => true,
         });
@@ -278,7 +319,7 @@ impl Prefs {
         let first = self.shown.is_none();
         self.g.rtl = f.set.rtl;
         if self.word.is_none() { self.word = Some(self.g.bitmap(&self.g.dev.pics.decode(include_bytes!("../assets/word.png"), (96.0 * self.s) as u32 * 2)?)?) }
-        if self.page == 1 && self.dawn.is_none() { self.dawn = self.g.dev.pics.decode(&picture::small("dawn"), (220.0 * self.s) as u32).and_then(|p| self.g.bitmap(&p)).ok() }
+        if self.page == 2 && self.dawn.is_none() { self.dawn = self.g.dev.pics.decode(&picture::small("dawn"), (220.0 * self.s) as u32).and_then(|p| self.g.bitmap(&p)).ok() }
         let (at, size) = (self.plan(f.set.rtl), self.big.then_some(f.set.sight));
         if self.page == DESK {
             let (cols, tile) = shelf(at.r - at.l, size);
@@ -307,7 +348,7 @@ impl Prefs {
         self.goal = self.goal.min(self.limit());
         self.scroll += (self.goal - self.scroll) * (1.0 - (-dt / 0.060).exp());
         if (self.goal - self.scroll).abs() < 0.4 { self.scroll = self.goal } else { self.busy = true }
-        let mut p = Pen { he: f.set.rtl, l: 0.0, r: 0.0, hover: self.hover, down: self.down, hits: vec![], knobs: std::mem::take(&mut self.knobs), k, busy: false, first, city: self.city.clone(), typing: self.typing, lifted: self.down.filter(|_| self.lifted), at: { let m = if self.big { 0.0 } else { M }; (self.at.0 / self.s - m, self.at.1 / self.s - m - at.down + self.scroll) }, fixed: false, name: "" };
+        let mut p = Pen { he: f.set.rtl, l: 0.0, r: 0.0, hover: self.hover, down: self.down, hits: vec![], knobs: std::mem::take(&mut self.knobs), k, busy: false, first, city: self.city.clone(), typing: self.typing, line: self.line.clone(), into: self.into, lifted: self.down.filter(|_| self.lifted), at: { let m = if self.big { 0.0 } else { M }; (self.at.0 / self.s - m, self.at.1 / self.s - m - at.down + self.scroll) }, fixed: false, name: "" };
         let (s, page, tab, word, dawn, turned) = (self.s, self.page, self.tab, self.word.as_ref(), self.dawn.as_ref(), self.turned);
         let (big, all, list, begun, mut tall, limit) = (self.big, &self.all, &self.list, self.begun, self.tall, self.limit());
         let scroll = (self.scroll * s).round() / s;
@@ -364,7 +405,7 @@ impl Prefs {
 #[derive(Clone, Copy)]
 struct Plan { w: f32, h: f32, rail: f32, l: f32, r: f32, down: f32, low: f32 }
 /// Lays out one page from top to bottom, for either reading direction.
-struct Pen { he: bool, l: f32, r: f32, hover: Option<Want>, down: Option<Want>, hits: Vec<(Want, [f32; 4])>, knobs: Vec<(Want, f32)>, k: f32, busy: bool, first: bool, city: Field, typing: bool, lifted: Option<Want>, at: (f32, f32), fixed: bool, name: &'static str }
+struct Pen { he: bool, l: f32, r: f32, hover: Option<Want>, down: Option<Want>, hits: Vec<(Want, [f32; 4])>, knobs: Vec<(Want, f32)>, k: f32, busy: bool, first: bool, city: Field, typing: bool, line: Field, into: Option<Want>, lifted: Option<Want>, at: (f32, f32), fixed: bool, name: &'static str }
 impl Pen {
     fn t<'a>(&self, he: &'a str, en: &'a str) -> &'a str { if self.he { he } else { en } }
     fn start(&self) -> (f32, At) { if self.he { (self.r, At::Right) } else { (self.l, At::Left) } }
@@ -410,14 +451,39 @@ impl Pen {
         self.hits.push((want, [self.l, y, self.r - self.l, ROW]));
     }
     /// A button at the reading end of a row.
-    fn button(&mut self, g: &Gfx, y: f32, name: &str, want: Want, strong: bool) {
+    fn button(&mut self, g: &Gfx, y: f32, name: &str, want: Want, strong: bool) { self.knock(g, 12.0, y, name, want, strong); }
+    /// The same, `a` from the reading end. Returns where the next one begins.
+    fn knock(&mut self, g: &Gfx, a: f32, y: f32, name: &str, want: Want, strong: bool) -> f32 {
         let w = g.width(name, 13.5, 600) + 30.0;
-        let x = self.end(12.0, w);
+        let x = self.end(a, w);
         let (over, d) = (self.hover == Some(want), if self.down == Some(want) && self.hover == Some(want) { 1.0 } else { 0.0 });
         let c = if strong { if over { WHITE } else { hex(0xf0f1f4, 1.0) } } else { white(if over { 0.20 } else { 0.12 }) };
         g.bar(x + d, y + 11.0 + d, w - 2.0 * d, ROW - 22.0 - 2.0 * d, 16.0, c);
         g.text(name, x + w / 2.0, y + ROW / 2.0, 13.5, 600, if strong { DARK } else { INK }, At::Mid, w);
         self.hits.push((want, [x, y + 9.0, w, ROW - 18.0]));
+        a + w + 8.0
+    }
+    /// A line to write in, with its sign where reading begins. `code`: something that is read from the left whatever the language.
+    fn line(&self, g: &mut Gfx, [x, y, w, h]: [f32; 4], c: &Field, on: bool, icon: &'static str, hint: &str, code: bool) {
+        g.bar(x, y, w, h, 16.0f32.min(h / 2.0), white(if on { 0.13 } else { 0.09 }));
+        if on { g.frame(x + 1.0, y + 1.0, w - 2.0, h - 2.0, 15.0f32.min(h / 2.0 - 1.0), 2.0, SUN) }
+        let (cy, side) = (y + h / 2.0, if icon.is_empty() { 10.0 } else { 38.0 });
+        if !icon.is_empty() { g.icon(icon, if self.he { x + w - 29.0 } else { x + 13.0 }, cy - 8.0, 16.0, MUTE, false) }
+        let pad = if icon.is_empty() { 10.0 } else { 14.0 };
+        let (tx, room) = (if self.he { x + pad } else { x + side }, w - side - pad);
+        let bar = |g: &Gfx, x: f32| g.bar(x - 0.9, cy - 8.5, 1.8, 17.0, 0.9, WHITE);
+        let (at, end) = if self.he { (At::Right, tx + room) } else { (At::Left, tx) };
+        if c.text.is_empty() { g.text(hint, end, cy, 14.0, 400, hex(0x8e93a0, 1.0), at, room); if on { bar(g, if self.he { end + 2.0 } else { end - 2.0 }) } return }
+        if code {
+            // As much of its end as there is room for.
+            let (all, till) = (g.width(&c.text, 14.0, 500), g.caret(&c.text, 14.0, 500, c.units()));
+            let off = (till - room).clamp(0.0, (all - room).max(0.0));
+            g.clip(tx - 2.0, y, room + 4.0, h, |g| { g.text(&c.text, tx - off, cy, 14.0, 500, INK, At::Left, 4000.0); });
+            if on { bar(g, tx - off + till) }
+            return;
+        }
+        let all = g.text(&c.text, end, cy, 14.5, 500, INK, at, room);
+        if on { let l = if self.he { end - all } else { end }; bar(g, l + g.caret(&c.text, 14.5, 500, c.units()).min(room)) }
     }
     /// One of a few, side by side.
     fn pick(&mut self, g: &Gfx, y: f32, name: &str, sub: &str, of: &[(&str, Want, bool)]) {
@@ -453,7 +519,7 @@ impl Pen {
     }
 
     /// One page, from its title on. Returns where it ends.
-    fn page(&mut self, g: &mut Gfx, i: usize, f: &Facts, dawn: Option<&ID2D1Bitmap1>, (all, list, size): (&[Option<ID2D1Bitmap1>], &[&'static scene::Scene], Option<u8>)) -> f32 { match i { 0 => self.general(g, f), 1 => self.island(g, f, dawn), 2 => self.order(g, f), DAY => self.day(g, f), TODO => self.todo(g, f), 5 => self.music(g, f), 6 => self.alerts(g, f), 7 => self.messages(g, f), 8 => self.shots(g, f), 9 => self.files(g, f), 10 => self.tools(g, f), 11 => self.jots(g, f), 12 => self.seek(g, f), 13 => self.used(g, f), 14 => self.tally(g, f), DESK => self.desk(g, f, all, list, size), WALL => self.wall(g, f), IDLE => self.idle(g, f), 18 => self.game(g, f), _ => self.about(g, f) } }
+    fn page(&mut self, g: &mut Gfx, i: usize, f: &Facts, dawn: Option<&ID2D1Bitmap1>, (all, list, size): (&[Option<ID2D1Bitmap1>], &[&'static scene::Scene], Option<u8>)) -> f32 { match i { 0 => self.general(g, f), PRESETS => self.presets(g, f), 2 => self.island(g, f, dawn), 3 => self.order(g, f), DAY => self.day(g, f), TODO => self.todo(g, f), 6 => self.music(g, f), 7 => self.alerts(g, f), 8 => self.messages(g, f), 9 => self.shots(g, f), 10 => self.files(g, f), 11 => self.tools(g, f), 12 => self.jots(g, f), 13 => self.seek(g, f), 14 => self.used(g, f), 15 => self.tally(g, f), DESK => self.desk(g, f, all, list, size), WALL => self.wall(g, f), IDLE => self.idle(g, f), 19 => self.game(g, f), _ => self.about(g, f) } }
     /// Large or small, and close, in the far corner. `x`: where that corner is.
     fn corner(&mut self, g: &mut Gfx, x: f32, big: bool) {
         for (want, icon, a) in [(Want::Close, "x", 0.0), (Want::Large, if big { "minimize-2" } else { "maximize-2" }, 34.0)] {
@@ -484,15 +550,15 @@ impl Pen {
         let (from, line, tall) = if big { let line = ((high - 190.0) / PAGES as f32).min(48.0); (100.0, line, (line - 3.0).min(40.0)) } else { (78.0, LINE, LINE - 3.0) };
         let row = |i: f32| from + i * line;
         g.tile(l, row(tab), r - l, tall, 13.0, white(0.11));
-        for (i, (he, en)) in [("כללי", "General"), ("האי", "Island"), ("עמודים", "Pages"), ("יומן", "Calendar"), ("משימות ותחזית", "Tasks, weather"), ("מוזיקה", "Music"), ("התראות", "Alerts"), ("הודעות", "Messages"), ("צילום מסך", "Screenshots"), ("קבצים", "Files"), ("כלים", "Tools"), ("פתקים והקראה", "Notes, reading"), ("חיפוש", "Search"), ("זמן מסך", "Screen time"), ("מים והוצאות", "Water, money"), ("שולחן העבודה", "Desktop"), ("ווידג׳טים", "Widgets"), ("מסך המתנה", "Idle screen"), ("מצב משחק", "Game mode"), ("אודות", "About")].iter().enumerate() {
+        for (i, (he, en)) in [("כללי", "General"), ("פריסטים", "Presets"), ("האי", "Island"), ("עמודים", "Pages"), ("יומן", "Calendar"), ("משימות ותחזית", "Tasks, weather"), ("מוזיקה", "Music"), ("התראות", "Alerts"), ("הודעות", "Messages"), ("צילום מסך", "Screenshots"), ("קבצים", "Files"), ("כלים", "Tools"), ("פתקים והקראה", "Notes, reading"), ("חיפוש", "Search"), ("זמן מסך", "Screen time"), ("מים והוצאות", "Water, money"), ("שולחן העבודה", "Desktop"), ("ווידג׳טים", "Widgets"), ("מסך המתנה", "Idle screen"), ("מצב משחק", "Game mode"), ("אודות", "About")].iter().enumerate() {
             let (y, on, want) = (row(i as f32), i == page, Want::Page(i));
             if self.hover == Some(want) && !on { g.tile(l, y, r - l, tall, 13.0, white(0.05)) }
             let y = y + tall / 2.0 - 20.0;
             let c = if on { INK } else { MUTE };
             let x = if self.he { r - 13.0 - 18.0 } else { l + 13.0 };
             match i {
-                1 => { g.frame(x + 1.0, y + 12.5, 16.0, 14.5, 4.0, 1.5, c); g.fill(&shape::notch(x + 9.0, 8.0, 4.0, 2.0, 1.0, y + 12.5), c) }
-                _ => g.icon(["sliders-horizontal", "", "layout-grid", "calendar-days", "list-todo", "music", "bell", "message-circle", "crop", "archive", "clipboard-list", "sticky-note", "search", "gauge", "droplets", "image", "layout-dashboard", "monitor", "gamepad-2", "info"][i], x, y + 11.0, 18.0, c, false),
+                2 => { g.frame(x + 1.0, y + 12.5, 16.0, 14.5, 4.0, 1.5, c); g.fill(&shape::notch(x + 9.0, 8.0, 4.0, 2.0, 1.0, y + 12.5), c) }
+                _ => g.icon(["sliders-horizontal", "bookmark", "", "layout-grid", "calendar-days", "list-todo", "music", "bell", "message-circle", "crop", "archive", "clipboard-list", "sticky-note", "search", "gauge", "droplets", "image", "layout-dashboard", "monitor", "gamepad-2", "info"][i], x, y + 11.0, 18.0, c, false),
             }
             g.text(self.t(he, en), if self.he { x - 10.0 } else { x + 28.0 }, y + 20.0, 14.5, 600, c, if self.he { At::Right } else { At::Left }, 126.0);
             self.hits.push((want, [l, row(i as f32), r - l, tall]));
@@ -520,6 +586,157 @@ impl Pen {
             None => { self.words(g, y + ROW, &format!("{} {VERSION}", self.t("גרסה", "Version")), "", 300.0); self.button(g, y + ROW, self.t("בדוק עדכונים", "Check for updates"), Want::Check, false) }
         }
         y + 2.0 * ROW
+    }
+    /// The settings as they were at several moments, each with a name: a press moves to one. And the code that brings one to another computer.
+    fn presets(&mut self, g: &mut Gfx, f: &Facts) -> f32 {
+        self.title(g, self.t("פריסטים", "Presets"));
+        let (s, on) = (&f.sets, f.set.preset);
+        let mut y = 76.0;
+        if s.all.is_empty() { self.small(g, 84.0, self.t("כל ההגדרות של עכשיו נשמרות עם שם, ובלחיצה אחת חוזרים אליהן", "All settings of now are kept with a name, and one press brings them back")); y = 104.0 }
+        // Isolated, so that a name in one language does not turn over the words around it in the other.
+        let he = self.he;
+        let of = |n: &str| if he { format!("\u{200f}״\u{2068}{n}\u{2069}״") } else { format!("\u{200e}“\u{2068}{n}\u{2069}”") };
+        if let Some((why, name)) = &s.aside {
+            let n = of(name);
+            let (head, sub, back) = match why {
+                Why::Left => (self.t("השינויים ב", "Changes in ").to_string() + &n + self.t(" לא נשמרו", " were not saved"), self.t("עברת בלי לשמור. אפשר עדיין", "You moved on without saving. You still can"), self.t("שמור אותם", "Save them")),
+                Why::Over => (n + self.t(" הוחלף במה שבקוד", " is now as in the code"), self.t("אפשר להחזיר אותו כמו שהיה", "It can be put back as it was"), self.t("החזר", "Put back")),
+                Why::Gone => (n + self.t(" נמחק", " was deleted"), "", self.t("החזר", "Put back")),
+            };
+            self.strip(g, y, &head, sub, &[(back, Want::Restore, true)], Some(Want::Forgo));
+            y += ROW + 10.0;
+        }
+        if s.changed && let Some(c) = s.all.iter().find(|c| c.id == on) {
+            let head = self.t("שינית הגדרות מאז שבחרת ב", "Settings changed since you chose ").to_string() + &of(&c.name);
+            self.strip(g, y, &head, "", &[(self.t("שמור", "Save"), Want::PresetSave, true), (self.t("חזרה", "Go back"), Want::PresetBack, false)], None);
+            y += ROW + 10.0;
+        }
+        let (w, ph, h) = ((self.r - self.l - 20.0) / 3.0, 78.0, 128.0);
+        for (i, c) in s.all.iter().enumerate() {
+            let (x, y) = (self.x((i % 3) as f32 * (w + 10.0), w), y + (i / 3) as f32 * (h + 10.0));
+            self.card(g, [x, y, w, h], ph, c, c.id == on);
+        }
+        let n = s.all.len();
+        let more = n < noon::preset::MOST;
+        if more {
+            let (x, y) = (self.x((n % 3) as f32 * (w + 10.0), w), y + (n / 3) as f32 * (h + 10.0));
+            plus(g, [x, y, w, h], 16.0, self.hover == Some(Want::PresetNew), self.t("פריסט חדש", "New preset"));
+            self.hits.push((Want::PresetNew, [x, y, w, h]));
+        }
+        y += (n + more as usize).div_ceil(3) as f32 * (h + 10.0) + 6.0;
+        if n > 0 {
+            self.group(g, y, 2);
+            self.toggle(g, y, self.t("גם שולחן העבודה", "The desktop too"), self.t("הרקע, השעון והווידג׳טים מתחלפים יחד עם הפריסט", "Background, clock and widgets change with the preset"), Want::PresetDesk, f.set.preset_desk);
+            self.toggle(g, y + ROW, self.t("קיצור Ctrl+Alt+P", "Shortcut Ctrl+Alt+P"), if f.keys_free[3] { self.t("עובר לפריסט הבא, מכל תוכנה", "Moves to the next preset, from any program") } else { self.t("תוכנה אחרת כבר משתמשת בקיצור הזה", "Another program already uses this shortcut") }, Want::PresetKey, f.set.preset_key);
+            y += 2.0 * ROW + 26.0;
+        } else { y += 14.0 }
+        self.head(g, y, self.t("להעביר למחשב אחר", "To another computer"));
+        y += 16.0;
+        let (x, at) = self.start();
+        let x = x + if self.he { -16.0 } else { 16.0 };
+        // The code, in as many lines as it needs.
+        let mut high = 0.0;
+        if n > 0 {
+            let bw = g.width(self.t("העתק", "Copy"), 13.5, 600).max(g.width(self.t("הועתק", "Copied"), 13.5, 600)) + 30.0;
+            let room = self.r - self.l - bw - 48.0;
+            let mut rows: Vec<String> = vec![];
+            // About as much in each of its lines.
+            let all = g.width(&s.code, 15.0, 600);
+            let line = if all <= room { room } else { (all / (all / (room - 50.0)).ceil() + 25.0).min(room) };
+            for p in s.code.split_inclusive('-') { match rows.last_mut() { Some(r) if g.width(&format!("{r}{p}"), 15.0, 600) <= line => r.push_str(p), _ => rows.push(p.into()) } }
+            high = if s.code.is_empty() { ROW } else { 42.0 + rows.len() as f32 * 21.0 + if s.alone { 20.0 } else { 0.0 } };
+            g.tile(self.l, y, self.r - self.l, high + ROW + 24.0, 18.0, white(0.055));
+            g.bar(self.l + 16.0, y + high - 0.5, self.r - self.l - 32.0, 1.0, 0.0, white(0.06));
+            if s.code.is_empty() { g.text(self.t("בוחרים פריסט, והקוד שלו מופיע כאן", "Choose a preset and its code appears here"), x, y + ROW / 2.0, 14.0, 500, MUTE, at, self.r - self.l - 32.0); } else {
+                let name = s.all.iter().find(|c| c.id == on).map_or(String::new(), |c| of(&c.name));
+                g.text(&format!("{}{name}", self.t("הקוד של ", "Code of ")), x, y + 19.0, 13.0, 500, MUTE, at, room);
+                let left = if self.he { self.r - 16.0 - rows.iter().map(|r| g.width(r, 15.0, 600)).fold(0.0, f32::max) } else { x };
+                for (i, r) in rows.iter().enumerate() { g.text(&format!("\u{2066}{r}\u{2069}"), left, y + 42.0 + i as f32 * 21.0, 15.0, 600, INK, At::Left, 4000.0); }
+                if s.alone { g.text(self.t("התמונה שלך נשארת במחשב הזה", "Your own picture stays on this computer"), x, y + high - 17.0, 12.5, 400, MUTE, at, room + 40.0); }
+                let done = s.told == Told::Copied;
+                self.button(g, y + (high - ROW) / 2.0, if done { self.t("הועתק", "Copied") } else { self.t("העתק", "Copy") }, Want::CodeCopy, !done);
+            }
+        } else { g.tile(self.l, y, self.r - self.l, ROW + 24.0, 18.0, white(0.055)) }
+        y += high;
+        let empty = self.line.text.is_empty() || matches!(self.into, Some(Want::Rename(_)));
+        let word = if empty { self.t("הדבק", "Paste") } else { self.t("הוסף", "Add") };
+        self.button(g, y, word, Want::CodeAdd, !empty);
+        let w = self.r - self.l - g.width(word, 13.5, 600) - 30.0 - 34.0;
+        let (lx, line) = (self.x(12.0, w), if empty { Field::default() } else { self.line.clone() });
+        self.line(g, [lx, y + 9.0, w, ROW - 18.0], &line, self.into == Some(Want::CodeLine), "keyboard", self.t("קוד ממחשב אחר", "A code from another computer"), true);
+        self.hits.push((Want::CodeLine, [lx, y + 5.0, w, ROW - 10.0]));
+        let n = of(&s.about);
+        let (word, bad) = match s.told {
+            Told::Nothing | Told::Copied => (self.t("מדביקים, או מקלידים ביד. אותיות גדולות או קטנות, זה אותו דבר", "Paste it or write it by hand. Large or small letters are the same").to_string(), false),
+            Told::Added => (n + self.t(" נוסף. לחיצה עליו עוברת אליו", " was added. Press it to move to it"), false),
+            Told::Changed => (n + self.t(" כבר היה כאן, והתעדכן", " was here already and is up to date now"), false),
+            Told::Bad => (self.t("יש טעות בקוד, או שחסר בו חלק", "There is a mistake in the code, or a part is missing").into(), true),
+            Told::Newer => (self.t("הקוד מגרסה חדשה יותר. צריך לעדכן קודם את Noon", "This code is from a newer version. Update Noon first").into(), true),
+            Told::NoCode => (self.t("מה שהועתק הוא לא קוד של Noon", "What was copied is not a code of Noon").into(), true),
+            Told::Full => (self.t("אין מקום לעוד. מוחקים אחד ומנסים שוב", "There is no room for more. Delete one and try again").into(), true),
+        };
+        g.text(&word, x, y + ROW + 5.0, 12.5, 400, if bad { hex(0xffb1a5, 1.0) } else if matches!(s.told, Told::Added | Told::Changed) { INK } else { MUTE }, at, self.r - self.l - 32.0);
+        y + ROW + 24.0
+    }
+    /// Something that asks for an answer, above everything else on a page.
+    fn strip(&mut self, g: &mut Gfx, y: f32, name: &str, sub: &str, of: &[(&str, Want, bool)], away: Option<Want>) {
+        g.tile(self.l, y, self.r - self.l, ROW, 18.0, fade(SUN, 0.13));
+        g.frame(self.l + 0.5, y + 0.5, self.r - self.l - 1.0, ROW - 1.0, 17.5, 1.0, fade(SUN, 0.35));
+        let mut a = 12.0;
+        if let Some(w) = away {
+            let x = self.end(10.0, 30.0);
+            if self.hover == Some(w) { g.dot(x + 15.0, y + ROW / 2.0, 15.0, white(0.12)) }
+            g.icon("x", x + 7.5, y + ROW / 2.0 - 7.5, 15.0, if self.hover == Some(w) { INK } else { MUTE }, false);
+            self.hits.push((w, [x, y + 10.0, 30.0, ROW - 20.0]));
+            a = 46.0;
+        }
+        for (n, w, strong) in of { a = self.knock(g, a, y, n, *w, *strong) }
+        self.words(g, y, name, sub, self.r - self.l - a - 22.0);
+    }
+    /// One preset: how the island looks with it, its name, and the pencil. While it is renamed: a line for the name, and the bin.
+    fn card(&mut self, g: &mut Gfx, [x, y, w, h]: [f32; 4], ph: f32, c: &Card, on: bool) {
+        let (want, edit) = (Want::Preset(c.id), Want::Rename(c.id));
+        let names = self.into == Some(edit);
+        let pen = self.hover == Some(edit);
+        let over = self.hover == Some(want) || pen;
+        let v = self.knob(want, on);
+        g.tile(x, y, w, h, 16.0, white(if over && !names { 0.10 } else { 0.055 }));
+        let (px, py, pw) = (x + 5.0, y + 5.0, w - 10.0);
+        let key = c.scene.bytes().fold(7u32, |k, b| k.wrapping_mul(31) ^ b as u32) & 0xff_ffff | 1 << 25;
+        let of = if c.scene == "windows" { Some(&scene::WINDOWS) } else { scene::scene(&c.scene) };
+        match of.and_then(|s| g.kept(key, || picture::thumb(&g.dev.pics, s, 400).ok_or(Error::empty()))) { Some(b) => g.photo(&b, px, py, pw, ph, 12.0), None => g.tile(px, py, pw, ph, 12.0, white(0.08)) }
+        // The island as this preset has it, with its first pages.
+        let some = &c.pages[..c.pages.len().min(6)];
+        let (iw, ih) = (some.len() as f32 * 15.0 + 18.0, 21.0);
+        let (ix, alpha) = (px + (pw - iw) / 2.0, if c.tuck == Tuck::Gone { 0.42 } else { 1.0 });
+        let dark = [0.02, 0.022, 0.03, alpha];
+        if c.pill { g.bar(ix, py + 6.0, iw, ih, ih / 2.0, dark) } else { g.clip(px, py, pw, ph, |g| g.bar(ix, py - 10.0, iw, ih + 10.0, 9.0, dark)) }
+        let iy = py + if c.pill { 6.0 } else { 0.0 } + ih / 2.0 - 5.0;
+        for (i, p) in some.iter().enumerate() { let icon = self.sign(*p).0; g.icon(icon, if self.he { ix + iw - 9.0 - 15.0 * (i + 1) as f32 + 2.5 } else { ix + 9.0 + 15.0 * i as f32 + 2.5 }, iy, 10.0, white(alpha), false) }
+        if v > 0.01 { g.frame(x + 1.0, y + 1.0, w - 2.0, h - 2.0, 15.0, 2.0, fade(SUN, v)) }
+        // Where the pencil is, and while a name is written: done, and away with it.
+        let circle = |s: &mut Self, g: &mut Gfx, near: bool, icon: &'static str, want: Want| {
+            let cx = if s.he == near { px + 18.0 } else { px + pw - 18.0 };
+            let o = s.hover == Some(want);
+            g.dot(cx, py + ph - 18.0, 14.0, if o { WHITE } else { [0.03, 0.035, 0.045, 0.78] });
+            g.icon(icon, cx - 7.0, py + ph - 25.0, 14.0, if o { DARK } else { INK }, false);
+            s.hits.push((want, [cx - 18.0, py + ph - 36.0, 36.0, 36.0]));
+        };
+        if names {
+            let line = self.line.clone();
+            self.line(g, [x + 6.0, y + ph + 11.0, w - 12.0, 33.0], &line, true, "", &c.name, false);
+            self.hits.push((edit, [x, y + ph, w, h - ph]));
+            circle(self, g, true, "check", Want::Named(c.id));
+            circle(self, g, false, "trash-2", Want::Bin(c.id));
+            return;
+        }
+        let (tx, at) = if self.he { (x + w - 12.0, At::Right) } else { (x + 12.0, At::Left) };
+        g.text(&c.name, tx, y + ph + 19.0, 14.0, 600, INK, at, w - 24.0);
+        let n = c.pages.len();
+        let shape = if c.tuck == Tuck::Gone { self.t("מוסתר", "hidden") } else if c.pill { self.t("צף", "floating") } else { self.t("צמוד", "attached") };
+        g.text(&if self.he { if n == 1 { format!("עמוד אחד, {shape}") } else { format!("{n} עמודים, {shape}") } } else { format!("{n} page{}, {shape}", if n == 1 { "" } else { "s" }) }, tx, y + ph + 36.5, 12.0, 400, MUTE, at, w - 24.0);
+        self.hits.push((want, [x, y, w, h]));
+        if over { circle(self, g, true, "pencil", edit) }
     }
     fn island(&mut self, g: &mut Gfx, f: &Facts, dawn: Option<&ID2D1Bitmap1>) -> f32 {
         self.title(g, self.t("האי", "Island"));
@@ -803,13 +1020,17 @@ impl Pen {
     }
     /// A page of the island in the list of them.
     fn cell(&self, g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, p: Page, on: bool, over: bool, lifted: bool) {
-        let (icon, name) = match p { Page::Home => ("house", self.t("בית", "Home")), Page::Music => ("music", self.t("מוזיקה", "Music")), Page::Focus => ("timer", self.t("מיקוד", "Focus")), Page::Cal => ("calendar-days", self.t("יומן", "Calendar")), Page::Todo => ("list-todo", self.t("משימות", "Tasks")), Page::Used => ("gauge", self.t("זמן מסך", "Screen time")), Page::Tally => ("droplets", self.t("מים והוצאות", "Water, money")), Page::Notes => ("sticky-note", self.t("פתקים", "Notes")), Page::Read => ("scroll-text", self.t("טלפרומפטר", "Teleprompter")), Page::Sky => ("cloud-sun", self.t("מזג אוויר", "Weather")), Page::Shelf | Page::Peek => ("archive", self.t("קבצים", "Files")), Page::Clips => ("clipboard-list", self.t("העתקות", "Copied")), Page::Sound => ("volume-2", self.t("צליל", "Sound")), Page::Find | Page::Hue => ("search", self.t("חיפוש", "Search")) };
+        let (icon, name) = self.sign(p);
         if !lifted { g.tile(x, y, w, h, 16.0, white(if over { 0.10 } else { 0.055 })) }
         let (cy, at) = (y + h / 2.0, |a: f32, s: f32| if self.he { x + w - a - s } else { x + a });
         g.icon("grip-vertical", at(7.0, 14.0), cy - 7.0, 14.0, white(if over || lifted { 0.6 } else { 0.32 }), false);
         let c = if on { INK } else { white(0.42) };
         g.icon(icon, at(26.0, 17.0), cy - 8.5, 17.0, c, false);
         g.text(name, at(52.0, 0.0), cy, 14.0, 600, c, if self.he { At::Right } else { At::Left }, w - 52.0 - 42.0);
+    }
+    /// The sign and the name of a page of the island.
+    fn sign(&self, p: Page) -> (&'static str, &'static str) {
+        match p { Page::Home => ("house", self.t("בית", "Home")), Page::Music => ("music", self.t("מוזיקה", "Music")), Page::Focus => ("timer", self.t("מיקוד", "Focus")), Page::Cal => ("calendar-days", self.t("יומן", "Calendar")), Page::Todo => ("list-todo", self.t("משימות", "Tasks")), Page::Used => ("gauge", self.t("זמן מסך", "Screen time")), Page::Tally => ("droplets", self.t("מים והוצאות", "Water, money")), Page::Notes => ("sticky-note", self.t("פתקים", "Notes")), Page::Read => ("scroll-text", self.t("טלפרומפטר", "Teleprompter")), Page::Sky => ("cloud-sun", self.t("מזג אוויר", "Weather")), Page::Shelf | Page::Peek => ("archive", self.t("קבצים", "Files")), Page::Clips => ("clipboard-list", self.t("העתקות", "Copied")), Page::Sound => ("volume-2", self.t("צליל", "Sound")), Page::Find | Page::Hue => ("search", self.t("חיפוש", "Search")) }
     }
     /// Pages elsewhere, side by side at the reading end of a row.
     fn links(&mut self, g: &Gfx, y: f32, name: &str, sub: &str, of: &[(&str, Want)]) {
@@ -976,15 +1197,7 @@ impl Pen {
                 let bw = g.width(word, 13.5, 600) + 30.0;
                 let w = self.r - self.l - bw - 34.0;
                 let x = self.x(12.0, w);
-                g.bar(x, y + 9.0, w, ROW - 18.0, 16.0, white(if self.typing { 0.13 } else { 0.09 }));
-                if self.typing { g.frame(x + 1.0, y + 10.0, w - 2.0, ROW - 20.0, 15.0, 2.0, SUN) }
-                g.icon("map-pin", if self.he { x + w - 13.0 - 16.0 } else { x + 13.0 }, y + ROW / 2.0 - 8.0, 16.0, MUTE, false);
-                let (tx, room, c) = (if self.he { x + 14.0 } else { x + 38.0 }, w - 52.0, &self.city);
-                let (at, end) = if self.he { (At::Right, tx + room) } else { (At::Left, tx) };
-                if c.text.is_empty() { g.text(self.t("שם העיר", "Name of the city"), end, y + ROW / 2.0, 14.5, 400, hex(0x8e93a0, 1.0), at, room); if self.typing { g.bar(if self.he { end + 1.0 } else { end - 3.0 }, y + ROW / 2.0 - 8.5, 1.8, 17.0, 0.9, WHITE) } } else {
-                    let all = g.text(&c.text, end, y + ROW / 2.0, 14.5, 500, INK, at, room);
-                    if self.typing { let l = if self.he { end - all } else { end }; g.bar(l + g.caret(&c.text, 14.5, 500, c.units()).min(room) - 0.9, y + ROW / 2.0 - 8.5, 1.8, 17.0, 0.9, WHITE) }
-                }
+                self.line(g, [x, y + 9.0, w, ROW - 18.0], &self.city.clone(), self.typing, "map-pin", self.t("שם העיר", "Name of the city"), false);
                 self.hits.push((Want::City, [x, y + 5.0, w, ROW - 10.0]));
             }
         }
@@ -1140,18 +1353,20 @@ impl Pen {
     }
 }
 const ROW: f32 = 56.0;
-const PAGES: usize = 20;
+const PAGES: usize = 21;
 /// How far one line of the list of pages is from the next.
-const LINE: f32 = 26.0;
+const LINE: f32 = 24.75;
+/// The page of the presets.
+pub const PRESETS: usize = 1;
 /// The page of the calendar, and the one of things to do and the weather.
-pub const DAY: usize = 3;
-pub const TODO: usize = 4;
+pub const DAY: usize = 4;
+pub const TODO: usize = 5;
 /// The page that shows backgrounds.
-pub const DESK: usize = 15;
+pub const DESK: usize = 16;
 /// The page of the widgets.
-pub const WALL: usize = 16;
+pub const WALL: usize = 17;
 /// The page of the clock on the whole screen.
-const IDLE: usize = 17;
+const IDLE: usize = 18;
 /// Where the backgrounds on it begin.
 const SHELF: f32 = 118.0;
 const PICTURE: f32 = 86.0;
@@ -1185,6 +1400,12 @@ pub fn sizes(g: &Gfx, x: f32, y: f32, n: u8, v: f32, over: bool) {
 }
 fn mb(b: usize) -> String { let v = b as f32 / 1048576.0; if v < 10.0 { format!("{v:.1} MB") } else { format!("{v:.0} MB") } }
 
+/// Presets to look at the page with.
+fn sample(he: bool) -> Sets {
+    let card = |id, a: &str, b: &str, pill, tuck, pages: &[Page], scene: &str| Card { id, name: if he { a } else { b }.into(), pill, tuck, pages: pages.to_vec(), scene: scene.into() };
+    let all = vec![card(1, "בבית", "Home", false, Tuck::Line, &[Page::Home, Page::Music, Page::Sky, Page::Focus, Page::Shelf, Page::Tally], "dawn"), card(2, "עבודה", "Work", false, Tuck::Line, &[Page::Home, Page::Cal, Page::Todo, Page::Notes, Page::Shelf, Page::Used, Page::Clips], "skyline"), card(3, "מצגת", "Talk", true, Tuck::Gone, &[Page::Home, Page::Focus, Page::Read], "night")];
+    Sets { all, changed: he, aside: (!he).then(|| (Why::Left, "Home".into())), code: "NOON-7K3F-9QXM-2ABC-H40P-RW".into(), alone: !he, told: if he { Told::Nothing } else { Told::Bad }, about: "Work".into(), here: "dawn", desk: true, on: 1 }
+}
 /// Draws every page to a picture file, for looking at the design without a screen.
 pub fn shots(dir: &str, s: f32) -> Result<()> {
     let mut g = Gfx::new(Device::new(Need::Ui)?, true)?;
@@ -1197,11 +1418,11 @@ pub fn shots(dir: &str, s: f32) -> Result<()> {
     let all: Vec<_> = list.iter().map(|k| picture::thumb(&g.dev.pics, k, (160.0 * s) as u32).and_then(|p| g.bitmap(&p).ok())).collect();
     for he in [true, false] {
         for page in 0..PAGES {
-            let set = Settings { rtl: he, wall: he, prompt: he, pic: Pic::Scene("dune"), last: "dune", ..Default::default() };
-            let f = Facts { screens: if he { vec![(0, "המסך הראשי".into(), "Main screen".into()), (7, "המסך משמאל".into(), "Left screen".into())] } else { vec![] }, aimed: 0, there: Some(Pic::Scene("dune")), coming: false, counted: he, spent: true, sure: !he, saved: false, cells: [false, true, true, true, true, true, false, false], deep: None, set, soon: 0, startup: Some(true), updates: true, ready: None, rest: Some(9_437_184), games: noon::games::Notes { last: Some(("hades2".into(), true)), took: Some(1_300_000), ..Default::default() }, now: 52 << 20, free: true, mic_free: true, clips_free: true, access: 1, task_free: true, keys_free: [true; 3], cals: vec![("עבודה".into(), 0x6aa8ff, 29_698_242, false), ("Family".into(), 0xff9a62, 29_698_100, true)], why: None, place: (page != DAY || he).then(|| "חיפה".into()), dim: false, places: (!he).then(|| vec![("Haifa".into(), "Haifa District, Israel".into()), ("Haifa".into(), "Tyre, Lebanon".into())]), searching: false, writers: ["WhatsApp", "Outlook", "Chrome", "Discord", "Telegram Desktop", "Microsoft Teams", "Slack", "Spotify"].iter().enumerate().map(|(i, n)| (n.to_string(), i != 7)).collect() };
+            let set = Settings { preset: 1, preset_desk: he, rtl: he, wall: he, prompt: he, pic: Pic::Scene("dune"), last: "dune", ..Default::default() };
+            let f = Facts { screens: if he { vec![(0, "המסך הראשי".into(), "Main screen".into()), (7, "המסך משמאל".into(), "Left screen".into())] } else { vec![] }, aimed: 0, there: Some(Pic::Scene("dune")), coming: false, counted: he, spent: true, sure: !he, saved: false, cells: [false, true, true, true, true, true, false, false], deep: None, set, soon: 0, startup: Some(true), updates: true, ready: None, rest: Some(9_437_184), games: noon::games::Notes { last: Some(("hades2".into(), true)), took: Some(1_300_000), ..Default::default() }, now: 52 << 20, free: true, mic_free: true, clips_free: true, access: 1, task_free: true, keys_free: [true; 4], sets: sample(he), cals: vec![("עבודה".into(), 0x6aa8ff, 29_698_242, false), ("Family".into(), 0xff9a62, 29_698_100, true)], why: None, place: (page != DAY || he).then(|| "חיפה".into()), dim: false, places: (!he).then(|| vec![("Haifa".into(), "Haifa District, Israel".into()), ("Haifa".into(), "Tyre, Lebanon".into())]), searching: false, writers: ["WhatsApp", "Outlook", "Chrome", "Discord", "Telegram Desktop", "Microsoft Teams", "Slack", "Spotify"].iter().enumerate().map(|(i, n)| (n.to_string(), i != 7)).collect() };
             let (high, (w, h), out) = if page == DAY || page == TODO { (1020.0, sizes[1], &outs[1]) } else { (H, sizes[0], &outs[0]) };
             g.rtl = he;
-            let mut p = Pen { he, l: 0.0, r: 0.0, hover: (page == DESK).then_some(if he { Want::Pic(Pic::Scene("night")) } else { Want::Edit(Pic::Scene("night")) }), down: None, hits: vec![], knobs: vec![], k: 1.0, busy: false, first: true, city: Field::default(), typing: !he, lifted: (page == 2 && !he).then_some(Want::Lift(4)), at: (430.0, 130.0), fixed: false, name: "" };
+            let mut p = Pen { he, l: 0.0, r: 0.0, hover: if page == DESK { Some(if he { Want::Pic(Pic::Scene("night")) } else { Want::Edit(Pic::Scene("night")) }) } else { (page == PRESETS).then_some(Want::Preset(3)) }, down: None, hits: vec![], knobs: vec![], k: 1.0, busy: false, first: true, city: Field::default(), typing: !he, line: Field { text: if he { "" } else { "NOON-7K3F-9Q" }.into(), at: if he { 0 } else { 12 }, from: 0, lines: false }, into: Some(if he { Want::Rename(2) } else { Want::CodeLine }), lifted: (page == 3 && !he).then_some(Want::Lift(4)), at: (430.0, 130.0), fixed: false, name: "" };
             unsafe {
                 g.dc.SetTarget(out);
                 g.dc.BeginDraw();

@@ -46,6 +46,8 @@ pub enum Ev { Move(i32, i32), Leave, Down, Up, Wheel(f32, bool), Beat, Near, Pow
     Tool(Act), Pull(Act), Level(u8, f32), Drag(Option<(i32, i32)>), Dropped, Key(u16), Type(u16), Blur,
     /// The brightness Windows told us, in hundredths; a Bluetooth device came or went; something was plugged in; a message to open.
     Bright(u32), Radio(u64, bool), Devices,
+    /// One of the presets of the settings is wanted.
+    Preset(u16),
     /// Something on one of the widgets of the desktop, and where on the screen.
     Widget(noon::widget::Kind, crate::board::Say, i32, i32) }
 /// What was pressed on the island about screenshots. Numbers: which of them, or which way to choose.
@@ -70,8 +72,9 @@ pub const KEY_TASK: i32 = 8;
 pub const KEY_HUE: i32 = 9;
 pub const KEY_NOTE: i32 = 10;
 pub const KEY_READ: i32 = 11;
-/// The shortcuts that need nothing more than to be there: a colour from the screen (C), a new note (N), the teleprompter (R).
-pub const KEYS: [(i32, u32); 3] = [(KEY_HUE, 0x43), (KEY_NOTE, 0x4E), (KEY_READ, 0x52)];
+pub const KEY_NEXT: i32 = 12;
+/// The shortcuts that need nothing more than to be there: a colour from the screen (C), a new note (N), the teleprompter (R), the next preset (P).
+pub const KEYS: [(i32, u32); 4] = [(KEY_HUE, 0x43), (KEY_NOTE, 0x4E), (KEY_READ, 0x52), (KEY_NEXT, 0x50)];
 
 unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
@@ -1396,7 +1399,8 @@ pub fn tray(h: HWND, add: bool, icon: u16, tip: &str) {
         let _ = Shell_NotifyIconW(NIM_ADD, &d);
     }
 }
-pub enum Item<'a> { Do(usize, &'a str), Line }
+pub enum Item<'a> { Do(usize, &'a str), /// One of several, and whether it is the one that is on.
+    Mark(usize, &'a str, bool), Line }
 unsafe fn build(items: &[Item]) -> Result<HMENU> {
     unsafe {
         let m = CreatePopupMenu()?;
@@ -1404,6 +1408,7 @@ unsafe fn build(items: &[Item]) -> Result<HMENU> {
         for i in items {
             match i {
                 Item::Do(id, t) => AppendMenuW(m, MF_STRING, *id, PCWSTR(z(t).as_ptr()))?,
+                Item::Mark(id, t, on) => AppendMenuW(m, if *on { MF_STRING | MF_CHECKED } else { MF_STRING }, *id, PCWSTR(z(t).as_ptr()))?,
                 Item::Line => AppendMenuW(m, MF_SEPARATOR, 0, PCWSTR::null())?,
             }
         }

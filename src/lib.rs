@@ -14,6 +14,7 @@ pub mod hue;
 pub mod note;
 pub mod peek;
 pub mod players;
+pub mod preset;
 pub mod qr;
 pub mod share;
 pub mod gear;

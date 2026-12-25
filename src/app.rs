@@ -10,6 +10,7 @@ use crate::used::Used;
 use crate::read::Read;
 use crate::tally::{self, Tally};
 use crate::seek::Seek;
+use crate::sets::{Sets, Told};
 use crate::aim::Aim;
 use crate::pad::Write;
 use crate::peer::Peer;
@@ -27,6 +28,7 @@ use std::path::PathBuf;
 use noon::tone::Tone;
 use noon::dates::Date;
 use noon::layout::Desk;
+use noon::preset::{self, Preset, Why};
 use noon::model::{Hud, Order, PAGES, Page, TILES, Tiles, Tuck};
 use noon::release::{Home, Start, VERSION, newer};
 use noon::scene::{Look, scene};
@@ -95,8 +97,10 @@ pub struct Settings { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub click: 
     /// Which screen the island is on: the one with the mouse, only the main one, or on all.
     pub screens: u8,
     /// The widgets on the desktop. What the colour of the wallpaper reaches: them and the island, only them, nothing; and whether the big clock too.
-    pub wall: bool, pub hue: u8, pub hue_clock: bool }
-impl Default for Settings { fn default() -> Self { Self { rtl: true, pill: false, tuck: Tuck::Line, click: false, volume: true, lang: true, caps: true, num: true, power: true, song: true, stay: 1, game: true, desk: true, pic: Pic::Scene("dawn"), last: "dawn", follow: false, motion: false, auto: true, card: false, large: false, sight: 1, shots: true, shot_key: true, shot_file: false, toasts: true, veil: false, hush: false, blue: true, light: true, mic: true, uses: true, bars: 0, tape: false, many: true, alone: false, wheels: [0; 2], shelf: true, list: false, peek: true, turn: true, phone: true, clips: true, clips_stay: true, mixer: true, cal: true, week: false, meet: true, todo: true, todo_key: true, mind: true, sky: true, wet: true, heb: true, rests: true, eve: false, screen: true, breaks: 0, gauge: true, water: false, goal: 8, drink: false, money: false, find: true, seeks: [true; 5], hue_key: true, notes: true, note_key: true, prompt: false, prompt_key: true, unseen: true, screens: 0, wait: false, wait_after: 0, wait_look: 0, wait_moves: true, order: Order::default(), tiles: Tiles::default(), home: false, wall: false, hue: 0, hue_clock: false } } }
+    pub wall: bool, pub hue: u8, pub hue_clock: bool,
+    /// The preset that was chosen last (none: 0), whether presets are about the desktop too, and the shortcut for the next one.
+    pub preset: u16, pub preset_desk: bool, pub preset_key: bool }
+impl Default for Settings { fn default() -> Self { Self { rtl: true, pill: false, tuck: Tuck::Line, click: false, volume: true, lang: true, caps: true, num: true, power: true, song: true, stay: 1, game: true, desk: true, pic: Pic::Scene("dawn"), last: "dawn", follow: false, motion: false, auto: true, card: false, large: false, sight: 1, shots: true, shot_key: true, shot_file: false, toasts: true, veil: false, hush: false, blue: true, light: true, mic: true, uses: true, bars: 0, tape: false, many: true, alone: false, wheels: [0; 2], shelf: true, list: false, peek: true, turn: true, phone: true, clips: true, clips_stay: true, mixer: true, cal: true, week: false, meet: true, todo: true, todo_key: true, mind: true, sky: true, wet: true, heb: true, rests: true, eve: false, screen: true, breaks: 0, gauge: true, water: false, goal: 8, drink: false, money: false, find: true, seeks: [true; 5], hue_key: true, notes: true, note_key: true, prompt: false, prompt_key: true, unseen: true, screens: 0, wait: false, wait_after: 0, wait_look: 0, wait_moves: true, order: Order::default(), tiles: Tiles::default(), home: false, wall: false, hue: 0, hue_clock: false, preset: 0, preset_desk: false, preset_key: true } } }
 /// The colour of Windows' own wallpaper: which picture it is of, whether to look which one shows now, and the one that is being read; and what was done with the colour last.
 #[derive(Default)]
 struct Dye { own: Option<Tone>, of: String, look: bool, minute: u16, asks: Option<std::sync::mpsc::Receiver<Tone>>, done: Option<(u8, bool, Option<Tone>)> }
@@ -189,6 +193,9 @@ impl Settings {
                 "widgets" => s.wall = v == "on",
                 "colour" => s.hue = HUES.iter().position(|h| *h == v).unwrap_or(0) as u8,
                 "colour-clock" => s.hue_clock = v == "on",
+                "preset" => s.preset = v.parse().unwrap_or(0),
+                "preset-desk" => s.preset_desk = v == "on",
+                "preset-key" => s.preset_key = on,
                 "wheel" => s.wheels[0] = WHEELS.iter().position(|b| *b == v).unwrap_or(0) as u8,
                 "ctrl-wheel" => s.wheels[1] = WHEELS.iter().position(|b| *b == v).unwrap_or(0) as u8,
                 "music-bars" => s.bars = BARS.iter().position(|b| *b == v).unwrap_or(0) as u8,
@@ -208,7 +215,7 @@ impl Settings {
     }
     fn text(&self) -> String {
         let on = |v| if v { "on" } else { "off" };
-        let cups = self.goal.to_string();
+        let (cups, preset) = (self.goal.to_string(), self.preset.to_string());
         let after = AFTER[(self.wait_after as usize).min(3)].to_string();
         let (order, tiles, seeks, breaks) = (self.order.text(), self.tiles.text(), noon::find::write(&self.seeks), if self.breaks == 0 { "off".to_string() } else { self.breaks.to_string() });
         [
@@ -218,10 +225,11 @@ impl Settings {
             ("messages", on(self.toasts)), ("messages-hidden", on(self.veil)), ("messages-only-here", on(self.hush)), ("music-look", if self.tape { "cassette" } else { "cover" }), ("players", on(self.many)), ("players-alone", on(self.alone)), ("bluetooth", on(self.blue)), ("brightness", on(self.light)), ("microphone", on(self.mic)), ("camera", on(self.uses)), ("shelf", on(self.shelf)), ("shelf-look", if self.list { "list" } else { "cards" }), ("peek", on(self.peek)), ("convert", on(self.turn)), ("phone", on(self.phone)), ("copies", on(self.clips)), ("copies-stay", on(self.clips_stay)), ("program-sound", on(self.mixer)), ("calendar", on(self.cal)), ("calendar-look", if self.week { "week" } else { "month" }), ("meetings", on(self.meet)), ("tasks", on(self.todo)), ("task-key", on(self.todo_key)), ("reminders", on(self.mind)), ("weather", on(self.sky)), ("rain", on(self.wet)), ("hebrew-calendar", on(self.heb)), ("rest-times", on(self.rests)), ("rest-word", on(self.eve)), ("screen-time", on(self.screen)), ("rest-after", &breaks), ("load", on(self.gauge)), ("water", on(self.water)), ("cups", &cups), ("water-word", on(self.drink)), ("expenses", on(self.money)), ("search", on(self.find)), ("search-in", &seeks), ("pick-colour", on(self.hue_key)), ("notes", on(self.notes)), ("note-key", on(self.note_key)), ("teleprompter", on(self.prompt)), ("teleprompter-key", on(self.prompt_key)), ("teleprompter-unseen", on(self.unseen)), ("pages", &order), ("home", &tiles), ("always-home", on(self.home)), ("music-bars", BARS[self.bars.min(3) as usize]),
             ("volume", on(self.volume)), ("keyboard", on(self.lang)), ("caps", on(self.caps)), ("num", on(self.num)), ("stay", ["short", "usual", "long"][self.stay as usize]), ("power", on(self.power)), ("song", on(self.song)), ("game", on(self.game)),
             ("widgets", on(self.wall)), ("colour", HUES[self.hue as usize]), ("colour-clock", on(self.hue_clock)), ("desk", on(self.desk)), ("picture", match self.pic { Pic::Scene(id) => id, Pic::Own => "own" }), ("background", self.last), ("into-windows", on(self.follow)), ("motion", on(self.motion)), ("updates", on(self.auto)), ("card", on(self.card)), ("large", on(self.large)), ("view-large", SIZES[self.sight.min(2) as usize]), ("shots", on(self.shots)), ("shot-key", on(self.shot_key)), ("shot-file", on(self.shot_file)),
+            ("preset", &preset), ("preset-desk", on(self.preset_desk)), ("preset-key", on(self.preset_key)),
         ].iter().map(|(k, v)| format!("{k} {v}\n")).collect()
     }
     fn write(&self) { keep("settings.txt", &self.text()) }
-    fn manner(&self) -> Manner { Manner { rtl: self.rtl, pill: self.pill, tuck: self.tuck, by_click: self.click, volume: self.volume, lang: self.lang, caps: self.caps, num: self.num, power: self.power, song: self.song, stay: [0.65, 1.0, 1.9][self.stay as usize], toasts: self.toasts, veil: self.veil, blue: self.blue, light: self.light, mic: self.mic, uses: self.uses, look: self.bars, tape: self.tape, many: self.many, alone: self.alone, wheels: self.wheels, pages: PAGES.iter().chain([&Page::Find]).filter(|p| self.there(**p)).fold(0, |n, p| n | 1 << *p as u32), tools: [self.shelf, self.clips, self.mixer], list: self.list, phone: self.shelf && self.phone, task_key: self.todo_key, keys: [self.hue_key, self.notes && self.note_key, self.prompt && self.prompt_key], order: self.order, tiles: self.tiles, home: self.home, screens: self.screens, around: false } }
+    fn manner(&self) -> Manner { Manner { rtl: self.rtl, pill: self.pill, tuck: self.tuck, by_click: self.click, volume: self.volume, lang: self.lang, caps: self.caps, num: self.num, power: self.power, song: self.song, stay: [0.65, 1.0, 1.9][self.stay as usize], toasts: self.toasts, veil: self.veil, blue: self.blue, light: self.light, mic: self.mic, uses: self.uses, look: self.bars, tape: self.tape, many: self.many, alone: self.alone, wheels: self.wheels, pages: PAGES.iter().chain([&Page::Find]).filter(|p| self.there(**p)).fold(0, |n, p| n | 1 << *p as u32), tools: [self.shelf, self.clips, self.mixer], list: self.list, phone: self.shelf && self.phone, task_key: self.todo_key, keys: [self.hue_key, self.notes && self.note_key, self.prompt && self.prompt_key, false], order: self.order, tiles: self.tiles, home: self.home, screens: self.screens, around: false } }
     /// The switch of a page that can be left out.
     /// Whether a page is wanted at all.
     pub fn there(&self, p: Page) -> bool { match p { Page::Shelf => self.shelf, Page::Clips => self.clips, Page::Sound => self.mixer, Page::Cal => self.cal, Page::Todo => self.todo, Page::Sky => self.sky, Page::Notes => self.notes, Page::Read => self.prompt, Page::Find => self.find, Page::Used => self.screen || self.gauge, Page::Tally => self.water || self.money, _ => true } }
@@ -251,8 +259,9 @@ struct App {
     /// The background editor, and screenshots.
     easel: Option<Easel>, shots: Shots, tools: Tools, day: Day, used: Used, tally: Tally,
     /// Until when a second click deletes the expenses, and whether they were just put in a file.
-    sure: f64, saved: f64, seek: Seek, aim: Aim, pad: Write, read: Read, peer: Peer, wall: Wall, dye: Dye, idle: Idle, sides: Sides, /// The screen the settings are about; 0 is the main one.
-    aimed: u32, seen: Vec<crate::screens::Screen>,
+    sure: f64, saved: f64, seek: Seek, aim: Aim, pad: Write, read: Read, peer: Peer, wall: Wall, dye: Dye, idle: Idle, sides: Sides, sets: Sets, /// The screen the settings are about; 0 is the main one.
+    aimed: u32, seen: Vec<crate::screens::Screen>, /// The presets as the settings show them, while that page is open.
+    shown: prefs::Sets,
     /// Why the link that was pasted is of no use.
     why: Option<&'static str>,
     /// A background being fetched and drawn aside, when to try again after it failed, and what the layer was made from.
@@ -266,7 +275,12 @@ struct App {
 }
 impl App {
     /// How the island behaves, and what the widgets need of it.
-    fn manner(&self) -> Manner { Manner { around: self.wall.shows(self.set.wall, noon::widget::Kind::Power), ..self.set.manner() } }
+    fn manner(&self) -> Manner {
+        let mut m = Manner { around: self.wall.shows(self.set.wall, noon::widget::Kind::Power), ..self.set.manner() };
+        // Without a preset the shortcut stays free for others.
+        m.keys[3] = self.set.preset_key && self.sets.any;
+        m
+    }
     /// Brings the widgets up to date with the settings.
     fn widgets(&mut self, n: &mut Notch) {
         self.wall.set(self.set.wall, self.set.rtl, n.m.calm, n.now());
@@ -554,15 +568,19 @@ impl App {
     /// The right click on the tray icon: only the way in and the way out.
     fn menu(&mut self, n: &mut Notch) {
         let t = |a: &'static str, b: &'static str| if self.set.rtl { a } else { b };
+        let (on, all) = (self.set.preset, if self.sets.any { self.sets.shelf().all.iter().map(|p| (p.id, p.name.clone())).collect::<Vec<_>>() } else { vec![] });
+        if self.prefs.is_none() { self.sets.rest() }
         let ready = n.d.update.as_ref().map(|v| if self.set.rtl { format!("עדכן עכשיו לגרסה {v}") } else { format!("Update now to {v}") });
         let mut items = vec![Item::Do(1, t("הגדרות", "Settings")), Item::Do(4, t("מצב משחק", "Game mode")), Item::Line, Item::Do(2, t("יציאה", "Quit"))];
+        if !all.is_empty() { items.insert(0, Item::Line) }
+        for (id, name) in all.iter().rev() { items.insert(0, Item::Mark(100 + *id as usize, name, *id == on)) }
         if let Some(r) = &ready { items.insert(0, Item::Do(3, r)) }
-        match win::menu(n.feel(), &items, self.set.rtl) { 1 => win::note(Ev::Settings), 2 => win::note(Ev::Quit), 3 => win::note(Ev::Update), 4 => self.play(n, 0), _ => {} }
+        match win::menu(n.feel(), &items, self.set.rtl) { i if i > 100 => win::note(Ev::Preset((i - 100) as u16)), 1 => win::note(Ev::Settings), 2 => win::note(Ev::Quit), 3 => win::note(Ev::Update), 4 => self.play(n, 0), _ => {} }
     }
     fn facts(&self, n: &Notch) -> Facts {
         // All that is ours, also what Windows put aside: the strict number. Whole tenths, so the window is drawn again only when a number on it really changes.
         let round = |b: usize| b / 104_857 * 104_857;
-        Facts { screens: self.seen.iter().map(|s| (s.id, s.name.0.clone(), s.name.1.clone())).collect(), there: if self.aimed == 0 { Some(self.set.pic).filter(|_| self.set.desk) } else { self.sides.pic(self.aimed) }, aimed: self.aimed, coming: self.sides.busy(), spent: tally::any(), sure: n.now() < self.sure, saved: n.now() < self.saved, counted: !n.d.kit.used.usage.days.is_empty(), cells: std::array::from_fn(|i| self.wall.board.get(noon::widget::KINDS[i]).on), deep: if self.set.follow { self.deep() } else { None }, set: self.set, soon: if self.set.pic == Pic::Own { (self.making.is_some() || self.job.is_some()) as u8 } else if self.retry.is_some() { 2 } else { self.job.is_some() as u8 }, startup: self.here.as_ref().map(|_| setup::starts_with_windows()), updates: self.ask.is_some(), ready: n.d.update.clone(), rest: self.rest.map(|r| round(r.1)), free: n.free, mic_free: n.mic_free, clips_free: n.clips_free, task_free: n.task_free, keys_free: n.keys_free, why: self.why,
+        Facts { sets: self.shown.clone(), screens: self.seen.iter().map(|s| (s.id, s.name.0.clone(), s.name.1.clone())).collect(), there: if self.aimed == 0 { Some(self.set.pic).filter(|_| self.set.desk) } else { self.sides.pic(self.aimed) }, aimed: self.aimed, coming: self.sides.busy(), spent: tally::any(), sure: n.now() < self.sure, saved: n.now() < self.saved, counted: !n.d.kit.used.usage.days.is_empty(), cells: std::array::from_fn(|i| self.wall.board.get(noon::widget::KINDS[i]).on), deep: if self.set.follow { self.deep() } else { None }, set: self.set, soon: if self.set.pic == Pic::Own { (self.making.is_some() || self.job.is_some()) as u8 } else if self.retry.is_some() { 2 } else { self.job.is_some() as u8 }, startup: self.here.as_ref().map(|_| setup::starts_with_windows()), updates: self.ask.is_some(), ready: n.d.update.clone(), rest: self.rest.map(|r| round(r.1)), free: n.free, mic_free: n.mic_free, clips_free: n.clips_free, task_free: n.task_free, keys_free: n.keys_free, why: self.why,
             cals: { let d = &n.d.kit.diary; d.keys.iter().enumerate().map(|(i, k)| { let c = d.book.cals.iter().find(|c| c.key == *k); (c.map_or(String::new(), |c| c.name.clone()), crate::view::day::COLOURS[i % 6], c.map_or(0, |c| c.ok), c.is_some_and(|c| c.failed)) }).collect() },
             place: n.d.kit.diary.place.as_ref().map(|p| p.name.clone()), dim: self.day.dim(), places: self.day.places.as_ref().map(|l| l.iter().map(|p| (p.name.clone(), p.area.clone())).collect()), searching: self.day.searching(), access: crate::ears::ACCESS.load(std::sync::atomic::Ordering::Relaxed), writers: self.writers.iter().map(|w| (w.1.clone(), n.choice.lets(&w.0))).collect(), games: self.games.clone(), now: round(services::memory().1) }
     }
@@ -630,6 +648,148 @@ impl App {
         let ink = to.filter(|_| s.hue_clock).map(|t| crate::desk::dyed(&t));
         if let Some(l) = &mut self.layer && l.plan().tint != ink { l.plan().tint = ink; if let Err(e) = l.refresh() { log(&format!("desktop: {e:?}")) } }
     }
+    /// Everything a preset keeps, as it is now.
+    fn taken(&self) -> String {
+        let s = self.pic().any();
+        preset::whole(&self.set.text(), s.id, &(if s.is_windows() { String::new() } else { self.look.write() } + &self.doc.write()), &self.wall.board.text())
+    }
+    /// Whether anything is not as it is in a preset.
+    fn differs(&self, text: &str) -> bool {
+        let body = preset::lines(text, self.set.preset_desk);
+        if Settings::read(&(self.set.text() + &body)) != self.set { return true }
+        // The desktop only when it belongs to presets, and what is on the picture only when that is there.
+        if !self.set.preset_desk { return false }
+        let (s, design, widgets) = (self.pic().any(), preset::part(text, "design"), preset::part(text, "widget"));
+        let same = |t: &str| (Look { day: 0.0, ..Look::read(t, s) }, Desk::read(t).write());
+        preset::get(&body, "picture").is_some() && preset::get(text, "scene") == Some(s.id) && !design.is_empty() && same(&design) != same(&(self.look.write() + &self.doc.write())) || self.set.wall && !widgets.is_empty() && noon::widget::Board::read(&widgets).text() != self.wall.board.text()
+    }
+    /// Puts on what a preset says. Everything else stays.
+    fn wear(&mut self, n: &mut Notch, id: u16, text: &str) {
+        let (was, now) = (self.set, n.now());
+        let body = preset::lines(text, was.preset_desk);
+        self.set = Settings { preset: id, ..Settings::read(&(was.text() + &body)) };
+        let mut anew = false;
+        if preset::get(&body, "picture").is_some() {
+            let set = self.set;
+            if (set.pic, set.follow) != (was.pic, was.follow) {
+                self.into = None;
+                if set.pic == Pic::Own { if set.follow { self.into = self.deep() } if was.pic != Pic::Own { picture::forget(0) } }
+                (self.look, self.doc) = picture::read(self.pic().any(), &self.doc);
+            }
+            let (s, design) = (self.pic().any(), preset::part(text, "design"));
+            if preset::get(text, "scene") == Some(s.id) && !design.is_empty() {
+                let (l, d) = (Look::read(&design, s), Desk::read(&design));
+                anew = (Look { day: 0.0, ..l }, &d) != (Look { day: 0.0, ..self.look }, &self.doc);
+                if anew { picture::write(s, &l, &d); (self.look, self.doc) = (l, d) }
+            }
+        }
+        let widgets = preset::part(text, "widget");
+        if was.preset_desk && !widgets.is_empty() { let b = noon::widget::Board::read(&widgets); if b.text() != self.wall.board.text() { self.wall.put(b, now) } }
+        let set = self.set;
+        self.settled(n, was, false);
+        // With another background the desktop is on its way already.
+        if anew && set.desk && (set.desk, set.pic, set.motion, set.follow) == (was.desk, was.pic, was.motion, was.follow) { self.show(now) }
+        self.dye.look = true;
+        self.widgets(n);
+        n.again();
+    }
+    /// Moves to a preset. What was changed since the last one was chosen, and not saved, can still be saved after that.
+    fn pick(&mut self, n: &mut Notch, id: u16) { self.go_to(n, id, true) }
+    /// `spare`: whether what was not saved is put aside.
+    fn go_to(&mut self, n: &mut Notch, id: u16, spare: bool) {
+        // The background editor has the last word about the desktop while it is open.
+        if let Some(e) = &self.easel { return e.front() }
+        let from = self.set.preset;
+        let Some(p) = self.sets.shelf().get(id).cloned() else { return };
+        if spare && let Some(old) = self.sets.shelf().get(from).cloned() && self.differs(&old.text) { let text = self.taken(); self.sets.shelf().aside = Some((Why::Left, Preset { text, ..old })); self.sets.keep() }
+        self.wear(n, id, &p.text);
+        n.say("bookmark", if self.set.rtl { format!("פריסט: \u{2068}{}\u{2069}", p.name) } else { format!("Preset: \u{2068}{}\u{2069}", p.name) });
+        if self.prefs.is_none() { self.sets.rest() }
+    }
+    /// What was pressed on the page of the presets.
+    fn presets(&mut self, w: Want, n: &mut Notch) {
+        let (now, on) = (n.now(), self.set.preset);
+        let said = self.prefs.as_ref().map_or(String::new(), |p| p.said().to_string());
+        match w {
+            Want::Preset(id) => return self.pick(n, id),
+            Want::PresetNew => {
+                let text = self.taken();
+                let s = self.sets.shelf();
+                let name = s.free(if self.set.rtl { "פריסט" } else { "Preset" });
+                if let Some(id) = s.add(name, text) { self.set.preset = id; self.set.write(); if let Some(p) = &mut self.prefs { p.rename(id) } }
+            }
+            Want::Named(id) => { let name = preset::name(&said); if !name.is_empty() && let Some(p) = self.sets.shelf().get_mut(id) { p.name = name } }
+            Want::Bin(id) => { self.sets.shelf().drop(id); if on == id { self.set.preset = 0; self.set.write() } }
+            Want::PresetSave => { let text = self.taken(); if let Some(p) = self.sets.shelf().get_mut(on) { p.text = text } }
+            Want::PresetBack => return self.go_to(n, on, false),
+            Want::Restore => if let Some(id) = self.sets.shelf().back() {
+                let text = self.sets.shelf().get(id).map(|p| p.text.clone()).unwrap_or_default();
+                // The one that was deleted while it was on is on again, if nothing changed since then.
+                if id == on { self.wear(n, id, &text) } else if on == 0 && !self.differs(&text) { self.set.preset = id; self.set.write() }
+            },
+            Want::Forgo => self.sets.shelf().aside = None,
+            Want::CodeCopy => { let desk = self.set.preset_desk; if let Some(c) = self.sets.shelf().get(on).map(|p| preset::code(p, desk)) && services::copy(n.feel(), &c, false) { self.sets.say(Told::Copied, "", now + 3.0) } return }
+            Want::CodeAdd => {
+                let pasted = said.trim().is_empty();
+                let words = if pasted { services::pasted(n.feel()).unwrap_or_default() } else { said };
+                match preset::read(&words) {
+                    Ok(p) => if !self.adopt(n, p, now) { return },
+                    Err(e) => return self.sets.say(match e { preset::No::Newer => Told::Newer, _ if pasted => Told::NoCode, _ => Told::Bad }, "", now + 12.0),
+                }
+                if let Some(p) = &mut self.prefs { p.clear() }
+            }
+            _ => return,
+        }
+        self.sets.keep();
+        self.widgets(n);
+    }
+    /// Takes in what came with a code. A preset of the same name becomes this one; how it was can be brought back.
+    fn adopt(&mut self, n: &mut Notch, mut p: Preset, now: f64) -> bool {
+        // What is written on the desktop here, and where the widgets stand, belongs to this computer.
+        if let (Some(scene), design) = (preset::get(&p.text, "scene").map(String::from), preset::part(&p.text, "design")) && !design.is_empty() {
+            let mut d = Desk::read(&design);
+            for e in self.doc.els.iter().filter(|e| e.kind == noon::layout::Kind::Text) { let mut e = e.clone(); e.id = d.next; d.next += 1; d.els.push(e) }
+            let mut b = noon::widget::Board::read(&preset::part(&p.text, "widget"));
+            for w in &mut b.all { let here = self.wall.board.get(w.kind); if here.on && here.big == w.big { w.at = here.at } }
+            let look = design.lines().find(|l| l.starts_with("look ")).map_or(String::new(), |l| format!("{l}\n"));
+            p.text = preset::whole(&p.text, &scene, &(look + &d.write()), &b.text());
+        }
+        let on = self.set.preset;
+        let Some(old) = self.sets.shelf().all.iter().find(|o| o.name == p.name).cloned() else {
+            let ok = self.sets.shelf().add(p.name.clone(), p.text).is_some();
+            self.sets.say(if ok { Told::Added } else { Told::Full }, &p.name, now + 12.0);
+            return ok;
+        };
+        let id = old.id;
+        let was = if id == on { self.taken() } else { old.text.clone() };
+        self.sets.shelf().aside = Some((Why::Over, Preset { text: was, ..old }));
+        if let Some(o) = self.sets.shelf().get_mut(id) { o.text = p.text.clone() }
+        self.sets.say(Told::Changed, &p.name, now + 12.0);
+        if id == on { self.wear(n, id, &p.text) }
+        true
+    }
+    /// What the page of the presets shows.
+    fn look_at_sets(&mut self, n: &Notch) {
+        let (now, set) = (n.now(), self.set);
+        if now > self.sets.until { self.sets.told = Told::Nothing }
+        let here = self.pic().any().id;
+        let changed = self.sets.shelf().get(set.preset).map(|p| p.text.clone()).is_some_and(|t| self.differs(&t));
+        let s = &mut self.shown;
+        if std::mem::take(&mut self.sets.fresh) || (s.here, s.desk, s.on) != (here, set.preset_desk, set.preset) {
+            (s.here, s.desk, s.on) = (here, set.preset_desk, set.preset);
+            let shelf = self.sets.shelf();
+            s.all = shelf.all.iter().map(|p| {
+                let k = Settings::read(&preset::lines(&p.text, false));
+                let pages: Vec<Page> = k.order.all.iter().copied().filter(|p| k.there(*p) && !k.order.hides(*p)).collect();
+                prefs::Card { id: p.id, name: p.name.clone(), pill: k.pill, tuck: k.tuck, pages, scene: Some(preset::get(&p.text, "scene").unwrap_or("")).filter(|_| set.preset_desk).and_then(|s| if s == "windows" { Some(s) } else { scene(s).map(|s| s.id) }).unwrap_or(here).to_string() }
+            }).collect();
+            s.aside = shelf.aside.as_ref().map(|(w, p)| (*w, p.name.clone()));
+            let on = shelf.get(set.preset);
+            s.code = on.map_or(String::new(), |p| preset::code(p, set.preset_desk));
+            s.alone = set.preset_desk && on.is_some_and(|p| preset::get(&p.text, "picture").is_some_and(|w| w != "own" && !noon::scene::SCENES.iter().any(|s| s.id == w)));
+        }
+        (s.changed, s.told, s.about) = (changed, self.sets.told, self.sets.about.clone());
+    }
     /// The settings window, on the page that is needed.
     /// Which screens there are now. The settings are never about one that is gone.
     fn look_around(&mut self) {
@@ -644,10 +804,11 @@ impl App {
     }
     /// Lets the settings window work and does what was pressed there. Returns when it wants to be asked again.
     fn prefs(&mut self, n: &mut Notch) -> Option<f64> {
+        if self.prefs.as_ref()?.page() == prefs::PRESETS { self.look_at_sets(n) } else if self.shown != Default::default() { self.shown = Default::default() }
         let f = self.facts(n);
         let (wants, again) = match self.prefs.as_mut()?.run(&f) { Ok(r) => r, Err(e) => { log(&format!("settings: {e:?}")); self.prefs = None; return None } };
         for w in wants { self.want(w, n) }
-        if self.prefs.is_none() { n.tidy() }
+        if self.prefs.is_none() { self.sets.rest(); self.shown = Default::default(); n.tidy() }
         self.prefs.as_ref().map(|_| again)
     }
     fn want(&mut self, w: Want, n: &mut Notch) {
@@ -772,7 +933,16 @@ impl App {
             Want::Install => if let Ok(me) = std::env::current_exe() { let _ = guest(|| std::process::Command::new(me).arg("--setup").spawn()); },
             Want::Remove => { self.prefs = None; setup::launch(&["--uninstall"]); }
             Want::Quit => win::note(Ev::Quit),
+            Want::PresetDesk => s.preset_desk ^= true,
+            Want::PresetKey => s.preset_key ^= true,
+            Want::Preset(_) | Want::PresetNew | Want::Named(_) | Want::Bin(_) | Want::PresetSave | Want::PresetBack | Want::Restore | Want::Forgo | Want::CodeCopy | Want::CodeAdd => return self.presets(w, n),
+            Want::Rename(_) | Want::CodeLine => {}
         }
+        self.settled(n, was, true);
+    }
+    /// Lets everything follow the settings, that were `was` until now. `show`: what was turned on shows itself.
+    fn settled(&mut self, n: &mut Notch, was: Settings, show: bool) {
+        let now = n.now();
         let set = self.set;
         if set == was { return }
         set.write();
@@ -785,11 +955,11 @@ impl App {
         if (set.water, set.goal, set.money) != (was.water, was.goal, was.money) { self.tally.choose(n, &set) }
         // A page that came opens for a moment.
         let page = if set.shelf && (!was.shelf || set.list != was.list) { Some(Page::Shelf) } else if set.clips && !was.clips { Some(Page::Clips) } else if set.mixer && !was.mixer { Some(Page::Sound) } else if set.cal && (!was.cal || set.week != was.week || set.heb && (!was.heb || set.rests != was.rests)) { Some(Page::Cal) } else if set.todo && !was.todo { Some(Page::Todo) } else if (set.screen, set.gauge) != (was.screen, was.gauge) && (set.screen && !was.screen || set.gauge && !was.gauge) { n.d.kit.used.load = !(set.screen && !was.screen); self.used.choose(n, &set); Some(Page::Used) } else if set.sky && !was.sky { Some(Page::Sky) } else if set.water && (!was.water || set.goal != was.goal) || set.money && !was.money { Some(Page::Tally) } else if set.prompt && !was.prompt { Some(Page::Read) } else if set.tiles != was.tiles { Some(Page::Home) } else { None };
-        if let Some(p) = page { n.size_up(); n.m.visit(p, false, now); n.m.leave(now + 3.2); n.again() }
+        if let Some(p) = page.filter(|_| show) { n.size_up(); n.m.visit(p, false, now); n.m.leave(now + 3.2); n.again() }
         // Turning a moment on shows what it looks like, and where.
         let on = |a: bool, b: bool| a && !b;
-        let show = if on(set.meet, was.meet) { Some(Hud::Meet) } else if on(set.mind, was.mind) { Some(Hud::Mind) } else if on(set.wet, was.wet) { Some(Hud::Wet) } else if on(set.eve, was.eve) { Some(Hud::Eve) } else if set.breaks > 0 && set.breaks != was.breaks { Some(Hud::Tired) } else if on(set.drink, was.drink) { Some(Hud::Drink) } else if on(set.volume, was.volume) || set.stay != was.stay { Some(Hud::Volume) } else if on(set.toasts, was.toasts) || set.toasts && set.veil != was.veil { Some(Hud::Toast) } else if on(set.blue, was.blue) { Some(Hud::Blue) } else if on(set.light, was.light) { Some(Hud::Light) } else if on(set.mic, was.mic) { Some(Hud::Mic) } else if on(set.uses, was.uses) { Some(Hud::Using) } else if on(set.lang, was.lang) { Some(Hud::Lang) } else if on(set.caps, was.caps) { Some(Hud::Caps) } else if on(set.num, was.num) { Some(Hud::Num) } else if on(set.power, was.power) { Some(if n.d.battery.is_some_and(|b| b.1) { Hud::Charge } else { Hud::Unplugged }) } else { None };
-        if let Some(h) = show { n.example(h) }
+        let example = if on(set.meet, was.meet) { Some(Hud::Meet) } else if on(set.mind, was.mind) { Some(Hud::Mind) } else if on(set.wet, was.wet) { Some(Hud::Wet) } else if on(set.eve, was.eve) { Some(Hud::Eve) } else if set.breaks > 0 && set.breaks != was.breaks { Some(Hud::Tired) } else if on(set.drink, was.drink) { Some(Hud::Drink) } else if on(set.volume, was.volume) || set.stay != was.stay { Some(Hud::Volume) } else if on(set.toasts, was.toasts) || set.toasts && set.veil != was.veil { Some(Hud::Toast) } else if on(set.blue, was.blue) { Some(Hud::Blue) } else if on(set.light, was.light) { Some(Hud::Light) } else if on(set.mic, was.mic) { Some(Hud::Mic) } else if on(set.uses, was.uses) { Some(Hud::Using) } else if on(set.lang, was.lang) { Some(Hud::Lang) } else if on(set.caps, was.caps) { Some(Hud::Caps) } else if on(set.num, was.num) { Some(Hud::Num) } else if on(set.power, was.power) { Some(if n.d.battery.is_some_and(|b| b.1) { Hud::Charge } else { Hud::Unplugged }) } else { None };
+        if let Some(h) = example.filter(|_| show) { n.example(h) }
         if set.card != was.card {
             CARD.store(set.card, std::sync::atomic::Ordering::Relaxed);
             n.rebuild();
@@ -888,7 +1058,7 @@ pub fn start() -> Result<()> {
     let mut n = Notch::new(set.manner(), plain)?;
     let into = own::followed().filter(|_| set.follow && set.pic == Pic::Own).map(|f| f.0);
     let (look, doc) = picture::read(into.unwrap_or(set.pic.any()), &Desk::default());
-    let mut app = App { set, doc, look, writers: vec![], find: None, hushing: false, easel: None, shots: Shots::default(), tools: Tools::default(), day: Day::default(), used: Used::default(), tally: Tally::default(), sure: 0.0, saved: 0.0, seek: Seek::default(), aim: Aim::default(), pad: Write::default(), read: Read::default(), peer: Peer::default(), wall: Wall::new(), dye: Dye { look: true, ..Default::default() }, idle: Idle::default(), sides: Sides::read(), aimed: 0, seen: vec![], why: None, job: None, retry: None, shows: None, redone: false, into, making: None, began: 0.0, cannot: String::new(), layer: None, tried: vec![], minute: (99, 99), plain, frames: vec![], prefs: None, key: Default::default(), here, ask: None, leaving: false, watch: if has("--back-by-hand").is_some() { Watch::but_not_this() } else { Watch::default() }, games: game::notes(), bye: None, lost: -99.0, rest: None, looked: 0.0 };
+    let mut app = App { set, doc, look, sets: Sets::new(), shown: Default::default(), writers: vec![], find: None, hushing: false, easel: None, shots: Shots::default(), tools: Tools::default(), day: Day::default(), used: Used::default(), tally: Tally::default(), sure: 0.0, saved: 0.0, seek: Seek::default(), aim: Aim::default(), pad: Write::default(), read: Read::default(), peer: Peer::default(), wall: Wall::new(), dye: Dye { look: true, ..Default::default() }, idle: Idle::default(), sides: Sides::read(), aimed: 0, seen: vec![], why: None, job: None, retry: None, shows: None, redone: false, into, making: None, began: 0.0, cannot: String::new(), layer: None, tried: vec![], minute: (99, 99), plain, frames: vec![], prefs: None, key: Default::default(), here, ask: None, leaving: false, watch: if has("--back-by-hand").is_some() { Watch::but_not_this() } else { Watch::default() }, games: game::notes(), bye: None, lost: -99.0, rest: None, looked: 0.0 };
     n.listen(app.set.shots || app.set.clips, app.set.shot_key);
     // Coming back from a game or an update is not a new start of Windows.
     app.tools.begin(&mut n, &set, has("--wait").is_none());
@@ -957,6 +1127,8 @@ pub fn start() -> Result<()> {
                     Ev::Tool(crate::view::Act::Connect(p)) => { n.shut(); app.settings(Some(if *p == Page::Cal { prefs::DAY } else { prefs::TODO })) }
                     Ev::Hotkey(win::KEY_EDIT) => app.edit(n, None),
                     Ev::Hotkey(win::KEY_GAME) => app.play(n, 0),
+                    Ev::Hotkey(win::KEY_NEXT) => { let id = app.sets.shelf().next(app.set.preset); if let Some(id) = id { app.pick(n, id) } }
+                    Ev::Preset(id) => app.pick(n, *id),
                     Ev::Update => if app.update(n) { win::note(Ev::Quit); again = Some(0.0) },
                     Ev::Screen => { app.dye.look = true; if app.key() != app.key { log("the screen changed"); app.main_layer(now); let (screen, unit) = App::screen(); if let Some(e) = &mut app.easel && let Err(e) = e.fit(screen, unit) { log(&format!("backgrounds: {e:?}")) } if let Some(p) = &mut app.prefs { p.again() } } app.sides(now, false); if app.prefs.is_some() || app.easel.is_some() { app.look_around() } }
                     // Not at any price: should Windows keep asking, once in ten seconds is enough.

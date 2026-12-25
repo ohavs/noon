@@ -63,6 +63,7 @@ mod second;
 mod screens;
 #[cfg(windows)]
 mod seek;
+mod sets;
 #[cfg(windows)]
 mod services;
 #[cfg(windows)]

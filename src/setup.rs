@@ -145,7 +145,7 @@ pub fn uninstall(settings: bool) -> std::result::Result<(), String> {
     if let Some(p) = local() { for d in ["shots", "copies"] { let _ = std::fs::remove_dir_all(p.join("Noon").join(d)); } for f in ["shelf.txt", "meetings.bin", "screen.bin", "money.bin", "teleprompter.bin", "water.txt", "weather.txt", "pictures/depth.bin"] { let _ = std::fs::remove_file(p.join("Noon").join(f)); } }
     if settings && let Some(p) = local() {
         let p = p.join("Noon");
-        for f in ["settings.txt", "settings.new", "desk.txt", "desk.new", "games.txt", "games.new", "messages.txt", "messages.new", "calendars.bin", "calendars.new", "tasks.txt", "tasks.new", "city.txt", "city.new", "report.txt", "report.new", "log.txt"] { let _ = std::fs::remove_file(p.join(f)); }
+        for f in ["settings.txt", "settings.new", "desk.txt", "desk.new", "games.txt", "games.new", "messages.txt", "messages.new", "calendars.bin", "calendars.new", "tasks.txt", "tasks.new", "city.txt", "city.new", "presets.txt", "presets.new", "widgets.txt", "widgets.new", "colours.txt", "colours.new", "report.txt", "report.new", "log.txt"] { let _ = std::fs::remove_file(p.join(f)); }
         crate::picture::remove(&p);
         let _ = std::fs::remove_dir(&p);
     }
