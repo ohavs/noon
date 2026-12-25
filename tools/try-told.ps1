@@ -29,6 +29,10 @@ Allow 'Allow'
 (Start-Process $Exe '--install', '--quiet' -PassThru -Wait).ExitCode | Out-Null
 $run = Start-Process $noon '--startup' -PassThru; Start-Sleep 10; Note 'Resting, listening' (Mem $run.Id)
 
+# On a new computer nobody has told anything yet. Only here, then: it looks once for those who do, and not without end.
+Start-Process $noon; Start-Sleep 3; Page 'messages'; Pref 63 230; Start-Sleep 2; Shot '9-nobody'; Keys 0x1B; Start-Sleep 14; Rested 'Processor when nobody told anything and only here is on'
+Start-Process $noon; Start-Sleep 2; Page 'messages'; Pref 63 230; Start-Sleep 1; Keys 0x1B; Point $mid 700; Start-Sleep 2
+
 # One message, and a click on it that opens the program that wrote.
 Toast 'נועה לוי' 'הגעתי מוקדם, אני בבית הקפה למטה. לקחת לך משהו או לחכות שתרד?'; Comes 'A message' '9-message'
 $had = @(Get-Process powershell -ErrorAction SilentlyContinue).Count; Point ($mid + 60) 40; Start-Sleep -Milliseconds 300; Click; Point $mid 700
@@ -54,7 +58,7 @@ foreach ($k in 'microphone', 'webcam') { Set-ItemProperty "$asked\$k\$who" LastU
 if (Dark ($mid + 72) 1) { $bad += 'the dot stayed'; Shot '9-dot-stayed'; Get-ItemProperty "$asked\webcam\$who", "$asked\microphone\$who" | Format-List LastUsed*; Start-Sleep 4; Shot '9-dot-stayed-later' }; foreach ($k in 'microphone', 'webcam') { Remove-Item "$asked\$k\$who" -Recurse }
 # This machine has no microphone, and its screen has no brightness: the island says so.
 Keys 0x11, 0x12, 0x4D; Alert 'microphone'; Goes 'the microphone' 6
-Point $mid 1; [U]::keybd_event(0x11, 0, 0, 0); [U]::mouse_event(0x800, 0, 0, 120, 0); Start-Sleep -Milliseconds 60; [U]::keybd_event(0x11, 0, 2, 0); Point $mid 700; Alert 'brightness'; Goes 'the brightness' 6
+Point $mid 1; [U]::keybd_event(0x11, 0, 0, 0); Start-Sleep -Milliseconds 120; [U]::mouse_event(0x800, 0, 0, 120, 0); Start-Sleep -Milliseconds 60; [U]::keybd_event(0x11, 0, 2, 0); Point $mid 700; Alert 'brightness'; Goes 'the brightness' 6
 
 # Windows' own window for messages: off only while the island shows them.
 Start-Process $noon; Start-Sleep 3; Page 'messages'; Shot '9-page'; Pref 63 230; Start-Sleep 3; Shot '9-page-only-here'

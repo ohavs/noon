@@ -255,7 +255,8 @@ struct App {
     set: Settings, doc: Desk, look: Look, layer: Option<Layer>, tried: Vec<(Way, String)>, minute: (u16, u16), plain: bool, frames: Vec<f32>, prefs: Option<Prefs>,
     key: (i32, i32, u32, String), here: Option<Home>, ask: Option<std::sync::mpsc::Sender<()>>, leaving: bool,
     /// The programs that send messages, how to learn who they are, and whether Windows' own window for them is off now.
-    writers: Vec<(String, String)>, find: Option<std::sync::mpsc::Receiver<Vec<(String, String)>>>, hushing: bool,
+    writers: Vec<(String, String)>, find: Option<std::sync::mpsc::Receiver<Vec<(String, String)>>>, hushing: bool, /// Who tells was looked for since that is on.
+    sought: bool,
     /// The background editor, and screenshots.
     easel: Option<Easel>, shots: Shots, tools: Tools, day: Day, used: Used, tally: Tally,
     /// Until when a second click deletes the expenses, and whether they were just put in a file.
@@ -602,7 +603,9 @@ impl App {
         let new = std::mem::take(&mut n.wrote);
         let on = !end && self.set.toasts && self.set.hush && crate::ears::ACCESS.load(std::sync::atomic::Ordering::Relaxed) == 1;
         if new.is_empty() && on == self.hushing && !n.turned { return }
-        if on && self.writers.is_empty() { self.writers() }
+        // Once is enough: on a new computer nobody has told anything yet, and what tells for the first time comes with its message.
+        if on && self.writers.is_empty() && !self.sought { self.writers() }
+        self.sought = on;
         (self.hushing, n.turned) = (on, false);
         let was = n.choice.clone();
         let mut keep = vec![];
@@ -1058,7 +1061,7 @@ pub fn start() -> Result<()> {
     let mut n = Notch::new(set.manner(), plain)?;
     let into = own::followed().filter(|_| set.follow && set.pic == Pic::Own).map(|f| f.0);
     let (look, doc) = picture::read(into.unwrap_or(set.pic.any()), &Desk::default());
-    let mut app = App { set, doc, look, sets: Sets::new(), shown: Default::default(), writers: vec![], find: None, hushing: false, easel: None, shots: Shots::default(), tools: Tools::default(), day: Day::default(), used: Used::default(), tally: Tally::default(), sure: 0.0, saved: 0.0, seek: Seek::default(), aim: Aim::default(), pad: Write::default(), read: Read::default(), peer: Peer::default(), wall: Wall::new(), dye: Dye { look: true, ..Default::default() }, idle: Idle::default(), sides: Sides::read(), aimed: 0, seen: vec![], why: None, job: None, retry: None, shows: None, redone: false, into, making: None, began: 0.0, cannot: String::new(), layer: None, tried: vec![], minute: (99, 99), plain, frames: vec![], prefs: None, key: Default::default(), here, ask: None, leaving: false, watch: if has("--back-by-hand").is_some() { Watch::but_not_this() } else { Watch::default() }, games: game::notes(), bye: None, lost: -99.0, rest: None, looked: 0.0 };
+    let mut app = App { set, doc, look, sets: Sets::new(), shown: Default::default(), writers: vec![], find: None, hushing: false, sought: false, easel: None, shots: Shots::default(), tools: Tools::default(), day: Day::default(), used: Used::default(), tally: Tally::default(), sure: 0.0, saved: 0.0, seek: Seek::default(), aim: Aim::default(), pad: Write::default(), read: Read::default(), peer: Peer::default(), wall: Wall::new(), dye: Dye { look: true, ..Default::default() }, idle: Idle::default(), sides: Sides::read(), aimed: 0, seen: vec![], why: None, job: None, retry: None, shows: None, redone: false, into, making: None, began: 0.0, cannot: String::new(), layer: None, tried: vec![], minute: (99, 99), plain, frames: vec![], prefs: None, key: Default::default(), here, ask: None, leaving: false, watch: if has("--back-by-hand").is_some() { Watch::but_not_this() } else { Watch::default() }, games: game::notes(), bye: None, lost: -99.0, rest: None, looked: 0.0 };
     n.listen(app.set.shots || app.set.clips, app.set.shot_key);
     // Coming back from a game or an update is not a new start of Windows.
     app.tools.begin(&mut n, &set, has("--wait").is_none());
