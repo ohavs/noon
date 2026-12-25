@@ -41,7 +41,7 @@ Note 'With the settings open' (Mem $run.Id); Keys 0x1B; Start-Sleep 1
 Point $mid 1; Start-Sleep 2; Shot 'g-home'; At ($mid + 168) 25; Start-Sleep 2; Shot 'g-month'; Note 'With the calendar open' (Mem $run.Id)
 # The next feast is a press away, and the week is of today again.
 At ($mid - 285) 310; Start-Sleep 2; Shot 'g-feast'; At ($mid - 340) 25; Start-Sleep 2; Shot 'g-week'
-At ($mid - 352) 25; Start-Sleep 4; if (!(Dark ($mid + 48) 200)) { $bad += 'it closed when the month came back' }; At ($mid + 146) 25; Start-Sleep 2; Shot 'g-weather'; $c = (Get-Process -Id $run.Id).CPU; Start-Sleep 5; Note 'Processor with the weather open' ('{0:N1}% of one core' -f (((Get-Process -Id $run.Id).CPU - $c) / 5 * 100))
+At ($mid - 352) 25; Start-Sleep 4; if (!(Dark ($mid + 48) 200)) { $bad += 'it closed when the month came back' }; At ($mid + 146) 25; Start-Sleep 2; Shot 'g-weather'; Note 'Processor with the weather open' ('{0:N2}% of one core' -f [U]::Busy($run, 5))
 Point $mid 700; Start-Sleep 1
 
 # A task from anywhere: the shortcut, free words, Enter, and the keyboard goes back.
@@ -70,9 +70,9 @@ if ($run.HasExited) { $bad += "it ended by itself, code $($run.ExitCode)" }
 [U]::Animations($true); $server.Kill(); $run = Start-Process $noon '--startup' -PassThru; Start-Sleep 14; Note 'Resting after a new start' (Mem $run.Id)
 Point $mid 1; Start-Sleep 2; Shot 'g-again'
 # With the animations of Windows on, as nearly everybody has them, the sky of the weather lives.
-At ($mid + 168) 25; Start-Sleep 2; At ($mid + 146) 25; Start-Sleep 3; Shot 'g-living'; $c = (Get-Process -Id $run.Id).CPU; Start-Sleep 5; Note 'Processor with a living sky' ('{0:N1}% of one core' -f (((Get-Process -Id $run.Id).CPU - $c) / 5 * 100))
+At ($mid + 168) 25; Start-Sleep 2; At ($mid + 146) 25; Start-Sleep 3; Shot 'g-living'; Note 'Processor with a living sky' ('{0:N2}% of one core' -f [U]::Busy($run, 5))
 $c = Changes ($mid - 300) 4 600 270 60; Note 'The sky changed in 60 pictures' "$c times"; if ($c -lt 5) { $bad += 'the sky does not live' }
-Point $mid 700; Start-Sleep 4; $c = (Get-Process -Id $run.Id).CPU; Start-Sleep 10; Note 'And when the mouse has left' ('{0:N2}% of one core' -f (((Get-Process -Id $run.Id).CPU - $c) / 10 * 100)); [U]::Animations($false)
+Point $mid 700; Start-Sleep 4; Note 'And when the mouse has left' ('{0:N2}% of one core' -f [U]::Busy($run, 10)); [U]::Animations($false)
 Copy-Item "$data\log.txt" "$Out/day-log.txt"; Get-Content "$data\log.txt"; Get-Content "$Out/calendar.txt"
 if (Select-String 'private-try|google.com/calendar' "$data\log.txt" -Quiet) { $bad += 'the link of a calendar is in the log' }
 Start-Process $noon '--uninstall', '--quiet' -Wait

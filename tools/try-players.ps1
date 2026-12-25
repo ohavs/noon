@@ -25,7 +25,7 @@ Begin 'First' 'אור ראשון' "$Out\warm.png"; Await 'The first plays after'
 foreach ($f in Get-ChildItem "$Out\play-*-error.txt") { $bad += "a player: $(Get-Content $f)" }
 $music = ($mid + 236), 25
 Point $mid 1; Start-Sleep 1; At @music; Start-Sleep -Milliseconds 300; Point $mid 90; Start-Sleep 1; Shot 'm-one'; Note 'One that plays, on the page' (Mem $run.Id)
-Begin 'Second' 'Second song' "$Out\cold.png"; Await 'The second plays after' 25 { Plays 'Second' }; Start-Sleep 2; Shot 'm-two'; Note 'Two that play, on the page' (Mem $run.Id); $c = (Get-Process -Id $run.Id).CPU; Start-Sleep 5; Note 'Processor with the page of the music open' ('{0:N1}% of one core' -f (((Get-Process -Id $run.Id).CPU - $c) / 5 * 100))
+Begin 'Second' 'Second song' "$Out\cold.png"; Await 'The second plays after' 25 { Plays 'Second' }; Start-Sleep 2; Shot 'm-two'; Note 'Two that play, on the page' (Mem $run.Id); Note 'Processor with the page of the music open' ('{0:N2}% of one core' -f [U]::Busy($run, 5))
 # Only what moves is drawn again. What stands still must not twinkle: the row of signs, the picture and the name of the song.
 $c = Changes ($mid - 215) 4 430 112 60; Note 'What stands still changed in 60 pictures' "$c times"; if ($c -gt 1) { $bad += 'what stands still on the page of the music twinkles' }
 $c = Changes ($mid - 215) 4 430 270 60; Note 'With what moves' "$c times"; if ($c -lt 15) { $bad += 'nothing moves on the page of the music' }
@@ -44,7 +44,7 @@ Point $mid 1; Start-Sleep 1; At @music; Start-Sleep -Milliseconds 300; Point $mi
 $one = ($mid + 160), 353; $two = ($mid - 160), 353; $stop = ($mid - 155), 206
 $quiet = if ($still -eq 'First') { 'Second' } else { 'First' }
 At @one; Start-Sleep 1; At @stop; Await 'Only one plays after' 6 { (Plays $quiet) -and !(Plays $still) }; Note 'Then' (State); Start-Sleep 1; Shot 'm-only'
-$c = $run.TotalProcessorTime; Start-Sleep 5; $run.Refresh(); Note 'Processor while the cassette turns' ('{0:N1}% of one core' -f (($run.TotalProcessorTime - $c).TotalSeconds / 5 * 100))
+Note 'Processor while the cassette turns' ('{0:N2}% of one core' -f [U]::Busy($run, 5))
 
 # One of them ends: its button goes, and the page is as low as before.
 $play[$quiet].Kill(); Start-Sleep 3; Shot 'm-left'; if (Dark $mid 380) { $bad += 'the buttons stayed for one alone' }

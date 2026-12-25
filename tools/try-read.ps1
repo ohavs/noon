@@ -29,7 +29,7 @@ At ($mid + 75) 182; Shot 'w-words'; Note 'With the page open' (Mem $run.Id)
 if (!(Dark $mid 240)) { $bad += 'it is not open' }
 # It goes with the mouse elsewhere, and a click there does not close it.
 Keys 0x11, 0x12, 0x52; At 300 700; Start-Sleep 1; $n = Changes 1500; Note 'Goes' $n; if ($n -lt 60) { $bad += 'the words do not go' }; Shot 'w-goes'
-$cpu = (Get-Process -Id $run.Id).CPU; Start-Sleep 6; Note 'Processor while it goes' ('{0:N1}% of one core' -f (((Get-Process -Id $run.Id).CPU - $cpu) / 6 * 100)); Note 'While it goes' (Mem $run.Id)
+Note 'Processor while it goes' ('{0:N2}% of one core' -f [U]::Busy($run, 6)); Note 'While it goes' (Mem $run.Id)
 # Nor does a program over the whole screen.
 $full = Start-Process powershell.exe '-NoProfile', '-Command', "Add-Type -AssemblyName System.Windows.Forms; `$f = New-Object System.Windows.Forms.Form; `$f.FormBorderStyle = 'None'; `$f.WindowState = 'Maximized'; `$f.BackColor = 'SteelBlue'; `$t = New-Object System.Windows.Forms.Timer; `$t.Interval = 6000; `$t.Add_Tick({ `$f.Close() }); `$t.Start(); `$f.Add_Shown({ `$f.Activate() }); [System.Windows.Forms.Application]::Run(`$f)" -WindowStyle Hidden -PassThru
 # It can take its time to come. Only once it is there is there something to look at, and only once it is gone does the check go on.

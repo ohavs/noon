@@ -26,6 +26,17 @@ public class U {
   public static string What(IntPtr h) { var c = new System.Text.StringBuilder(200); var t = new System.Text.StringBuilder(200); GetClassName(h, c, 200); GetWindowText(h, t, 200); return c + " '" + t + "' " + GetWindowLong(h, -20).ToString("x") + " " + h; }
   [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int t, bool r);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr LoadKeyboardLayout(string id, uint f);
+  [DllImport("kernel32.dll")] static extern bool QueryProcessCycleTime(IntPtr p, out ulong c);
+  [DllImport("kernel32.dll")] static extern bool QueryThreadCycleTime(IntPtr t, out ulong c);
+  [DllImport("kernel32.dll")] static extern IntPtr GetCurrentThread();
+  static double each;
+  // What a process takes of one core, in per cent, counted in cycles. The times that Windows gives are only samples, 64 in a second: short work between two of them is not seen, or counts too much.
+  public static double Busy(System.Diagnostics.Process p, double seconds) {
+    ulong a, b; var t = System.Diagnostics.Stopwatch.StartNew();
+    for (int i = 0; i < 5 && each == 0 || i > 0 && i < 5; i++) { QueryThreadCycleTime(GetCurrentThread(), out a); t.Restart(); while (t.Elapsed.TotalSeconds < 0.08) { } QueryThreadCycleTime(GetCurrentThread(), out b); each = Math.Max(each, (b - a) / t.Elapsed.TotalSeconds); }
+    QueryProcessCycleTime(p.Handle, out a); t.Restart(); System.Threading.Thread.Sleep((int)(seconds * 1000)); QueryProcessCycleTime(p.Handle, out b);
+    return (b - a) / t.Elapsed.TotalSeconds / each * 100;
+  }
 }
 '@
 # Pictures of one place in a row: how many differ from the one before.

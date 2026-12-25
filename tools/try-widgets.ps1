@@ -35,7 +35,7 @@ function Await($what, $seconds, [scriptblock]$is) {
 function Count { [W]::All().Count }
 function Where-They($name) { "$name $(([W]::All() | ForEach-Object { $_ -join ',' }) -join ' | ')" | Tee-Object "$Out/widgets.txt" -Append }
 function At($x, $y) { Point $x $y; Start-Sleep -Milliseconds 250; Click }
-function Cpu($what, $seconds) { $a = (Get-Process -Id $run.Id).CPU; Start-Sleep $seconds; Note $what ('{0:N2}% of one core' -f (((Get-Process -Id $run.Id).CPU - $a) / $seconds * 100)) }
+function Cpu($what, $seconds) { Note $what ('{0:N3}% of one core' -f [U]::Busy($run, $seconds)) }
 function Kept($line) { [bool](Select-String $line "$data\widgets.txt" -Quiet -ErrorAction SilentlyContinue) }
 
 (Start-Process $Exe '--install', '--quiet' -PassThru -Wait).ExitCode | Out-Null
