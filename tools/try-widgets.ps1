@@ -70,7 +70,7 @@ Keys 0x5B, 0x44; Start-Sleep 1; At $mid 500; Start-Sleep 1; if ((Count) -ne 4 -o
 $film = Start-Process 'notepad.exe' -PassThru; Start-Sleep 3; $h = [U]::GetForegroundWindow(); [U]::MoveWindow($h, 700, 500, 1200, 520, $true) | Out-Null; Start-Sleep 1; Shot 'w-under'; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 1
 
 # At rest, and while the mouse goes over them.
-Start-Sleep 22; Note 'Resting with four' (Mem $run.Id); Cpu 'Processor at rest' 8
+Start-Sleep 22; Note 'Resting with four' (Mem $run.Id); Cpu 'Processor at rest' 8; Cpu 'A whole minute at rest, the clock and four widgets with it' 60
 $cpu = (Get-Process -Id $run.Id).CPU; foreach ($i in 1..250) { Point ([int](1300 + 280 * [Math]::Sin($i / 9))) ([int]($sky[1] + 40 + $i % 80)); Start-Sleep -Milliseconds 8 }
 Note 'Processor while the mouse goes over them' ('{0:N2} s in 4 s' -f ((Get-Process -Id $run.Id).CPU - $cpu)); Point $mid 500
 

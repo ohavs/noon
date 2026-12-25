@@ -25,7 +25,7 @@ Begin 'First' 'אור ראשון' "$Out\warm.png"; Await 'The first plays after'
 foreach ($f in Get-ChildItem "$Out\play-*-error.txt") { $bad += "a player: $(Get-Content $f)" }
 $music = ($mid + 236), 25
 Point $mid 1; Start-Sleep 1; At @music; Start-Sleep -Milliseconds 300; Point $mid 90; Start-Sleep 1; Shot 'm-one'; Note 'One that plays, on the page' (Mem $run.Id)
-Begin 'Second' 'Second song' "$Out\cold.png"; Await 'The second plays after' 25 { Plays 'Second' }; Start-Sleep 2; Shot 'm-two'; Note 'Two that play, on the page' (Mem $run.Id)
+Begin 'Second' 'Second song' "$Out\cold.png"; Await 'The second plays after' 25 { Plays 'Second' }; Start-Sleep 2; Shot 'm-two'; Note 'Two that play, on the page' (Mem $run.Id); $c = (Get-Process -Id $run.Id).CPU; Start-Sleep 5; Note 'Processor with the page of the music open' ('{0:N1}% of one core' -f (((Get-Process -Id $run.Id).CPU - $c) / 5 * 100))
 
 # Each has a button of its own: the big button stops the one that is shown, and only that one.
 $one = ($mid + 112), 321; $two = ($mid - 112), 321; $stop = ($mid - 84), 181

@@ -225,19 +225,27 @@ impl Canvas {
             Ok(Screen::Layered { out: g.target(w, h)?, cpu, dc, bits: bits.cast(), _bmp: bmp })
         }
     }
-    pub fn show(&self, g: &mut Gfx, paint: impl FnOnce(&mut Gfx)) -> Result<()> {
+    pub fn show(&self, g: &mut Gfx, paint: impl FnOnce(&mut Gfx)) -> Result<()> { self.show_part(g, None, paint) }
+    /// Only this part of it, in whole pixels: left, top, right, bottom. The rest has to be the same in the last two pictures, because they take turns.
+    pub fn show_part(&self, g: &mut Gfx, part: Option<[i32; 4]>, paint: impl FnOnce(&mut Gfx)) -> Result<()> {
         unsafe {
             g.dc.SetTarget(match &self.screen { Screen::Composed { back, .. } => back, Screen::Layered { out, .. } => out });
             g.dc.BeginDraw();
             g.set(shift(0.0, 0.0));
+            if let Some(p) = part { g.whole(p) }
             g.dc.Clear(None);
             paint(g);
+            if part.is_some() { g.pop() }
             let done = g.dc.EndDraw(None, None);
             g.dc.SetTarget(None);
             done?;
             match &self.screen {
                 Screen::Composed { swap, _dcomp: (dcomp, ..), .. } => {
-                    swap.Present(1, DXGI_PRESENT(0)).ok()?;
+                    let mut r = part.map(|[left, top, right, bottom]| RECT { left, top, right, bottom });
+                    match &mut r {
+                        Some(r) => swap.Present1(1, DXGI_PRESENT(0), &DXGI_PRESENT_PARAMETERS { DirtyRectsCount: 1, pDirtyRects: r, ..Default::default() }).ok()?,
+                        None => swap.Present(1, DXGI_PRESENT(0)).ok()?,
+                    }
                     if let Some((x, y)) = self.to.take() { SetWindowPos(self.hwnd, None, x, y, self.w as i32, self.h as i32, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW)?; dcomp.Commit()?; }
                 }
                 Screen::Layered { out, cpu, dc, bits, .. } => {
@@ -312,15 +320,17 @@ impl Stage {
         let inner = g.target(w, h)?;
         Ok(Self { g, c, inner })
     }
-    fn draw(&mut self, m: &Model, d: &Data, now: f64, scale: f32, hits: &mut Vec<Hit>) -> Result<()> {
+    fn draw(&mut self, m: &Model, d: &Data, now: f64, scale: f32, hits: &mut Vec<Hit>, part: Option<[i32; 4]>) -> Result<()> {
         unsafe {
             self.g.dc.SetTarget(&self.inner);
             self.g.dc.BeginDraw();
+            if let Some(p) = part { self.g.whole(p) }
             view::content(&mut self.g, m, d, now, scale, hits);
+            if part.is_some() { self.g.pop() }
             self.g.dc.EndDraw(None, None)?;
         }
         let inner = &self.inner;
-        self.c.show(&mut self.g, |g| view::compose(g, m, d, inner, scale, (0.0, 0.0)))
+        self.c.show_part(&mut self.g, part, |g| view::compose(g, m, d, inner, scale, (0.0, 0.0), part))
     }
 }
 
@@ -364,6 +374,8 @@ pub struct Notch {
     /// What came back for the pages that can be left out; files can be dropped here; something is being dragged now; the shortcut of the copies; Escape is ours for now; who had the keyboard before us.
     pub kits: Vec<crate::tools::Mail>, pub days: Vec<crate::day::Mail>, pub loads: Vec<crate::load::Mail>, pub finds: Vec<crate::scout::Mail>, pub peers: Vec<crate::peer::Mail>, near: Option<bool>, secret: bool, again: Option<(POINT, f64)>, takes: bool, strip: bool, key_clips: bool, pub clips_free: bool, key_task: bool, pub task_free: bool, keys: [bool; KEYS.len()], pub keys_free: [bool; KEYS.len()], esc: bool, before: isize,
     rest_at: Option<f64>, trim_at: Option<f64>, pub card: String, lamps: f64, above: f64, pub woke: Vec<f32>, pub drew: Vec<f32>,
+    /// How many pictures in a row were drawn whole with nothing changed, and since when.
+    whole: (u8, f64),
 }
 
 enum Pace { Full, Easy, Until(f64), Sleep }
@@ -405,7 +417,7 @@ impl Notch {
             hears: Ears::default(), sound: None, deaf: 0.0, unseen: 0.0, lights: Light::default(), choice: Default::default(), wrote: vec![], turned: false, pressed: None, waits: false, copied_at: None, songs: 0.0, told: None, bright: None, calm_until: 0.0, key_mic: false, mic_free: true,
             lent: false, ears: false, key: false, free: true, mail: vec![],
             kits: vec![], days: vec![], loads: vec![], finds: vec![], peers: vec![], near: None, again: None, takes: false, strip: false, key_clips: false, clips_free: true, key_task: false, task_free: true, keys: [false; KEYS.len()], secret: false, keys_free: [true; KEYS.len()], esc: false, before: 0,
-            rest_at: None, trim_at: Some(3.0), card: String::new(), lamps: 0.0, above: 0.0, woke: vec![], drew: vec![],
+            rest_at: None, trim_at: Some(3.0), card: String::new(), lamps: 0.0, above: 0.0, woke: vec![], drew: vec![], whole: (0, 0.0),
         };
         n.behave(how);
         // It starts out of the way, without a flight there.
@@ -1176,6 +1188,7 @@ impl Notch {
     fn frame(&mut self) -> Result<()> {
         let now = self.now();
         let step = (now - self.last).min(0.05) as f32;
+        let changed = self.dirty;
         self.gap = (self.dirty && self.seen).then_some((now - self.last) as f32 * 1000.0);
         self.last = now;
         let mut moving = self.m.tick(now, step);
@@ -1221,13 +1234,17 @@ impl Notch {
             // Out of the way and asleep: the line is all there is, no need to wake the card for a flight nobody sees.
             if out { self.m.settle(); self.dirty = false; return self.draw_line() }
             self.wake()?;
+            self.whole = (0, now);
         }
         // Nothing of ours stays above a film or a game, not even an empty window.
         let show = !(self.m.hidden && !moving);
         let s = self.stage.as_mut().unwrap();
         if show != self.shown { self.shown = show; unsafe { let _ = ShowWindow(s.c.hwnd, if show { SW_SHOWNA } else { SW_HIDE }); } }
         let from = Instant::now();
-        s.draw(&self.m, &self.d, self.last, self.scale, &mut self.hits)?;
+        // Twice the whole, for the two pictures that take turns, and then only what moves. Once a second the whole again, should anything else have changed.
+        if changed || moving || now - self.whole.1 > 1.0 { self.whole = (0, now) }
+        let part = if self.whole.0 < 2 { self.whole.0 += 1; None } else { view::moves(&self.m, self.scale) };
+        s.draw(&self.m, &self.d, self.last, self.scale, &mut self.hits, part)?;
         if self.drew.len() < 2000 { self.drew.push(from.elapsed().as_secs_f32() * 1000.0) }
         // The line made by hand leaves once this one is surely there.
         if self.seen && self.line_on { self.line_on = false; unsafe { let _ = ShowWindow(self.line, SW_HIDE); } }

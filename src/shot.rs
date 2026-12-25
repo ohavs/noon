@@ -291,7 +291,7 @@ pub fn run(dir: &str, scale: f32, after: Option<f64>, only: &str) -> Result<()> 
             g.dc.SetTarget(&out);
             g.dc.BeginDraw();
             g.dc.Clear(None);
-            view::compose(&mut g, &m, &d, &inner, scale, (0.0, 0.0));
+            view::compose(&mut g, &m, &d, &inner, scale, (0.0, 0.0), None);
             g.dc.EndDraw(None, None)?;
         }
         save(&g, &out, w, h, &format!("{dir}/{file}.bmp"))?;

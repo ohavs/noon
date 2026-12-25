@@ -716,6 +716,14 @@ impl Gfx {
     /// From here on only what lies in this box is drawn, until `pop`.
     pub fn push(&self, x: f32, y: f32, w: f32, h: f32) { unsafe { self.dc.PushAxisAlignedClip(&rect(x, y, w, h), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE) } }
     pub fn pop(&self) { unsafe { self.dc.PopAxisAlignedClip() } }
+    /// The same in whole pixels of what is drawn on: left, top, right, bottom. Boxes that touch leave no line between them.
+    pub fn whole(&self, [l, t, r, b]: [i32; 4]) {
+        unsafe {
+            self.dc.SetTransform(&shift(0.0, 0.0));
+            self.dc.PushAxisAlignedClip(&rect(l as f32, t as f32, (r - l) as f32, (b - t) as f32), D2D1_ANTIALIAS_MODE_ALIASED);
+            self.dc.SetTransform(&self.xf);
+        }
+    }
     /// Draws something small aside, as large as said, and hands over the picture.
     pub fn aside(&mut self, w: u32, h: u32, f: impl FnOnce(&mut Self)) -> Result<Pixels> {
         let (out, keep, a) = (self.target(w, h)?, self.xf, self.alpha);

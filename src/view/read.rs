@@ -5,7 +5,7 @@ use windows::Win32::Graphics::DirectWrite::{DWRITE_TEXT_ALIGNMENT_CENTER, IDWrit
 
 const ROOM: f32 = 548.0;
 /// Where the words end and the buttons begin.
-const END: f32 = 192.0;
+pub(super) const END: f32 = 192.0;
 /// The smallest and the largest words, and how many of their pixels go by in a second.
 const BIG: (f32, f32) = (18.0, 38.0);
 const FAST: (f32, f32) = (5.0, 45.0);

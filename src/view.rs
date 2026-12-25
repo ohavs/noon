@@ -827,22 +827,52 @@ fn turning(g: &mut Gfx, m: &Model, d: &Data, light: bool, a: f32, xf: windows_nu
 }
 
 /// Cuts the body out of `content` and adds the shadow and the drop. The target must be cleared already.
-pub fn compose(g: &mut Gfx, m: &Model, d: &Data, inner: &ID2D1Bitmap1, scale: f32, origin: (f32, f32)) {
+/// What the body surely covers, in whole pixels: its corners and edges are left out.
+fn hollow(m: &Model, scale: f32, origin: (f32, f32)) -> Option<[i32; 4]> {
+    let (w, h, y, r) = (m.w.v, m.h.v, m.y.v, m.r.v.max(0.0) + 1.0);
+    let at = |v: f32, o: f32| (v + o) * scale;
+    let top = if y > 0.01 || m.pill { at(y + r, origin.1) } else { 0.0 };
+    let [l, t, r, b] = [at(W / 2.0 - w / 2.0, origin.0).ceil() as i32 + 1, top.ceil() as i32, at(W / 2.0 + w / 2.0, origin.0).floor() as i32 - 1, at(y + h - r, origin.1).floor() as i32];
+    (r - l > 40 && b - t > 12 && l > 0 && t >= 0).then_some([l, t, r, b])
+}
+/// While nothing but what plays or goes by moves: where that is, in whole pixels. Everything else stays as it was drawn.
+pub fn moves(m: &Model, scale: f32) -> Option<[i32; 4]> {
+    if m.b.v > 0.02 || m.old.is_some() { return None }
+    let (w, h, y) = (m.w.v, m.h.v, m.y.v);
+    let (from, to) = match m.view { View::Page(Page::Read) => (y, y + read::END), View::Page(Page::Music) => (y + 48.0, y + h), View::Page(Page::Sky) | View::Rest(Rest::Music) => (y, y + h), _ => return None };
+    // With the little curves on both sides, where it hangs from the edge of the screen.
+    let half = w / 2.0 + m.e.v.max(0.0);
+    let (l, r) = ((W / 2.0 - half) * scale, (W / 2.0 + half) * scale);
+    let (all, far) = ((W * scale).ceil() as i32, (H * scale).ceil() as i32);
+    Some([(l.floor() as i32 - 1).max(0), ((from * scale).floor() as i32 - 1).max(0), (r.ceil() as i32 + 1).min(all), ((to * scale).ceil() as i32 + 1).min(far)])
+}
+pub fn compose(g: &mut Gfx, m: &Model, d: &Data, inner: &ID2D1Bitmap1, scale: f32, origin: (f32, f32), part: Option<[i32; 4]>) {
     let zoom = scale_at(scale, 0.0, 0.0) * shift(origin.0, origin.1);
     g.set(zoom);
     let (w, h, y, o) = (m.w.v, m.h.v, m.y.v, m.o.v.clamp(0.0, 1.0));
     if h < 1.0 && m.p.v < 0.01 { return }
     let cx = W / 2.0;
     if o > 0.01 {
-        // A soft shadow from a few wide, faint tiles: cheap, and the same on every GPU.
+        // A soft shadow from a few wide, faint tiles: the same on every GPU. Under the body nobody sees it, and drawing it there cost more than everything else.
         const N: i32 = 22;
-        for (blur, drop, spread, a) in [(56.0f32, 26.0, -12.0, 0.60), (18.0, 6.0, 0.0, 0.28)] {
+        let shade = |g: &Gfx| for (blur, drop, spread, a) in [(56.0f32, 26.0, -12.0, 0.60), (18.0, 6.0, 0.0, 0.28)] {
             for i in 0..N {
                 let grow = spread + blur * (0.5 - (i as f32 + 0.5) / N as f32) * 1.5;
                 let bell = 1.0 - (2.0 * (i as f32 + 0.5) / N as f32 - 1.0).powi(2);
                 let (sw, sh) = (w + 2.0 * grow, h + y + 2.0 * grow);
                 if sw > 0.0 && sh > 0.0 { g.bar(cx - sw / 2.0, drop - grow, sw, sh, (m.r.v + grow).max(4.0), [0.0, 0.0, 0.0, a * o * bell * 1.5 / N as f32]) }
             }
+        };
+        match hollow(m, scale, origin) {
+            Some([l, t, r, b]) => {
+                let (all, far) = (((W + origin.0) * scale).ceil() as i32 + 1, ((H + origin.1) * scale).ceil() as i32 + 1);
+                let p = part.unwrap_or([0, 0, all, far]);
+                for a in [[0, 0, all, t], [0, t, l, b], [r, t, all, b], [0, b, all, far]] {
+                    let a = [a[0].max(p[0]), a[1].max(p[1]), a[2].min(p[2]), a[3].min(p[3])];
+                    if a[2] > a[0] && a[3] > a[1] { g.whole(a); shade(g); g.pop() }
+                }
+            }
+            None => shade(g),
         }
     }
     if m.p.v > 0.01 {

@@ -41,7 +41,7 @@ Note 'With the settings open' (Mem $run.Id); Keys 0x1B; Start-Sleep 1
 Point $mid 1; Start-Sleep 2; Shot 'g-home'; At ($mid + 168) 25; Start-Sleep 2; Shot 'g-month'; Note 'With the calendar open' (Mem $run.Id)
 # The next feast is a press away, and the week is of today again.
 At ($mid - 285) 310; Start-Sleep 2; Shot 'g-feast'; At ($mid - 340) 25; Start-Sleep 2; Shot 'g-week'
-At ($mid - 352) 25; Start-Sleep 4; if (!(Dark ($mid + 48) 200)) { $bad += 'it closed when the month came back' }; At ($mid + 146) 25; Start-Sleep 2; Shot 'g-weather'
+At ($mid - 352) 25; Start-Sleep 4; if (!(Dark ($mid + 48) 200)) { $bad += 'it closed when the month came back' }; At ($mid + 146) 25; Start-Sleep 2; Shot 'g-weather'; $c = (Get-Process -Id $run.Id).CPU; Start-Sleep 5; Note 'Processor with the weather open' ('{0:N1}% of one core' -f (((Get-Process -Id $run.Id).CPU - $c) / 5 * 100))
 Point $mid 700; Start-Sleep 1
 
 # A task from anywhere: the shortcut, free words, Enter, and the keyboard goes back.
