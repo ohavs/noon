@@ -1,11 +1,13 @@
 Noon includes the following open works. The faces are cut down to the letters the app draws and carry private names.
 
-Backgrounds. The photos are in the public domain and are fetched when chosen; small pictures of all of them are inside the app:
-  Dunes, wave, Saturn, city on the water, lake, Colosseum, bird on a branch, tea hills, small bird on a rock: Budgie backgrounds, CC0 1.0 (https://github.com/BuddiesOfBudgie/budgie-backgrounds)
+Backgrounds. The photos are fetched when chosen; small pictures of all of them are inside the app. In the public domain:
+  Dunes, wave, Saturn, city on the water, lake, Colosseum, bird on a branch, tea hills, small bird on a rock, otter, window to the tower, sunset over the roofs: Budgie backgrounds, CC0 1.0 (https://github.com/BuddiesOfBudgie/budgie-backgrounds)
   Earth at night, moonrise, nebula: NASA, through https://github.com/pop-os/wallpapers
-  Full moon (Tim McCartney), mesa (Jasper van der Meij), Dolomites (Benjamin Voros), jellyfish (NG), dunes under stars (Jared Evans), frames (Tony Webster), tarn (Sean Afnan): Unsplash photos published as CC0, through https://github.com/pop-os/wallpapers
-  Arch (Ashim D'Silva): Unsplash photo published as CC0, through https://github.com/elementary/wallpapers
-  The mountain at sunrise, by day and by night, hills, sea and waves of colour were drawn for Noon.
+  Full moon (Tim McCartney), mesa (Jasper van der Meij), Dolomites (Benjamin Voros), jellyfish (NG), dunes under stars (Jared Evans), frames (Tony Webster), tarn (Sean Afnan), eclipse of the Moon (Jake Hills): Unsplash photos published as CC0, through https://github.com/pop-os/wallpapers
+  Arch (Ashim D'Silva), peaks at sunset (Luca Bravo), mountain with a turquoise sky (Ryan Schroeder), tulips (Leigh Kendell), walruses (Jay Ruzesky), pier at sunset (Sunset by the Pier), paper lantern (Mr. Lee), spacecraft over the coast (SpaceX): Unsplash photos published as CC0, through https://github.com/elementary/wallpapers
+Under the Unsplash licence (https://unsplash.com/license), through https://github.com/elementary/wallpapers, cropped and with their front cut out:
+  Tower with a pink sky (Viktor Forgacs, https://unsplash.com/photos/q8XSCZYh6D8), dahlia (TJ Holowaychuk, https://unsplash.com/photos/iGrsa9rL11o), petals (Martin Adams, https://unsplash.com/photos/MpTdvXlAsVE), Yosemite Valley (Aniket Doele, https://unsplash.com/photos/M6XC789HLe8)
+Drawn for Noon: the mountain at sunrise, by day and by night, hills, sea, waves of colour, above the clouds, northern lights, city at night, palms, meadow, paper layers, spheres, neon sun.
 
 What tells near from far in a picture of your own: the weights of Depth Anything V2 Small, Copyright the Depth Anything V2 authors (https://github.com/DepthAnything/Depth-Anything-V2), under the Apache License 2.0 (see apache-2.0.txt).
   Changed for Noon: stored as 16-bit numbers in an order of our own. They are fetched when the first picture is chosen. The code that runs them was written for Noon.

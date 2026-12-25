@@ -159,7 +159,7 @@ pub fn full(g: &mut Gfx, w: f32, h: f32, light: f32) {
 pub struct Prefs {
     c: Canvas, g: Gfx, s: f32, page: usize, turned: f64, tab: f32, t0: Instant, last: f64, hits: Vec<(Want, [f32; 4])>, hover: Option<Want>, down: Option<Want>, at: (f32, f32), knobs: Vec<(Want, f32)>, word: Option<ID2D1Bitmap1>, dawn: Option<ID2D1Bitmap1>, own: String, busy: bool, dirty: bool, shown: Option<Facts>,
     /// As large as the screen; the window in units, every page's height, how far it is moved, and all backgrounds, small. `seek`: the chosen one has to come into sight.
-    big: bool, stale: bool, w: f32, h: f32, tall: [f32; PAGES], scroll: f32, goal: f32, all: Vec<Option<ID2D1Bitmap1>>, list: Vec<&'static scene::Scene>, tile: f32, begun: f64, pressed: Option<(Instant, f32, f32)>, seek: bool,
+    big: bool, stale: bool, w: f32, h: f32, tall: [f32; PAGES], scroll: f32, goal: f32, all: Vec<Small>, list: Vec<&'static scene::Scene>, tile: f32, begun: f64, pressed: Option<(Instant, f32, f32)>, seek: bool,
     /// The city that is being written, and whether it is; where a page of the island was taken, and that it moves now.
     city: Field, typing: bool, /// The name of a preset or a code that is being written, which of them, and how it was when it was done.
     line: Field, into: Option<Want>, said: String, held: Option<(f32, f32)>, lifted: bool,
@@ -323,10 +323,9 @@ impl Prefs {
         let (at, size) = (self.plan(f.set.rtl), self.big.then_some(f.set.sight));
         if self.page == DESK {
             let (cols, tile) = shelf(at.r - at.l, size);
-            let small = |s: &noon::scene::Scene| picture::thumb(&self.g.dev.pics, s, (tile * self.s).ceil() as u32).and_then(|p| self.g.bitmap(&p).ok());
             let (own, list) = (wallpaper(), easel::list(f.deep.unwrap_or(&scene::WINDOWS)));
-            if tile != self.tile || list != self.list { self.tile = tile; self.own = own; self.all.clear(); self.list = list.clone(); for s in list { let b = small(s); self.all.push(b) } }
-            else if own != self.own { self.own = own; self.all[0] = small(self.list[0]) }
+            if tile != self.tile || list != self.list { (self.tile, self.own, self.all) = (tile, own, list.iter().map(|_| Small::Away).collect()); self.list = list }
+            else if own != self.own { (self.own, self.all[0]) = (own, Small::Away) }
             // The chosen one is in the middle when the page opens.
             if std::mem::take(&mut self.seek) && let Some(i) = (match f.there.unwrap_or(f.set.pic) { Pic::Own => Some(0), p => self.list.iter().position(|s| Pic::of(s) == p) }) {
                 let high = tile * 9.0 / 16.0 + 10.0;
@@ -348,6 +347,16 @@ impl Prefs {
         self.goal = self.goal.min(self.limit());
         self.scroll += (self.goal - self.scroll) * (1.0 - (-dt / 0.060).exp());
         if (self.goal - self.scroll).abs() < 0.4 { self.scroll = self.goal } else { self.busy = true }
+        // Small pictures are in memory only while they are in sight, or one row from it.
+        if self.page == DESK {
+            let ((cols, tile), pics) = (shelf(at.r - at.l, size), &self.g.dev.pics);
+            let (high, end) = (tile * 9.0 / 16.0 + 10.0, at.low - at.down);
+            for (i, (b, s)) in self.all.iter_mut().zip(&self.list).enumerate() {
+                let y = f.shelf() + (i / cols) as f32 * high - self.scroll;
+                if y + high < UNDER - high || y > end + high { *b = Small::Away }
+                else if matches!(b, Small::Away) && y + high > UNDER && y < end && s.id != scene::NEW.id { *b = picture::thumb(pics, s, (tile * self.s).ceil() as u32).and_then(|p| self.g.bitmap(&p).ok()).map_or(Small::Bad, Small::Here) }
+            }
+        }
         let mut p = Pen { he: f.set.rtl, l: 0.0, r: 0.0, hover: self.hover, down: self.down, hits: vec![], knobs: std::mem::take(&mut self.knobs), k, busy: false, first, city: self.city.clone(), typing: self.typing, line: self.line.clone(), into: self.into, lifted: self.down.filter(|_| self.lifted), at: { let m = if self.big { 0.0 } else { M }; (self.at.0 / self.s - m, self.at.1 / self.s - m - at.down + self.scroll) }, fixed: false, name: "" };
         let (s, page, tab, word, dawn, turned) = (self.s, self.page, self.tab, self.word.as_ref(), self.dawn.as_ref(), self.turned);
         let (big, all, list, begun, mut tall, limit) = (self.big, &self.all, &self.list, self.begun, self.tall, self.limit());
@@ -401,6 +410,8 @@ impl Prefs {
     }
 }
 
+/// A small picture of a background: out of sight and not in memory, drawn, or one that cannot be read.
+enum Small { Away, Here(ID2D1Bitmap1), Bad }
 /// The window in units, how wide the list of pages in it is, where the open one is, how much lower than in the small window it begins, and where what is seen of it ends.
 #[derive(Clone, Copy)]
 struct Plan { w: f32, h: f32, rail: f32, l: f32, r: f32, down: f32, low: f32 }
@@ -519,7 +530,7 @@ impl Pen {
     }
 
     /// One page, from its title on. Returns where it ends.
-    fn page(&mut self, g: &mut Gfx, i: usize, f: &Facts, dawn: Option<&ID2D1Bitmap1>, (all, list, size): (&[Option<ID2D1Bitmap1>], &[&'static scene::Scene], Option<u8>)) -> f32 { match i { 0 => self.general(g, f), PRESETS => self.presets(g, f), 2 => self.island(g, f, dawn), 3 => self.order(g, f), DAY => self.day(g, f), TODO => self.todo(g, f), 6 => self.music(g, f), 7 => self.alerts(g, f), 8 => self.messages(g, f), 9 => self.shots(g, f), 10 => self.files(g, f), 11 => self.tools(g, f), 12 => self.jots(g, f), 13 => self.seek(g, f), 14 => self.used(g, f), 15 => self.tally(g, f), DESK => self.desk(g, f, all, list, size), WALL => self.wall(g, f), IDLE => self.idle(g, f), 19 => self.game(g, f), _ => self.about(g, f) } }
+    fn page(&mut self, g: &mut Gfx, i: usize, f: &Facts, dawn: Option<&ID2D1Bitmap1>, (all, list, size): (&[Small], &[&'static scene::Scene], Option<u8>)) -> f32 { match i { 0 => self.general(g, f), PRESETS => self.presets(g, f), 2 => self.island(g, f, dawn), 3 => self.order(g, f), DAY => self.day(g, f), TODO => self.todo(g, f), 6 => self.music(g, f), 7 => self.alerts(g, f), 8 => self.messages(g, f), 9 => self.shots(g, f), 10 => self.files(g, f), 11 => self.tools(g, f), 12 => self.jots(g, f), 13 => self.seek(g, f), 14 => self.used(g, f), 15 => self.tally(g, f), DESK => self.desk(g, f, all, list, size), WALL => self.wall(g, f), IDLE => self.idle(g, f), 19 => self.game(g, f), _ => self.about(g, f) } }
     /// Large or small, and close, in the far corner. `x`: where that corner is.
     fn corner(&mut self, g: &mut Gfx, x: f32, big: bool) {
         for (want, icon, a) in [(Want::Close, "x", 0.0), (Want::Large, if big { "minimize-2" } else { "maximize-2" }, 34.0)] {
@@ -1216,7 +1227,7 @@ impl Pen {
         y
     }
     /// Every background, and nothing else: a press puts it on the desktop, the pencil on it opens the editor.
-    fn desk(&mut self, g: &mut Gfx, f: &Facts, all: &[Option<ID2D1Bitmap1>], list: &[&'static scene::Scene], size: Option<u8>) -> f32 {
+    fn desk(&mut self, g: &mut Gfx, f: &Facts, all: &[Small], list: &[&'static scene::Scene], size: Option<u8>) -> f32 {
         self.title(g, self.t("שולחן העבודה", "Desktop"));
         let a = self.flick(g, 0.0, 74.0, self.t("שעון גדול", "Big clock"), Want::Desk, f.there.is_some());
         if f.aimed == 0 { self.flick(g, a + 24.0, 74.0, self.t("זז עם העכבר", "Follows the mouse"), Want::Motion, f.set.motion); }
@@ -1246,7 +1257,7 @@ impl Pen {
             if s.id == scene::NEW.id { plus(g, [x, y, w, h], 13.0, self.hover == Some(Want::Fresh), self.t(s.he, s.en)); self.hits.push((Want::Fresh, [x, y, w, h])); continue }
             let (on, pen) = (f.there == Some(pic), self.hover == Some(edit));
             let over = pen || self.hover == Some(want);
-            match all.get(i).and_then(|b| b.as_ref()) { Some(b) => g.photo(b, x, y, w, h, 13.0), None => g.tile(x, y, w, h, 13.0, white(0.08)) }
+            match all.get(i) { Some(Small::Here(b)) => g.photo(b, x, y, w, h, 13.0), _ => g.tile(x, y, w, h, 13.0, white(0.08)) }
             if s.is_windows() { on_windows(g, x, y, w, h) }
             self.hits.push((want, [x, y, w, h]));
             let v = self.knob(want, on);
@@ -1415,7 +1426,7 @@ pub fn shots(dir: &str, s: f32) -> Result<()> {
     let word = g.bitmap(&g.dev.pics.decode(include_bytes!("../assets/word.png"), 400)?)?;
     let dawn = g.dev.pics.decode(&picture::small("dawn"), (220.0 * s) as u32).and_then(|p| g.bitmap(&p)).ok();
     let list = easel::list(&scene::WINDOWS);
-    let all: Vec<_> = list.iter().map(|k| picture::thumb(&g.dev.pics, k, (160.0 * s) as u32).and_then(|p| g.bitmap(&p).ok())).collect();
+    let all: Vec<_> = list.iter().map(|k| picture::thumb(&g.dev.pics, k, (160.0 * s) as u32).and_then(|p| g.bitmap(&p).ok()).map_or(Small::Bad, Small::Here)).collect();
     for he in [true, false] {
         for page in 0..PAGES {
             let set = Settings { preset: 1, preset_desk: he, rtl: he, wall: he, prompt: he, pic: Pic::Scene("dune"), last: "dune", ..Default::default() };

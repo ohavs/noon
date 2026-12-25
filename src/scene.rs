@@ -91,6 +91,9 @@ pub const SCENES: &[Scene] = &[
     Scene { id: "dolomites", he: "מצוק בחורף", en: "Winter cliff", font: "classic", ink: 0x2f2b2a, y: 0.27, s: 0.46, skies: &["own", "rose", "dusk", "night"], keep: 0.7, lum: 0.74, haze_y: 0.52, haze: 0.8, orb: true, ..P },
     Scene { id: "lake", he: "אגם ופסגות", en: "Lake and peaks", font: "round", x: 0.55, y: 0.20, s: 0.34, skies: &["own", "rose", "gold", "dusk"], haze_y: 0.42, haze: 0.7, ..P },
     Scene { id: "tarn", he: "שלולית בעמק", en: "Tarn in the valley", font: "soft", x: 0.30, y: 0.31, s: 0.33, x_lock: Some((0.26, 0.32)), skies: &["own", "rose", "gold"], haze_y: 0.5, haze: 0.7, keep: 0.4, lum: 0.7, ..P },
+    Scene { id: "peaks", he: "פסגות בשקיעה", en: "Peaks at sunset", ink: 0x2c2350, y: 0.27, s: 0.40, skies: &["own", "rose", "gold", "dusk"], haze_y: 0.55, haze: 0.7, orb: true, ..P },
+    Scene { id: "valley", he: "עמק יוסמיטי", en: "Yosemite Valley", font: "classic", ink: 0xfff4e2, x: 0.52, y: 0.33, haze_y: 0.55, haze: 0.7, ..P },
+    Scene { id: "teal", he: "הר ושמי טורקיז", en: "Mountain, turquoise sky", font: "classic", ink: 0xf2ffff, y: 0.50, s: 0.56, skies: &["own", "dusk", "night"], dark: true, haze_y: 0.7, haze: 0.6, orb: true, ..P },
     Scene { id: "dune", he: "דיונה כתומה", en: "Orange dune", group: Group::Desert, font: "poster", ink: 0xfff7ef, x: 0.45, y: 0.34, s: 0.56, skies: LAND, haze_y: 0.6, haze: 0.7, orb: true, ..P },
     Scene { id: "nightdune", he: "חולות תחת כוכבים", en: "Sands under stars", group: Group::Desert, font: "fine", ink: 0xfdf3e2, y: 0.43, s: 0.58, skies: &["own", "dusk", "night"], dark: true, haze_y: 0.68, haze: 0.5, orb: true, own_stars: 0.6, stars: 0.4, ..P },
     Scene { id: "mesa", he: "עמק המונומנטים", en: "Monument Valley", group: Group::Desert, font: "poster", ink: 0xfff3e2, x: 0.52, y: 0.30, skies: &["own", "gold", "dusk", "night"], keep: 0.3, haze_y: 0.56, haze: 0.7, orb: true, ..P },
@@ -98,16 +101,28 @@ pub const SCENES: &[Scene] = &[
     Scene { id: "skyline", he: "עיר על המים", en: "City on the water", group: Group::City, font: "poster", ink: 0xfff0f3, y: 0.275, s: 0.36, skies: &["own", "dusk"], dark: true, keep: 0.6, lum: 0.45, haze_y: 0.42, haze: 0.6, ..P },
     Scene { id: "frames", he: "מסגרות אור", en: "Frames of light", group: Group::City, font: "tech", ink: 0xd9fbff, x: 0.46, y: 0.47, dark: true, ..P },
     Scene { id: "colosseum", he: "הקולוסיאום", en: "The Colosseum", group: Group::City, font: "frank", ink: 0xfffaf0, x: 0.715, y: 0.40, s: 0.40, x_lock: Some((0.68, 0.74)), ..P },
+    Scene { id: "tower", he: "מגדל ושמיים ורודים", en: "Tower, pink sky", group: Group::City, font: "poster", x: 0.43, y: 0.40, ..P },
+    Scene { id: "boston", he: "שקיעה מעל הגגות", en: "Sunset over the roofs", group: Group::City, font: "frank", ink: 0xfff3dc, x: 0.47, y: 0.34, s: 0.44, haze_y: 0.55, haze: 0.6, ..P },
+    Scene { id: "oval", he: "חלון אל המגדל", en: "Window to the tower", group: Group::City, ink: 0x1d1f24, s: 0.44, ..P },
+    Scene { id: "lantern", he: "פנס נייר", en: "Paper lantern", group: Group::City, font: "fine", ink: 0xefe9df, x: 0.63, y: 0.42, s: 0.52, x_lock: Some((0.58, 0.68)), dark: true, ..P },
     Scene { id: "wave", he: "הגל", en: "The wave", group: Group::Sea, font: "deco", ink: 0xd8402c, x: 0.45, y: 0.245, s: 0.42, ..P },
     Scene { id: "jelly", he: "מדוזה", en: "Jellyfish", group: Group::Sea, font: "varela", ink: 0xdffbff, y: 0.47, s: 0.56, alpha: 0.92, ..P },
+    Scene { id: "pier", he: "מזח בשקיעה", en: "Pier at sunset", group: Group::Sea, font: "deco", ink: 0xffeede, y: 0.415, ..P },
     Scene { id: "saturn", he: "שבתאי", en: "Saturn", group: Group::Space, font: "thin", ink: 0xf1e6c6, y: 0.30, s: 0.60, dark: true, own_stars: 0.5, stars: 0.35, ..P },
     Scene { id: "earth", he: "אורות כדור הארץ", en: "Lights of Earth", group: Group::Space, font: "fine", ink: 0xeaf2ff, y: 0.33, s: 0.56, dark: true, orb: true, stars: 0.5, ..P },
     Scene { id: "moonrise", he: "על הירח", en: "On the Moon", group: Group::Space, font: "wide", ink: 0xf4f4f4, x: 0.45, y: 0.33, s: 0.42, dark: true, stars: 0.5, ..P },
     Scene { id: "fullmoon", he: "ירח מלא", en: "Full moon", group: Group::Space, font: "classic", ink: 0xf6e7c6, x: 0.505, y: 0.49, s: 0.60, dark: true, ..P },
     Scene { id: "nebula", he: "ערפילית", en: "Nebula", group: Group::Space, font: "bella", ink: 0xfff3df, x: 0.42, y: 0.46, s: 0.62, dark: true, ..P },
+    Scene { id: "eclipse", he: "ליקוי ירח", en: "Eclipse of the Moon", group: Group::Space, font: "fine", ink: 0xe9e4dc, y: 0.45, s: 0.60, dark: true, ..P },
+    Scene { id: "capsule", he: "חללית מעל החוף", en: "Spacecraft over the coast", group: Group::Space, font: "tech", y: 0.50, s: 0.56, ..P },
     Scene { id: "wren", he: "ציפור על סלע", en: "Bird on a rock", group: Group::Nature, font: "bella", ink: 0x37404a, y: 0.32, s: 0.60, skies: &["own", "rose", "gold", "mist"], haze_y: 0.5, haze: 0.6, ..P },
     Scene { id: "shrike", he: "ציפור על ענף", en: "Bird on a branch", group: Group::Nature, font: "bella", y: 0.45, s: 0.60, ..P },
     Scene { id: "tea", he: "גבעות תה", en: "Tea hills", group: Group::Nature, font: "suez", ink: 0x24480f, x: 0.45, y: 0.385, skies: &["own", "rose", "gold", "mist"], haze_y: 0.5, haze: 0.8, ..P },
+    Scene { id: "dahlia", he: "דליה", en: "Dahlia", group: Group::Nature, font: "bella", ink: 0xffe9f4, x: 0.755, y: 0.33, s: 0.41, x_lock: Some((0.71, 0.77)), dark: true, ..P },
+    Scene { id: "petals", he: "עלי כותרת", en: "Petals", group: Group::Nature, font: "soft", ink: 0x3b3a35, x: 0.56, s: 0.52, ..P },
+    Scene { id: "tulips", he: "צבעונים", en: "Tulips", group: Group::Nature, font: "round", ink: 0xfff6ea, x: 0.31, y: 0.36, s: 0.46, x_lock: Some((0.27, 0.40)), ..P },
+    Scene { id: "otter", he: "לוטרה", en: "Otter", group: Group::Nature, font: "poster", ink: 0xf3fbf6, x: 0.52, y: 0.27, s: 0.40, ..P },
+    Scene { id: "walrus", he: "ניבתנים", en: "Walruses", group: Group::Nature, font: "heavy", ink: 0x3a3b45, x: 0.47, y: 0.28, s: 0.42, haze_y: 0.5, haze: 0.6, ..P },
     Scene { id: "hills", he: "גבעות בערפל", en: "Hills in mist", group: Group::Painted, paint: Paint::Hills, ink: 0xfffaf2, y: 0.44, s: 0.54, skies: &["hDawn", "hSage", "hRust", "hNight", "hPlum"], stars: 0.9, ..P },
     Scene { id: "sea", he: "ירח מעל הים", en: "Moon over the sea", group: Group::Painted, paint: Paint::Sea, font: "fine", ink: 0xf4f8ff, y: 0.43, s: 0.54, skies: &["wMoon", "wSun", "wPearl", "wJade"], stars: 0.9, ..P },
     Scene { id: "silk", he: "גלי צבע", en: "Waves of colour", group: Group::Painted, paint: Paint::Silk, font: "round", y: 0.37, skies: &["kDeep", "kPeach", "kPlum", "kSand", "kMint"], ..P },
@@ -701,7 +716,7 @@ mod tests {
     }
     #[test]
     fn every_background_is_whole() {
-        assert_eq!(SCENES.len(), 35);
+        assert_eq!(SCENES.len(), 50);
         for (i, s) in SCENES.iter().enumerate() {
             assert!(SCENES[..i].iter().all(|o| o.id != s.id) && face(s.font).id == s.font, "{}", s.id);
             for k in s.skies { assert_eq!(sky(k).id, *k) }

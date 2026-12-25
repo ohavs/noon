@@ -6,9 +6,9 @@ A notch for Windows, and a big desktop clock that hides behind the mountain, the
 
 <p align="center"><img src="docs/screenshot.png" alt="The notch open over a desktop clock that stands behind a mountain" width="720"></p>
 
-At rest it is a line at the top edge, or nothing at all. The graphics card is only used while something is shown: point at the line, change the volume, start a song. Everything is set in its own window, one click on the tray icon.
+At rest it is a line at the top edge, or nothing at all. Something is drawn only while it is shown: point at the line, change the volume, start a song. The processor does the drawing and the graphics card stays free for your games; a switch in the settings gives it the work if you want that. Everything is set in its own window, one click on the tray icon.
 
-26 backgrounds come with it. Click one and it is on the desktop; click its pencil and it opens in the editor. There you drag the clock, the date and your own words on the picture itself, and change the sky, the light, the mist and the moon, live and inside the limits that keep each of them beautiful. The desktop changes when you save. Photos are fetched once, when chosen, from the `backgrounds` branch here.
+49 backgrounds come with it. Click one and it is on the desktop; click its pencil and it opens in the editor. There you drag the clock, the date and your own words on the picture itself, and change the sky, the light, the mist and the moon, live and inside the limits that keep each of them beautiful. The desktop changes when you save. Photos are fetched once, when chosen, from the `backgrounds` branch here.
 
 <p align="center"><img src="docs/backgrounds.jpg" alt="The background editor: a live picture, its controls, the clocks and a gallery of backgrounds" width="720"></p>
 
@@ -73,7 +73,7 @@ tools/pack.sh                                 # Noon.exe, latest.txt and the zip
 | `src/release.rs` | versions, swapping the program file, going back when a version fails |
 | `src/win.rs`, `view.rs`, `gfx.rs` | the notch window and its drawing |
 | `src/desk.rs` | the layer behind the desktop icons |
-| `src/scene.rs` | the 26 backgrounds: what can change in each, inside which limits, and their drawing |
+| `src/scene.rs`, `scene/art.rs` | the 49 backgrounds: what can change in each, inside which limits, and their drawing; the painted ones |
 | `src/picture.rs`, `easel.rs` | fetching a background and finishing it for this screen; the window that edits it |
 | `src/raster.rs` | shapes to pixels without a graphics card, for the line and the clock at rest |
 | `src/prefs.rs` | the settings window |

@@ -478,7 +478,9 @@ impl Easel {
         let r = &self.room;
         for (i, s) in self.list.iter().enumerate().filter(|l| l.1.id != NEW.id) {
             let y = r.place(false, i, self.scroll).1;
-            if self.small[i].is_none() && y < r.wall[1] + r.wall[3] && y + r.tile.1 > r.wall[1] { self.small[i] = picture::thumb(&self.g.dev.pics, s, (r.tile.0 * r.s).ceil() as u32).and_then(|p| self.g.bitmap(&p).ok()) }
+            let far = r.tile.1 * 1.5;
+            if y > r.wall[1] + r.wall[3] + far || y + r.tile.1 < r.wall[1] - far { self.small[i] = None }
+            else if self.small[i].is_none() && y < r.wall[1] + r.wall[3] && y + r.tile.1 > r.wall[1] { self.small[i] = picture::thumb(&self.g.dev.pics, s, (r.tile.0 * r.s).ceil() as u32).and_then(|p| self.g.bitmap(&p).ok()) }
         }
     }
     fn can_save(&self) -> bool { self.raw.is_some() && (self.open_end() || self.shown == Shown::No) }

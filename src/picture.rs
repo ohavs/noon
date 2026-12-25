@@ -23,7 +23,7 @@ pub const FROM: &str = "https://raw.githubusercontent.com/ohavs/noon/backgrounds
 /// Always there, also without the internet.
 const HERE: [(&str, &[u8]); 2] = [("dawn", include_bytes!("../assets/scenes/dawn.pack")), ("night", include_bytes!("../assets/scenes/night.pack"))];
 macro_rules! small { ($($n:literal)*) => { &[$(($n, include_bytes!(concat!("../assets/scenes/small/", $n, ".jpg")))),*] } }
-const SMALL: &[(&str, &[u8])] = small!("dawn" "hours" "day" "night" "dolomites" "lake" "tarn" "dune" "nightdune" "mesa" "arch" "skyline" "frames" "colosseum" "wave" "jelly" "saturn" "earth" "moonrise" "fullmoon" "nebula" "wren" "shrike" "tea" "hills" "sea" "silk" "clouds" "aurora" "town" "palms" "meadow" "paper" "balls" "neon");
+const SMALL: &[(&str, &[u8])] = small!("dawn" "hours" "day" "night" "dolomites" "lake" "tarn" "peaks" "valley" "teal" "dune" "nightdune" "mesa" "arch" "skyline" "frames" "colosseum" "tower" "boston" "oval" "lantern" "wave" "jelly" "pier" "saturn" "earth" "moonrise" "fullmoon" "nebula" "eclipse" "capsule" "wren" "shrike" "tea" "dahlia" "petals" "tulips" "otter" "walrus" "hills" "sea" "silk" "clouds" "aurora" "town" "palms" "meadow" "paper" "balls" "neon");
 /// A small picture of a background, clock and all.
 pub fn small(id: &str) -> Cow<'static, [u8]> { SMALL.iter().find(|s| s.0 == id).map(|s| s.1.into()).or_else(|| crate::own::small(id).map(Cow::from)).unwrap_or(SMALL[0].1.into()) }
 

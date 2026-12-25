@@ -1,6 +1,7 @@
 """Puts one background into one file: the picture, its front with clean edges, and where the front is.
 
 usage: pack.py OUT name ...   run where crop.py and cut.py ran. dawn, day and night take name-full.png of tools/terrain.py and front.mask.png.
+otter: a blue thing in the water was painted over by hand before all this.
 A pack is "NOON1\\n", three lengths (32 bit, low byte first), then a JPEG, a JPEG and a grey PNG.
 """
 import io, struct, sys

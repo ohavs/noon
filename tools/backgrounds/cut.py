@@ -9,7 +9,9 @@ W,H=2400,1350
 R={ # source, threshold, half width of the unsure band
 'dune':('d',.10,26),'wave':('d',.22,18),'saturn':('i',.2,12),'skyline':('i',.5,12),'earth':('d',.10,40),'moonrise':('d',.07,22),'moon':('i',.5,8),
 'dish':('i',.5,8),'mesa':('x',.16,14),'arch':('d',.42,20),'dolomites':('d',.16,24),'lake':('x',.06,16),'jelly':('i',.5,14),'nightdune':('d',.10,22),
-'colosseum':('d',.30,18),'nebula':('d',.55,20),'trails':('d',.18,26),'frames':('x',.17,8),'tarn':('d',.05,18),'heron':('d',.25,10),'tea':('d',.16,40),'wren':('d',.10,18),'shrike':('i',.45,6),'grand':('d',.12,20)}
+'colosseum':('d',.30,18),'nebula':('d',.55,20),'trails':('d',.18,26),'frames':('x',.17,8),'tarn':('d',.05,18),'heron':('d',.25,10),'tea':('d',.16,40),'wren':('d',.10,18),'shrike':('i',.45,6),'grand':('d',.12,20),
+'peaks':('d',.08,20),'tower':('d',.12,12),'dahlia':('d',.42,16),'petals':('d',.25,12),'valley':('d',.08,20),'tulips':('d',.44,14),'walrus':('i',.5,14),'teal':('d',.07,16),
+'pier':('d',.035,6),'otter':('x',.28,8),'oval':('d',.05,8),'boston':('d',.09,12),'capsule':('d',.62,5),'lantern':('i',.35,6),'eclipse':('d',.5,4)}
 def up(a): return np.array(Image.fromarray(a.astype(np.float32)).resize((W,H),Image.BICUBIC))
 def clean(m,n):   # drops islands smaller than n pixels, on both sides
     for v in (True,False):
@@ -20,8 +22,17 @@ def cut(n):
     s,t,w=R[n]; I=np.asarray(Image.open(n+'.png').convert('RGB'),np.float32)/255
     m=up(np.load(f'{n}.{s}.npy')) if s!='x' else np.maximum(up(np.load(f'{n}.d.npy')),(up(np.load(f'{n}.i.npy'))>.4)*.9)
     if n=='skyline': m[int(H*.565):]=1
-    b=clean(m>t,20000 if n not in('shrike','frames','heron','colosseum') else 1500)
+    L=I@np.array([.3,.59,.11],np.float32)
+    if n=='oval': m=np.maximum(m,((L<.74)|(np.ptp(I,axis=-1)>.09))*1.0)
+    if n=='pier': m[int(H*.44):int(H*.56)]=np.maximum(m,(L<.20)*1.0)[int(H*.44):int(H*.56)]
+    b=clean(m>t,20000 if n not in('shrike','frames','heron','colosseum','capsule','lantern','tulips','oval','pier') else 1500)
     if n in('saturn','nebula','lake'): b=clean(b,120000)
+    if n=='eclipse':   # the moons are circles
+        d=up(np.load('eclipse.d.npy')); q=d-G(d,90); q=q>q.max()*.45; k,c=label(q); Y,X=np.mgrid[:H,:W]; a=np.zeros((H,W))
+        for j in range(1,c+1):
+            y,x=np.nonzero(k==j)
+            if len(y)>=9000: a=np.maximum(a,np.clip((np.ptp(y)+np.ptp(x))/4-np.hypot(X-(x.min()+x.max())/2,Y-(y.min()+y.max())/2),0,1))
+        Image.fromarray((a*255).astype('uint8')).save(n+'.mask.png'); return a
     if n=='shrike':
         o=DI(b,iterations=9); bg=np.stack([G(I[...,c]*~o,40)/(G((~o).astype(np.float32),40)+1e-4) for c in range(3)],-1)
         a=np.clip((np.abs(I-bg).max(-1)-.07)/.12,0,1)*DI(b,iterations=5); Image.fromarray((a*255).astype('uint8')).save(n+'.mask.png'); return a
@@ -41,7 +52,7 @@ def cut(n):
     # islands left by the split
     k,_=label(a>.4); 
     c=np.bincount(k.ravel()); c[0]=0; a=np.where((c[k]<400)&(k>0)&(n!='shrike'),0,a)
-    if n in('earth','moonrise','grand','tea','trails','nightdune','dune','tarn','lake','dolomites','mesa'):
+    if n in('earth','moonrise','grand','tea','trails','nightdune','dune','tarn','lake','dolomites','mesa','peaks','valley','teal','pier','boston','walrus'):
         a=np.maximum(a,np.maximum.accumulate(a>.95,0))
         if n in('earth','moonrise'):   # one clean line instead of a noisy one
             from scipy.ndimage import median_filter as MF
