@@ -17,7 +17,7 @@ function Drag($x0, $x1, $y, [scriptblock]$meanwhile) {
 # Two photos in the public domain, as somebody would have them among their pictures.
 $mine = "$env:USERPROFILE\Pictures"; New-Item -ItemType Directory -Force $mine | Out-Null
 foreach ($n in 'mesa', 'wren', 'lake') {
-  $b = (Invoke-WebRequest "https://raw.githubusercontent.com/ohavs/noon/backgrounds/1/$n.pack" -MaximumRetryCount 4 -RetryIntervalSec 5).Content
+  $b = (Invoke-WebRequest "https://raw.githubusercontent.com/ohavs/noon/backgrounds/1/$n.pack" -MaximumRetryCount 12 -RetryIntervalSec 7).Content
   $s = [BitConverter]::ToInt32($b, 6); [IO.File]::WriteAllBytes("$mine\$n.jpg", $b[18..(17 + $s)])
 }
 (Start-Process $Exe '--install', '--quiet' -PassThru -Wait).ExitCode | Out-Null

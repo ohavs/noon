@@ -5,6 +5,12 @@ $Out = (Resolve-Path $Out).Path
 function Note($what, $value) { "${what}: $value" | Tee-Object "$Out/told.txt" -Append }
 $told = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
 $asked = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore'
+# What it takes at rest. Too much, and it says which of the threads.
+function Rested($what) {
+  $p = Get-Process -Id $run.Id; $cpu = $p.CPU; $of = @{}; foreach ($x in $p.Threads) { $of[$x.Id] = $x.TotalProcessorTime.TotalMilliseconds }; Start-Sleep 8; $p = Get-Process -Id $run.Id; $v = ($p.CPU - $cpu) / 8 * 100
+  Note $what ('{0:N2}% of one core' -f $v); if ($v -lt 15) { return }
+  $script:bad += "${what}: busy"; foreach ($x in $p.Threads) { $d = $x.TotalProcessorTime.TotalMilliseconds - $of[$x.Id]; if ($d -gt 50) { Note '  a thread' ('{0} {1:N0} ms, priority {2}, {3} {4}' -f $x.Id, $d, $x.CurrentPriority, $x.ThreadState, $x.WaitReason) } }
+}
 function Banner { (Get-ItemProperty $told -ErrorAction SilentlyContinue).ShowBanner }
 function Allow($v) { foreach ($k in "$asked\userNotificationListener", "$asked\userNotificationListener\NonPackaged") { New-Item $k -Force -ErrorAction SilentlyContinue | Out-Null; Set-ItemProperty $k Value $v } }
 # Raises a message in the name of PowerShell and does not wait for it.
@@ -61,12 +67,16 @@ Start-Process $noon; Start-Sleep 2; Page 'messages'; Pref 400 318; Start-Sleep 1
 
 # At rest, long after.
 Point $mid 700; Start-Sleep 16; Note 'Resting at the end' (Mem $run.Id)
-$cpu = (Get-Process -Id $run.Id).CPU; Start-Sleep 8; Note 'Processor at rest' ('{0:N2}% of one core' -f (((Get-Process -Id $run.Id).CPU - $cpu) / 8 * 100)); Note 'Threads' (Get-Process -Id $run.Id).Threads.Count
+Rested 'Processor at rest'
+# Windows writes there without end, or a look writes there itself: that must not keep the processor busy.
+$t = [Diagnostics.Stopwatch]::StartNew(); $cpu = (Get-Process -Id $run.Id).CPU; $n = 0; while ($t.ElapsedMilliseconds -lt 12000) { $n++; Set-ItemProperty "$asked\webcam" Noon-check $n; Set-ItemProperty (Split-Path (Split-Path (Split-Path $told))) Noon-check $n }
+$cpu = ((Get-Process -Id $run.Id).CPU - $cpu) / 12 * 100; Note "While Windows writes $n times in 12 seconds" ('{0:N1}% of one core' -f $cpu); if ($cpu -gt 8) { $bad += 'it is kept busy by what Windows writes' }
+Remove-ItemProperty "$asked\webcam" Noon-check; Remove-ItemProperty (Split-Path (Split-Path (Split-Path $told))) Noon-check; Start-Sleep 4; Rested 'Processor at rest again' Note 'Threads' (Get-Process -Id $run.Id).Threads.Count
 if ($run.HasExited) { $bad += "it ended by itself, code $($run.ExitCode)" }
 [U]::PostMessage([U]::FindWindow('Noon', 'Noon input'), 0x10, 0, 0) | Out-Null; if (!$run.WaitForExit(5000)) { $bad += 'it did not close' }
 if ($null -ne (Banner)) { $bad += 'the window of Windows stayed off after Noon closed' }
 # Cut off in the middle, it is put right when Noon is removed.
-$run = Start-Process $noon '--startup' -PassThru; Start-Sleep 6; if ((Banner) -ne 0) { $bad += 'only here is forgotten after a start' }; $run.Kill(); Start-Sleep 1; Copy-Item "$data\messages.txt" "$Out/"; Copy-Item "$data\log.txt" "$Out/told-log.txt"; Get-Content "$data\log.txt"
+$run = Start-Process $noon '--startup' -PassThru; Start-Sleep 6; if ((Banner) -ne 0) { $bad += 'only here is forgotten after a start' }; $run.Kill(); Start-Sleep 1; Copy-Item "$data\messages.txt" "$Out/" -ErrorAction SilentlyContinue; Copy-Item "$data\log.txt" "$Out/told-log.txt"; Get-Content "$data\log.txt"
 Start-Process $noon '--uninstall', '--quiet' -Wait; if ($null -ne (Banner)) { $bad += 'the window of Windows stayed off after Noon was removed' }
 Remove-Item "$Out/at.txt" -ErrorAction SilentlyContinue
 if ($bad) { "FAILED: $($bad -join ', ')"; exit 1 } else { 'All good.' }

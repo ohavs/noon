@@ -90,6 +90,29 @@ impl Drop for Watch { fn drop(&mut self) { unsafe { let _ = RegCloseKey(self.key
 const TOLD: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings");
 const ASKED: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore");
 
+/// How often a place in the registry may make us look. Asking Windows can itself write there, and then one look would ring for the next, without end.
+/// Many in a row are fine, but nothing that goes on and on gets more than a look every two seconds.
+struct Often { left: f32, at: Instant, due: Option<Instant>, much: bool }
+impl Often {
+    const ROW: f32 = 20.0;
+    const EVERY: f32 = 2.0;
+    fn new(now: Instant) -> Self { Self { left: Self::ROW, at: now, due: None, much: false } }
+    fn fill(&mut self, now: Instant) { self.left = (self.left + (now - self.at).as_secs_f32() / Self::EVERY).min(Self::ROW); self.at = now }
+    /// It rang: plans when to look.
+    fn rang(&mut self, now: Instant) {
+        self.fill(now);
+        if self.left < 1.0 && !std::mem::replace(&mut self.much, true) { crate::app::log("Windows writes down who asks and who tells without end: looking less often") }
+        self.due.get_or_insert(now + Duration::from_secs_f32((1.0 - self.left).max(0.0) * Self::EVERY));
+    }
+    /// Whether it is time. Then the place has to be armed again, before looking.
+    fn due(&mut self, now: Instant) -> bool {
+        if self.due.is_none_or(|d| now < d) { return false }
+        self.fill(now);
+        (self.due, self.left) = (None, (self.left - 1.0).max(0.0));
+        true
+    }
+}
+
 fn listen(rx: &Receiver<Say>, bell: Bell, post: &Post, window: isize) {
     unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
     let mut w = Wants::default();
@@ -98,22 +121,26 @@ fn listen(rx: &Receiver<Say>, bell: Bell, post: &Post, window: isize) {
     let (mut pile, mut again) = (Pile::default(), Vec::<Instant>::new());
     let mut uses: Vec<Use> = vec![];
     let mut air = Air::default();
+    let (mut tells, mut asks) = (Often::new(Instant::now()), Often::new(Instant::now()));
     loop {
         // Whatever comes first: a word from the island, a change in the registry, or a moment that was planned.
-        let next = again.iter().copied().chain(air.next()).min();
+        let next = again.iter().copied().chain(air.next()).chain(tells.due).chain(asks.due).min();
         let ms = next.map_or(INFINITE, |t| t.saturating_duration_since(Instant::now()).as_millis() as u32 + 1);
         let all: Vec<HANDLE> = [Some(bell.h()), told.as_ref().map(|t| t.bell), asked.as_ref().map(|t| t.bell)].into_iter().flatten().collect();
         let r = unsafe { WaitForMultipleObjects(&all, false, ms) };
+        if r == WAIT_FAILED { std::thread::sleep(Duration::from_secs(1)) }
         let rang = all.get((r.0.wrapping_sub(WAIT_OBJECT_0.0)) as usize).copied().unwrap_or_default();
         let now = Instant::now();
         let (mut look, mut check) = (false, false);
-        if told.as_ref().is_some_and(|t| t.bell == rang) {
+        if told.as_ref().is_some_and(|t| t.bell == rang) { tells.rang(now) }
+        if asked.as_ref().is_some_and(|t| t.bell == rang) { asks.rang(now) }
+        if tells.due(now) && let Some(t) = &told {
             // Windows writes down that a message came a moment before one can ask for it, sometimes after.
-            told.as_ref().unwrap().arm();
+            t.arm();
             look = true;
             again = vec![now + Duration::from_millis(120), now + Duration::from_millis(600)];
         }
-        if asked.as_ref().is_some_and(|t| t.bell == rang) { asked.as_ref().unwrap().arm(); check = true }
+        if asks.due(now) && let Some(t) = &asked { t.arm(); check = true }
         while let Ok(s) = rx.try_recv() {
             match s {
                 Say::Want(n) => {
@@ -475,6 +502,17 @@ fn charge(addr: u64) -> Option<u8> { [w!("BTHENUM"), w!("BTHLE"), w!("BTHLEDEVIC
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// What rings for itself is looked at twenty times, and then every two seconds.
+    #[test]
+    fn never_looks_without_end() {
+        let from = Instant::now();
+        let (mut o, mut now, mut n) = (Often::new(from), from, 0);
+        while now - from < Duration::from_secs(60) { if o.due(now) { n += 1 } o.rang(now); now += Duration::from_millis(1) }
+        assert!((45..=52).contains(&n), "{n} looks in a minute");
+        // A quiet minute, and it hears at once again.
+        now += Duration::from_secs(60);
+        for _ in 0..15 { o.due(now); now += Duration::from_millis(5); o.rang(now); assert!(o.due(now)) }
+    }
     /// On a new computer nothing was ever told, and the place where Windows writes it down is not there yet.
     #[test]
     fn hears_a_place_that_was_not_there() {
