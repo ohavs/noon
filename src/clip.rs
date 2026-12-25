@@ -230,14 +230,20 @@ fn give(c: &Copy) -> bool {
 pub fn paste(post: Post, id: u64, to: isize) {
     aside(post, move |post| {
         let ok = { let _one = LOCK.lock(); load().all.iter().find(|c| c.id == id).is_some_and(give) };
-        if ok { press(to) } else { post.send(News::Kit(Mail::Gone)) }
+        if ok { if !press(to) { crate::app::log("a copy stays on the clipboard: nobody in front to write it to") } } else { post.send(News::Kit(Mail::Gone)) }
     });
 }
-fn press(to: isize) {
+fn press(mut to: isize) -> bool {
     let given = Instant::now();
     let held = |k: VIRTUAL_KEY| unsafe { GetAsyncKeyState(k.0 as i32) as u16 & 0x8000 != 0 };
     let keys = [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, VK_RETURN];
-    let front = || unsafe { GetForegroundWindow() }.0 as isize == to;
+    // While Windows moves the front from one window to another there is a moment with none. Then it is the one that comes.
+    let mut front = || unsafe {
+        let h = GetForegroundWindow();
+        let mut whose = 0;
+        if to == 0 && !h.is_invalid() && GetWindowThreadProcessId(h, Some(&mut whose)) != 0 && whose != std::process::id() { to = h.0 as isize }
+        to != 0 && h.0 as isize == to
+    };
     let t = Instant::now();
     // That window is in front again, and nothing is held that would make another shortcut of it.
     while t.elapsed() < Duration::from_millis(700) && (!front() || keys.iter().any(|k| held(*k))) { std::thread::sleep(Duration::from_millis(8)) }
@@ -245,9 +251,9 @@ fn press(to: isize) {
     std::thread::sleep(Duration::from_millis(130).saturating_sub(given.elapsed()));
     if open(None) { unsafe { let _ = CloseClipboard(); } }
     // Never into another one. It is on the clipboard anyway.
-    if to == 0 || !front() { return }
+    if !front() { return false }
     let key = |k: VIRTUAL_KEY, up: bool| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: k, wScan: unsafe { MapVirtualKeyW(k.0 as u32, MAPVK_VK_TO_VSC) as u16 }, dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, ..Default::default() } } };
     let mut all: Vec<INPUT> = keys[1..5].iter().filter(|k| held(**k)).map(|k| key(*k, true)).collect();
     all.extend([key(VK_CONTROL, false), key(VK_V, false), key(VK_V, true), key(VK_CONTROL, true)]);
-    unsafe { SendInput(&all, size_of::<INPUT>() as i32); }
+    unsafe { SendInput(&all, size_of::<INPUT>() as i32) as usize == all.len() }
 }

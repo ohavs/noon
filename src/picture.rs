@@ -56,7 +56,9 @@ fn bring(id: &str) -> Told<()> {
     let from = std::env::var("NOON_PACKS").unwrap_or(FROM.into());
     #[cfg(not(debug_assertions))]
     let from = FROM;
-    let b = update::get(&format!("{from}{id}.pack"), size)?;
+    // A busy server is asked again a little later, before the user hears of it.
+    let ask = || update::get(&format!("{from}{id}.pack"), size);
+    let b = [700, 1800].iter().fold(ask(), |b, ms| b.or_else(|_| { std::thread::sleep(std::time::Duration::from_millis(*ms)); ask() }))?;
     if b.len() != size || update::sha256(&b) != sum { return Err("the photo arrived damaged".into()) }
     let p = path(id);
     let t = p.with_extension("new");

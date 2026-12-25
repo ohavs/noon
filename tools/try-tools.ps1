@@ -83,7 +83,7 @@ $n = 0; foreach ($x in -83, -249, -83, -249, -83, -249) {
   $was = Typed; Point $mid 700; Start-Sleep -Milliseconds 700; Keys 0x11, 0x12, 0x56; Start-Sleep -Milliseconds 900; if ($n -eq 0) { Shot 'b-click' }; At ($mid + $x) 105; Start-Sleep -Milliseconds 900; if ((Typed) -ne $was) { $n++ } }
 Shot 'b-clicked'; Same 'Pasted by a click, of six' $n 6; Note 'What it wrote' (Typed)
 # Opened by the mouse, not by the keyboard: the field keeps the caret.
-$was = Typed; Point $mid 1; Start-Sleep 1; At ($mid + 103) 25; Start-Sleep 1; Shot 'b-by-mouse'; At ($mid - 83) 105; Start-Sleep 1; if ((Typed) -eq $was) { $bad += 'a click pasted nothing when the page was opened by the mouse' }
+$was = Typed; Point $mid 1; Start-Sleep 1; At ($mid + 103) 25; Start-Sleep 1; Shot 'b-by-mouse'; At ($mid - 83) 105; Await 'Pasted by a click, opened by the mouse, after' 3 { (Typed) -ne $was }; Start-Sleep -Milliseconds 500
 # Typing after that goes to the program again.
 Point $mid 700; Start-Sleep -Milliseconds 600; $was = Typed; Keys 0x5A; Start-Sleep -Milliseconds 300; if ((Typed) -eq $was) { $bad += 'the program did not get the keyboard back' }
 # Esc, and the shortcut a second time, close it.
@@ -97,7 +97,7 @@ Start-Process $noon; Start-Sleep 3; Page 'tools'; Shot 'd-page'; Keys 0x1B
 
 # Long after.
 Start-Sleep 26; Note 'Resting afterwards' (Mem $run.Id)
-$cpu = (Get-Process -Id $run.Id).CPU; Start-Sleep 8; Note 'Processor at rest' ('{0:N2}% of one core' -f (((Get-Process -Id $run.Id).CPU - $cpu) / 8 * 100)); Note 'Threads' (Get-Process -Id $run.Id).Threads.Count
+$cpu = (Get-Process -Id $run.Id).CPU; Start-Sleep 8; Note 'Processor at rest' ('{0:N2}% of one core' -f (((Get-Process -Id $run.Id).CPU - $cpu) / 8 * 100)); Note 'Not pasted' @(Select-String 'a copy stays' "$data\log.txt").Count; Note 'Threads' (Get-Process -Id $run.Id).Threads.Count
 if ($run.HasExited) { $bad += "it ended by itself, code $($run.ExitCode)" }
 # A new start: the copies are still there. Then everything goes with Noon.
 [U]::PostMessage([U]::FindWindow('Noon', 'Noon input'), 0x10, 0, 0) | Out-Null; if (!$run.WaitForExit(5000)) { $bad += 'it did not close' }
