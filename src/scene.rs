@@ -91,9 +91,9 @@ pub const SCENES: &[Scene] = &[
     Scene { id: "dolomites", he: "מצוק בחורף", en: "Winter cliff", font: "classic", ink: 0x2f2b2a, y: 0.27, s: 0.46, skies: &["own", "rose", "dusk", "night"], keep: 0.7, lum: 0.74, haze_y: 0.52, haze: 0.8, orb: true, ..P },
     Scene { id: "lake", he: "אגם ופסגות", en: "Lake and peaks", font: "round", x: 0.55, y: 0.20, s: 0.34, skies: &["own", "rose", "gold", "dusk"], haze_y: 0.42, haze: 0.7, ..P },
     Scene { id: "tarn", he: "שלולית בעמק", en: "Tarn in the valley", font: "soft", x: 0.30, y: 0.31, s: 0.33, x_lock: Some((0.26, 0.32)), skies: &["own", "rose", "gold"], haze_y: 0.5, haze: 0.7, keep: 0.4, lum: 0.7, ..P },
-    Scene { id: "peaks", he: "פסגות בשקיעה", en: "Peaks at sunset", ink: 0x2c2350, y: 0.27, s: 0.40, skies: &["own", "rose", "gold", "dusk"], haze_y: 0.55, haze: 0.7, orb: true, ..P },
-    Scene { id: "valley", he: "עמק יוסמיטי", en: "Yosemite Valley", font: "classic", ink: 0xfff4e2, x: 0.52, y: 0.33, haze_y: 0.55, haze: 0.7, ..P },
-    Scene { id: "teal", he: "הר ושמי טורקיז", en: "Mountain, turquoise sky", font: "classic", ink: 0xf2ffff, y: 0.50, s: 0.56, skies: &["own", "dusk", "night"], dark: true, haze_y: 0.7, haze: 0.6, orb: true, ..P },
+    Scene { id: "peaks", he: "פסגות בשקיעה", en: "Peaks at sunset", ink: 0x2c2350, y: 0.27, s: 0.354, skies: &["own", "rose", "gold", "dusk"], haze_y: 0.55, haze: 0.7, orb: true, ..P },
+    Scene { id: "valley", he: "עמק יוסמיטי", en: "Yosemite Valley", font: "classic", ink: 0xfff4e2, x: 0.52, y: 0.33, haze_y: 0.55, haze: 0.7, s: 0.36, ..P },
+    Scene { id: "teal", he: "הר ושמי טורקיז", en: "Mountain, turquoise sky", font: "classic", ink: 0xf2ffff, y: 0.50, s: 0.403, skies: &["own", "dusk", "night"], dark: true, haze_y: 0.7, haze: 0.6, orb: true, ..P },
     Scene { id: "dune", he: "דיונה כתומה", en: "Orange dune", group: Group::Desert, font: "poster", ink: 0xfff7ef, x: 0.45, y: 0.34, s: 0.56, skies: LAND, haze_y: 0.6, haze: 0.7, orb: true, ..P },
     Scene { id: "nightdune", he: "חולות תחת כוכבים", en: "Sands under stars", group: Group::Desert, font: "fine", ink: 0xfdf3e2, y: 0.43, s: 0.58, skies: &["own", "dusk", "night"], dark: true, haze_y: 0.68, haze: 0.5, orb: true, own_stars: 0.6, stars: 0.4, ..P },
     Scene { id: "mesa", he: "עמק המונומנטים", en: "Monument Valley", group: Group::Desert, font: "poster", ink: 0xfff3e2, x: 0.52, y: 0.30, skies: &["own", "gold", "dusk", "night"], keep: 0.3, haze_y: 0.56, haze: 0.7, orb: true, ..P },
@@ -101,39 +101,39 @@ pub const SCENES: &[Scene] = &[
     Scene { id: "skyline", he: "עיר על המים", en: "City on the water", group: Group::City, font: "poster", ink: 0xfff0f3, y: 0.275, s: 0.36, skies: &["own", "dusk"], dark: true, keep: 0.6, lum: 0.45, haze_y: 0.42, haze: 0.6, ..P },
     Scene { id: "frames", he: "מסגרות אור", en: "Frames of light", group: Group::City, font: "tech", ink: 0xd9fbff, x: 0.46, y: 0.47, dark: true, ..P },
     Scene { id: "colosseum", he: "הקולוסיאום", en: "The Colosseum", group: Group::City, font: "frank", ink: 0xfffaf0, x: 0.715, y: 0.40, s: 0.40, x_lock: Some((0.68, 0.74)), ..P },
-    Scene { id: "tower", he: "מגדל ושמיים ורודים", en: "Tower, pink sky", group: Group::City, font: "poster", x: 0.43, y: 0.40, ..P },
-    Scene { id: "boston", he: "שקיעה מעל הגגות", en: "Sunset over the roofs", group: Group::City, font: "frank", ink: 0xfff3dc, x: 0.47, y: 0.34, s: 0.44, haze_y: 0.55, haze: 0.6, ..P },
-    Scene { id: "oval", he: "חלון אל המגדל", en: "Window to the tower", group: Group::City, ink: 0x1d1f24, s: 0.44, ..P },
-    Scene { id: "lantern", he: "פנס נייר", en: "Paper lantern", group: Group::City, font: "fine", ink: 0xefe9df, x: 0.63, y: 0.42, s: 0.52, x_lock: Some((0.58, 0.68)), dark: true, ..P },
+    Scene { id: "tower", he: "מגדל ושמיים ורודים", en: "Tower, pink sky", group: Group::City, font: "poster", x: 0.43, y: 0.40, s: 0.433, ..P },
+    Scene { id: "boston", he: "שקיעה מעל הגגות", en: "Sunset over the roofs", group: Group::City, font: "frank", ink: 0xfff3dc, x: 0.47, y: 0.34, s: 0.313, haze_y: 0.55, haze: 0.6, ..P },
+    Scene { id: "oval", he: "חלון אל המגדל", en: "Window to the tower", group: Group::City, ink: 0x1d1f24, s: 0.389, ..P },
+    Scene { id: "lantern", he: "פנס נייר", en: "Paper lantern", group: Group::City, font: "fine", ink: 0xefe9df, x: 0.63, y: 0.42, s: 0.564, x_lock: Some((0.58, 0.68)), dark: true, ..P },
     Scene { id: "wave", he: "הגל", en: "The wave", group: Group::Sea, font: "deco", ink: 0xd8402c, x: 0.45, y: 0.245, s: 0.42, ..P },
     Scene { id: "jelly", he: "מדוזה", en: "Jellyfish", group: Group::Sea, font: "varela", ink: 0xdffbff, y: 0.47, s: 0.56, alpha: 0.92, ..P },
-    Scene { id: "pier", he: "מזח בשקיעה", en: "Pier at sunset", group: Group::Sea, font: "deco", ink: 0xffeede, y: 0.415, ..P },
+    Scene { id: "pier", he: "מזח בשקיעה", en: "Pier at sunset", group: Group::Sea, font: "deco", ink: 0xffeede, y: 0.415, s: 0.317, ..P },
     Scene { id: "saturn", he: "שבתאי", en: "Saturn", group: Group::Space, font: "thin", ink: 0xf1e6c6, y: 0.30, s: 0.60, dark: true, own_stars: 0.5, stars: 0.35, ..P },
     Scene { id: "earth", he: "אורות כדור הארץ", en: "Lights of Earth", group: Group::Space, font: "fine", ink: 0xeaf2ff, y: 0.33, s: 0.56, dark: true, orb: true, stars: 0.5, ..P },
     Scene { id: "moonrise", he: "על הירח", en: "On the Moon", group: Group::Space, font: "wide", ink: 0xf4f4f4, x: 0.45, y: 0.33, s: 0.42, dark: true, stars: 0.5, ..P },
     Scene { id: "fullmoon", he: "ירח מלא", en: "Full moon", group: Group::Space, font: "classic", ink: 0xf6e7c6, x: 0.505, y: 0.49, s: 0.60, dark: true, ..P },
     Scene { id: "nebula", he: "ערפילית", en: "Nebula", group: Group::Space, font: "bella", ink: 0xfff3df, x: 0.42, y: 0.46, s: 0.62, dark: true, ..P },
-    Scene { id: "eclipse", he: "ליקוי ירח", en: "Eclipse of the Moon", group: Group::Space, font: "fine", ink: 0xe9e4dc, y: 0.45, s: 0.60, dark: true, ..P },
-    Scene { id: "capsule", he: "חללית מעל החוף", en: "Spacecraft over the coast", group: Group::Space, font: "tech", y: 0.50, s: 0.56, ..P },
+    Scene { id: "eclipse", he: "ליקוי ירח", en: "Eclipse of the Moon", group: Group::Space, font: "fine", ink: 0xe9e4dc, y: 0.45, s: 0.651, dark: true, ..P },
+    Scene { id: "capsule", he: "חללית מעל החוף", en: "Spacecraft over the coast", group: Group::Space, font: "tech", y: 0.50, s: 0.414, ..P },
     Scene { id: "wren", he: "ציפור על סלע", en: "Bird on a rock", group: Group::Nature, font: "bella", ink: 0x37404a, y: 0.32, s: 0.60, skies: &["own", "rose", "gold", "mist"], haze_y: 0.5, haze: 0.6, ..P },
     Scene { id: "shrike", he: "ציפור על ענף", en: "Bird on a branch", group: Group::Nature, font: "bella", y: 0.45, s: 0.60, ..P },
     Scene { id: "tea", he: "גבעות תה", en: "Tea hills", group: Group::Nature, font: "suez", ink: 0x24480f, x: 0.45, y: 0.385, skies: &["own", "rose", "gold", "mist"], haze_y: 0.5, haze: 0.8, ..P },
-    Scene { id: "dahlia", he: "דליה", en: "Dahlia", group: Group::Nature, font: "bella", ink: 0xffe9f4, x: 0.755, y: 0.33, s: 0.41, x_lock: Some((0.71, 0.77)), dark: true, ..P },
-    Scene { id: "petals", he: "עלי כותרת", en: "Petals", group: Group::Nature, font: "soft", ink: 0x3b3a35, x: 0.56, s: 0.52, ..P },
-    Scene { id: "tulips", he: "צבעונים", en: "Tulips", group: Group::Nature, font: "round", ink: 0xfff6ea, x: 0.31, y: 0.36, s: 0.46, x_lock: Some((0.27, 0.40)), ..P },
-    Scene { id: "otter", he: "לוטרה", en: "Otter", group: Group::Nature, font: "poster", ink: 0xf3fbf6, x: 0.52, y: 0.27, s: 0.40, ..P },
-    Scene { id: "walrus", he: "ניבתנים", en: "Walruses", group: Group::Nature, font: "heavy", ink: 0x3a3b45, x: 0.47, y: 0.28, s: 0.42, haze_y: 0.5, haze: 0.6, ..P },
+    Scene { id: "dahlia", he: "דליה", en: "Dahlia", group: Group::Nature, font: "bella", ink: 0xffe9f4, x: 0.755, y: 0.33, s: 0.353, x_lock: Some((0.71, 0.77)), dark: true, ..P },
+    Scene { id: "petals", he: "עלי כותרת", en: "Petals", group: Group::Nature, font: "soft", ink: 0x3b3a35, x: 0.56, s: 0.363, ..P },
+    Scene { id: "tulips", he: "צבעונים", en: "Tulips", group: Group::Nature, font: "round", ink: 0xfff6ea, x: 0.31, y: 0.36, s: 0.349, x_lock: Some((0.27, 0.40)), ..P },
+    Scene { id: "otter", he: "לוטרה", en: "Otter", group: Group::Nature, font: "poster", ink: 0xf3fbf6, x: 0.52, y: 0.27, s: 0.346, ..P },
+    Scene { id: "walrus", he: "ניבתנים", en: "Walruses", group: Group::Nature, font: "heavy", ink: 0x3a3b45, x: 0.47, y: 0.28, s: 0.331, haze_y: 0.5, haze: 0.6, ..P },
     Scene { id: "hills", he: "גבעות בערפל", en: "Hills in mist", group: Group::Painted, paint: Paint::Hills, ink: 0xfffaf2, y: 0.44, s: 0.54, skies: &["hDawn", "hSage", "hRust", "hNight", "hPlum"], stars: 0.9, ..P },
     Scene { id: "sea", he: "ירח מעל הים", en: "Moon over the sea", group: Group::Painted, paint: Paint::Sea, font: "fine", ink: 0xf4f8ff, y: 0.43, s: 0.54, skies: &["wMoon", "wSun", "wPearl", "wJade"], stars: 0.9, ..P },
     Scene { id: "silk", he: "גלי צבע", en: "Waves of colour", group: Group::Painted, paint: Paint::Silk, font: "round", y: 0.37, skies: &["kDeep", "kPeach", "kPlum", "kSand", "kMint"], ..P },
-    Scene { id: "clouds", he: "מעל העננים", en: "Above the clouds", group: Group::Painted, paint: Paint::Clouds, font: "fine", ink: 0xfffaf0, y: 0.43, s: 0.56, skies: &["cGold", "cRose", "cDay", "cNight"], stars: 0.9, ..P },
-    Scene { id: "aurora", he: "זוהר הצפון", en: "Northern lights", group: Group::Painted, paint: Paint::Aurora, font: "wide", ink: 0xf2fff8, y: 0.44, s: 0.54, skies: &["aGreen", "aViolet", "aRed"], stars: 1.0, ..P },
-    Scene { id: "town", he: "עיר בלילה", en: "City at night", group: Group::Painted, paint: Paint::City, font: "poster", ink: 0xf4f7ff, y: 0.44, s: 0.54, skies: &["tBlue", "tDusk", "tDawn", "tTeal"], stars: 0.8, ..P },
-    Scene { id: "palms", he: "דקלים בשקיעה", en: "Palms at sunset", group: Group::Painted, paint: Paint::Palms, font: "round", ink: 0xfff4e6, x: 0.51, y: 0.42, s: 0.52, skies: &["pSun", "pPink", "pTurq", "pMoon"], stars: 0.9, ..P },
-    Scene { id: "meadow", he: "אחו פורח", en: "Meadow in bloom", group: Group::Painted, paint: Paint::Meadow, font: "bella", ink: 0xfffaf0, y: 0.45, s: 0.56, skies: &["mPoppy", "mLilac", "mFresh", "mBlue"], stars: 0.8, ..P },
-    Scene { id: "paper", he: "שכבות נייר", en: "Paper layers", group: Group::Painted, paint: Paint::Paper, font: "heavy", ink: 0xfff6e2, y: 0.46, s: 0.56, skies: &["lOcean", "lCoral", "lForest", "lNight"], ..P },
-    Scene { id: "balls", he: "כדורים", en: "Spheres", group: Group::Painted, paint: Paint::Balls, font: "round", y: 0.47, s: 0.60, skies: &["bCandy", "bIce", "bInk", "bEarth"], ..P },
-    Scene { id: "neon", he: "שמש ניאון", en: "Neon sun", group: Group::Painted, paint: Paint::Grid, font: "tech", y: 0.46, s: 0.56, skies: &["gPink", "gBlue", "gSun"], stars: 0.8, ..P },
+    Scene { id: "clouds", he: "מעל העננים", en: "Above the clouds", group: Group::Painted, paint: Paint::Clouds, font: "fine", ink: 0xfffaf0, y: 0.43, s: 0.607, skies: &["cGold", "cRose", "cDay", "cNight"], stars: 0.9, ..P },
+    Scene { id: "aurora", he: "זוהר הצפון", en: "Northern lights", group: Group::Painted, paint: Paint::Aurora, font: "wide", ink: 0xf2fff8, y: 0.44, s: 0.296, skies: &["aGreen", "aViolet", "aRed"], stars: 1.0, ..P },
+    Scene { id: "town", he: "עיר בלילה", en: "City at night", group: Group::Painted, paint: Paint::City, font: "poster", ink: 0xf4f7ff, y: 0.44, s: 0.467, skies: &["tBlue", "tDusk", "tDawn", "tTeal"], stars: 0.8, ..P },
+    Scene { id: "palms", he: "דקלים בשקיעה", en: "Palms at sunset", group: Group::Painted, paint: Paint::Palms, font: "round", ink: 0xfff4e6, x: 0.51, y: 0.42, s: 0.395, skies: &["pSun", "pPink", "pTurq", "pMoon"], stars: 0.9, ..P },
+    Scene { id: "meadow", he: "אחו פורח", en: "Meadow in bloom", group: Group::Painted, paint: Paint::Meadow, font: "bella", ink: 0xfffaf0, y: 0.45, s: 0.482, skies: &["mPoppy", "mLilac", "mFresh", "mBlue"], stars: 0.8, ..P },
+    Scene { id: "paper", he: "שכבות נייר", en: "Paper layers", group: Group::Painted, paint: Paint::Paper, font: "heavy", ink: 0xfff6e2, y: 0.46, s: 0.441, skies: &["lOcean", "lCoral", "lForest", "lNight"], ..P },
+    Scene { id: "balls", he: "כדורים", en: "Spheres", group: Group::Painted, paint: Paint::Balls, font: "round", y: 0.51, s: 0.455, skies: &["bCandy", "bIce", "bInk", "bEarth"], ..P },
+    Scene { id: "neon", he: "שמש ניאון", en: "Neon sun", group: Group::Painted, paint: Paint::Grid, font: "tech", y: 0.46, s: 0.414, skies: &["gPink", "gBlue", "gSun"], stars: 0.8, ..P },
 ];
 /// The picture Windows itself shows. It stays as it is; only the letters on it are ours.
 pub static WINDOWS: Scene = Scene { id: "windows", he: "הרקע של Windows", en: "Windows wallpaper", ..P };
@@ -182,14 +182,14 @@ impl Scene {
             Paint::Hills => Go { y: (0.34, 0.50), s: (0.38, 0.60), mx: (0.10, 0.90), my: (0.12, 0.48), mr: (0.035, 0.13), haze: (0.25, 1.0), b: (0.0, 1.0), depth: (1, 4), ..p },
             Paint::Sea => Go { y: (0.30, 0.50), s: (0.36, 0.62), mx: (0.25, 0.75), my: (0.22, 0.60), mr: (0.06, 0.17), haze: (0.0, 1.0), a: (0.0, 1.0), ..p },
             Paint::Silk => Go { y: (0.26, 0.50), s: (0.34, 0.60), haze: (0.0, 0.0), a: (0.25, 1.0), b: (-0.55, 0.55), d: (0.2, 1.0), depth: (1, 4), ..p },
-            Paint::Clouds => Go { y: (0.32, 0.50), s: (0.40, 0.64), mx: (0.10, 0.90), my: (0.10, 0.52), mr: (0.03, 0.10), haze: (0.0, 1.0), a: (0.0, 1.0), depth: (1, 3), ..p },
-            Paint::Aurora => Go { y: (0.32, 0.52), s: (0.38, 0.62), my: (0.10, 0.40), mr: (0.025, 0.08), haze: (0.0, 1.0), a: (0.2, 1.0), b: (0.3, 1.2), d: (0.0, 1.0), ..p },
-            Paint::City => Go { y: (0.32, 0.52), s: (0.38, 0.62), my: (0.10, 0.44), mr: (0.03, 0.12), haze: (0.0, 1.0), a: (0.0, 1.0), depth: (1, 4), ..p },
-            Paint::Palms => Go { y: (0.30, 0.52), s: (0.36, 0.60), mx: (0.30, 0.74), my: (0.20, 0.72), mr: (0.05, 0.15), haze: (0.0, 1.0), a: (0.0, 1.0), b: (0.0, 1.0), ..p },
-            Paint::Meadow => Go { y: (0.34, 0.56), s: (0.38, 0.64), my: (0.15, 0.60), mr: (0.03, 0.12), haze: (0.0, 0.0), a: (0.0, 1.0), b: (-0.8, 0.8), d: (0.0, 1.0), ..p },
-            Paint::Paper => Go { y: (0.40, 0.54), s: (0.40, 0.66), haze: (0.0, 0.0), a: (0.2, 1.0), d: (0.2, 1.0), depth: (1, 3), ..p },
-            Paint::Balls => Go { y: (0.36, 0.56), s: (0.40, 0.68), haze: (0.0, 0.0), a: (0.0, 1.0), b: (0.0, 1.0), d: (0.2, 1.0), ..p },
-            Paint::Grid => Go { y: (0.34, 0.56), s: (0.38, 0.64), haze: (0.0, 0.0), a: (0.2, 1.0), b: (0.0, 1.0), ..p },
+            Paint::Clouds => Go { y: (0.32, 0.50), s: (0.43, 0.69), mx: (0.10, 0.90), my: (0.10, 0.52), mr: (0.03, 0.10), haze: (0.0, 1.0), a: (0.0, 1.0), depth: (1, 3), ..p },
+            Paint::Aurora => Go { y: (0.32, 0.52), s: (0.21, 0.34), my: (0.10, 0.40), mr: (0.025, 0.08), haze: (0.0, 1.0), a: (0.2, 1.0), b: (0.3, 1.2), d: (0.0, 1.0), ..p },
+            Paint::City => Go { y: (0.32, 0.52), s: (0.33, 0.54), my: (0.10, 0.44), mr: (0.03, 0.12), haze: (0.0, 1.0), a: (0.0, 1.0), depth: (1, 4), ..p },
+            Paint::Palms => Go { y: (0.30, 0.52), s: (0.27, 0.46), mx: (0.30, 0.74), my: (0.20, 0.72), mr: (0.05, 0.15), haze: (0.0, 1.0), a: (0.0, 1.0), b: (0.0, 1.0), ..p },
+            Paint::Meadow => Go { y: (0.34, 0.56), s: (0.33, 0.55), my: (0.15, 0.60), mr: (0.03, 0.12), haze: (0.0, 0.0), a: (0.0, 1.0), b: (-0.8, 0.8), d: (0.0, 1.0), ..p },
+            Paint::Paper => Go { y: (0.40, 0.54), s: (0.31, 0.52), haze: (0.0, 0.0), a: (0.2, 1.0), d: (0.2, 1.0), depth: (1, 3), ..p },
+            Paint::Balls => Go { y: (0.36, 0.56), s: (0.3, 0.52), haze: (0.0, 0.0), a: (0.0, 1.0), b: (0.0, 1.0), d: (0.2, 1.0), ..p },
+            Paint::Grid => Go { y: (0.34, 0.56), s: (0.28, 0.47), haze: (0.0, 0.0), a: (0.2, 1.0), b: (0.0, 1.0), ..p },
         }
     }
     pub fn look(&self) -> Look {
@@ -231,6 +231,8 @@ impl Scene {
     /// The colour that reads well under a sky.
     pub fn ink(&self, id: &str) -> u32 { sky(id).ink.unwrap_or(self.ink) }
     pub fn alpha(&self) -> f32 { self.alpha }
+    /// Whether light of the picture lies on the letters.
+    pub fn glows(&self) -> bool { matches!(self.paint, Paint::Aurora | Paint::Grid) }
     /// Whether the round thing in the sky shows the face of the Moon.
     pub fn needs_moon(&self, l: &Look) -> bool { l.moon && self.has_moon(l) && (self.paint == Paint::Photo || sky(l.sky).moon) }
     /// Over the sea a moon right behind the clock comes to its front.
@@ -655,8 +657,12 @@ pub fn double(p: &[u8], sw: usize, sh: usize, out: &mut [u8], w: usize) {
     }
 }
 /// What is behind the front, guessed from around it: for a picture whose parts move a little against each other. Softer than the picture itself, for less work.
-pub fn behind(all: &[u8], over: &[u8], w: usize, h: usize) -> Vec<u8> {
+/// `glows`: the front is partly light that lies on the letters, and what is behind it shows through. That can be told exactly.
+pub fn behind(all: &[u8], over: &[u8], w: usize, h: usize, glows: bool) -> Vec<u8> {
     const Q: usize = 4;
+    const THIN: u8 = 150;
+    let free = if glows { THIN } else { 4 };
+    let under = |p: &[u8], o: &[u8], k: usize| if glows { ((p[k] as f32 - o[k] as f32) * 255.0 / (255 - o[3].min(THIN + 40)) as f32).clamp(0.0, 255.0) } else { p[k] as f32 };
     type Level = (usize, usize, Vec<[f32; 4]>);
     // Weights above one count as one: enough free points around.
     let even = |v: &mut Vec<[f32; 4]>| for p in v { if p[3] > 1.0 { let k = 1.0 / p[3]; for c in p.iter_mut() { *c *= k } } };
@@ -669,7 +675,7 @@ pub fn behind(all: &[u8], over: &[u8], w: usize, h: usize) -> Vec<u8> {
     // Only what is free, smaller and smaller.
     let (sw, sh) = (w.div_ceil(Q), h.div_ceil(Q));
     let mut v = vec![[0.0f32; 4]; sw * sh];
-    for (i, (p, o)) in all.chunks_exact(4).zip(over.chunks_exact(4)).enumerate() { if o[3] < 4 { let q = &mut v[i / w / Q * sw + i % w / Q]; for k in 0..3 { q[k] += p[k] as f32 } q[3] += 1.0 } }
+    for (i, (p, o)) in all.chunks_exact(4).zip(over.chunks_exact(4)).enumerate() { if o[3] < free { let q = &mut v[i / w / Q * sw + i % w / Q]; for k in 0..3 { q[k] += under(p, o, k) } q[3] += 1.0 } }
     even(&mut v);
     let mut levels: Vec<Level> = vec![(sw, sh, v)];
     while let Some((w, h, v)) = levels.last() && w.min(h) > &2 {
@@ -693,8 +699,8 @@ pub fn behind(all: &[u8], over: &[u8], w: usize, h: usize) -> Vec<u8> {
     for (i, (p, o)) in out.chunks_exact_mut(4).zip(over.chunks_exact(4)).enumerate() {
         if o[3] < 4 { continue }
         let q = soft(&levels[0], ((i % w) as f32 + 0.5) / Q as f32 - 0.5, ((i / w) as f32 + 0.5) / Q as f32 - 0.5);
-        let k = ((o[3] as f32 - 4.0) / 28.0).min(1.0);
-        for c in 0..3 { p[c] = mix(p[c] as f32, q[c], k) as u8 }
+        let k = ((o[3] as f32 - free as f32) / 28.0).clamp(0.0, 1.0);
+        for c in 0..3 { p[c] = mix(under(p, o, c), q[c], k) as u8 }
     }
     out
 }
@@ -839,7 +845,13 @@ mod tests {
         let (w, h) = (80, 40);
         let all: Vec<u8> = (0..w * h).flat_map(|i| if (10..20).contains(&(i % w)) { [0, 0, 0, 255] } else { [100, 150, 200, 255] }).collect();
         let over: Vec<u8> = (0..w * h).flat_map(|i| [0, 0, 0, if (10..20).contains(&(i % w)) { 255 } else { 0 }]).collect();
-        let b = behind(&all, &over, w, h);
+        let b = behind(&all, &over, w, h, false);
         assert!(b.chunks_exact(4).all(|p| p[0].abs_diff(100) < 4 && p[1].abs_diff(150) < 4 && p[2].abs_diff(200) < 4));
+        // Light on the letters, half as strong as they are: what is behind it is known, line for line.
+        let line = |i: usize| if i % w % 4 == 0 { 40u8 } else { 120 };
+        let all: Vec<u8> = (0..w * h).flat_map(|i| [line(i) / 2 + 60, 30, 0, 255]).collect();
+        let over: Vec<u8> = (0..w * h).flat_map(|_| [60, 0, 0, 128]).collect();
+        let b = behind(&all, &over, w, h, true);
+        assert!(b.chunks_exact(4).enumerate().all(|(i, p)| p[0].abs_diff(line(i)) < 3 && p[1].abs_diff(60) < 3));
     }
 }

@@ -45,6 +45,7 @@ Page 'widgets'; Shot '4-widgets'; Page 'game'; Shot '4-game'; Page 'about'; Shot
 Note 'Settings open' (Mem $run.Id)
 # As large as the screen.
 Page 'desktop'; Keys 0x7A; Start-Sleep 2; Shot '4-large'; Note 'Settings, as large as the screen' (Mem $run.Id)
+Point 700 700; foreach ($i in 0..24) { [U]::mouse_event(0x800, 0, 0, [uint32]4294967056, 0); Start-Sleep -Milliseconds 60 }; Start-Sleep 1; Shot '4-last'; Note 'Settings, after all backgrounds went by' (Mem $run.Id)
 if (!(Wide 'NoonSettings')) { $bad += 'the settings did not get large' }
 Keys 0x7A; Start-Sleep 1
 if (Wide 'NoonSettings') { $bad += 'the settings did not get small again' }

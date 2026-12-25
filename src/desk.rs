@@ -52,7 +52,7 @@ impl Apart {
         let Some(s) = pic.scene() else { return Ok(Self { back: dev.decode_file(&wallpaper(), max)?, front: None, summit: 0.4, focus: (0.5, 0.5), tone: ([1.0; 3], 1.0), home: Desk::default() }) };
         let (all, over, c) = picture::apart(dev, s, look, clock_x(doc), max).map_err(|e| windows::core::Error::new(E_FAIL, e))?;
         let (w, h) = c.full();
-        let back = scene::behind(&all, &over, w, h);
+        let back = scene::behind(&all, &over, w, h, s.glows());
         drop(all);
         let front = scene::Sheet { w, h, n: 4, data: over };
         let px = |data| Pixels { w: w as u32, h: h as u32, data };

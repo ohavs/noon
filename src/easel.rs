@@ -702,10 +702,15 @@ impl Easel {
             // While something moves under the hand, half as fine where that is needed to follow it.
             self.rough = (self.hold.is_some() || self.ride) && self.took > 0.022;
             if s.is_windows() { self.all.copy_from_slice(&raw.pic); self.over.fill(0) } else if self.rough {
-                let (mut a, mut o) = (self.half.clone(), vec![0; self.half.len()]);
-                Bake::new(s, &look, raw.photo.as_ref(), Some(&raw.moon), (full.0 / 2, full.1 / 2), (l / 2, t / 2, w / 2, h / 2), x, true).draw(0, &mut a, &mut o, false);
-                scene::double(&a, w / 2, h / 2, &mut self.all, w);
-                scene::double(&o, w / 2, h / 2, &mut self.over, w);
+                // A painted one that takes long: a quarter as fine.
+                let k = if raw.photo.is_none() && self.took > 0.18 { 4 } else { 2 };
+                let (sw, sh) = (w / k, h / k);
+                let (mut a, mut o) = (if k == 2 { self.half.clone() } else { vec![0; sw * sh * 4] }, vec![0; sw * sh * 4]);
+                Bake::new(s, &look, raw.photo.as_ref(), Some(&raw.moon), (full.0 / k, full.1 / k), (l / k, t / k, sw, sh), x, true).draw(0, &mut a, &mut o, false);
+                for (p, out) in [(a, &mut self.all), (o, &mut self.over)] {
+                    let p = if k == 2 { p } else { let mut b = vec![0; (w / 2) * (h / 2) * 4]; scene::double(&p, sw, sh, &mut b, w / 2); b };
+                    scene::double(&p, w / 2, h / 2, out, w);
+                }
             } else {
                 let at = Instant::now();
                 self.all.copy_from_slice(&raw.pic);
