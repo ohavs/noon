@@ -53,6 +53,8 @@ Each of these has a switch in the settings, and what is off costs nothing.
 
 **Presets**: the settings as they are now under a name, one for work and one for home. Move between them with a click, Ctrl+Alt+P, the search or the menu near the clock; the background, the clock and the widgets come along if you want. For another computer Noon makes a short code, like `NOON-4M5B-521E-K2`, to paste or to write by hand. No account and no server: everything is in the code itself.
 
+<p align="center"><img src="docs/presets.jpg" alt="The page of the presets: one for home, one for work with the night mountain, and the code of the second one" width="560"></p>
+
 ## Build
 
 ```
