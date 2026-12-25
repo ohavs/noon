@@ -37,12 +37,15 @@ impl Room {
     pub fn onto(&self, i: usize, n: usize) -> f32 { ((i / self.cols) as f32 * (self.tile.1 + BIT) + self.tile.1 / 2.0 - self.wall[3] / 2.0).clamp(0.0, self.limit(n)) }
 }
 
+/// So many of the small pictures are in sight at once. The others come with the wheel, so that more backgrounds never make them smaller.
+const SEEN: usize = 27;
 /// `px`: the room there is. `dpi`: the size the user likes things to have. `ratio`: height by width of the picture. `n`: how many backgrounds.
 pub fn room(px: (f32, f32), dpi: f32, ratio: f32, n: usize) -> Room {
     // Never larger than what fits, a little larger on very large screens.
     let s = dpi.max(px.1 / 1080.0).min(px.1 / 800.0).min(px.0 / 1400.0);
     let (w, h) = (px.0 / s, px.1 / s);
     let high = h - TOP - PAD;
+    let n = n.min(SEEN);
     let fits = |v: f32| (4..=n.max(4)).filter_map(|c| {
         let tw = (v - BIT * (c as f32 - 1.0)) / c as f32;
         let th = tw * 9.0 / 16.0;
@@ -95,8 +98,8 @@ mod tests {
     }
     #[test]
     fn more_of_them_than_there_is_room_for_can_be_moved() {
-        let r = room((1920.0, 1032.0), 1.0, 0.5625, 90);
-        assert!(r.tile.0 >= 80.0 && r.view[2] >= 380.0, "{r:?}");
+        let (r, few) = (room((1920.0, 1032.0), 1.0, 0.5625, 90), room((1920.0, 1032.0), 1.0, 0.5625, SEEN));
+        assert!(r.tile == few.tile && r.view == few.view && r.tile.0 >= 110.0 && r.limit(90) > 0.0, "{r:?}");
         // The last one can be reached, and nothing beyond it.
         assert!((r.place(false, 89, r.limit(90)).1 + r.tile.1 - r.wall[1] - r.wall[3]).abs() < 0.2 || r.limit(90) == 0.0, "{r:?}");
     }

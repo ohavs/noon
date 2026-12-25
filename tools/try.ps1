@@ -49,9 +49,9 @@ Point 700 700; foreach ($i in 0..24) { [U]::mouse_event(0x800, 0, 0, [uint32]429
 if (!(Wide 'NoonSettings')) { $bad += 'the settings did not get large' }
 Keys 0x7A; Start-Sleep 1
 if (Wide 'NoonSettings') { $bad += 'the settings did not get small again' }
-$w = [U]::FindWindow('NoonSettings', 'Noon'); Point ($mid - 331) ([int]([U]::GetSystemMetrics(1) / 2 - 242)); Start-Sleep -Milliseconds 300
+$w = [U]::FindWindow('NoonSettings', 'Noon'); Point ($mid - 331) ([int]([U]::GetSystemMetrics(1) / 2 - 294)); Start-Sleep -Milliseconds 300
 $t = [Diagnostics.Stopwatch]::StartNew(); Click; while ([U]::IsWindowVisible($w) -and $t.ElapsedMilliseconds -lt 4000) { Start-Sleep -Milliseconds 5 }
-Note 'Settings close in' "$($t.ElapsedMilliseconds) ms"
+Note 'Settings close in' "$($t.ElapsedMilliseconds) ms"; if ($t.ElapsedMilliseconds -ge 4000) { $bad += 'the X did not close the settings' }
 Start-Sleep 1; Shot '4-closed'
 # The background editor: a photo that has to be fetched, moving the clock by hand, a surprise, and always back to the settings.
 function Open($class) { [U]::IsWindowVisible([U]::FindWindow($class, 'Noon')) }
