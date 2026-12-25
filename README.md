@@ -8,7 +8,7 @@ These are in the public domain:
 |---|---|
 | [Budgie backgrounds](https://github.com/BuddiesOfBudgie/budgie-backgrounds), CC0 1.0 | dune, wave, saturn, skyline, lake, colosseum, shrike, tea, wren, otter (oakland-zoo-otters), oval (piazza-gae-aulenti), boston (beacon-street-sunset) |
 | NASA, through [Pop!_OS wallpapers](https://github.com/pop-os/wallpapers) | earth (nasa-53884), moonrise (nasa-45068), nebula (nasa-89127) |
-| Unsplash photos published as CC0, through [Pop!_OS wallpapers](https://github.com/pop-os/wallpapers) | fullmoon (Tim McCartney), mesa (Jasper van der Meij), dolomites (Benjamin Voros), jelly (NG), nightdune (Jared Evans), frames (Tony Webster), tarn (Sean Afnan), trails (Ahmadreza Sajadi), eclipse (Jake Hills) |
+| Unsplash photos published as CC0, through [Pop!_OS wallpapers](https://github.com/pop-os/wallpapers) | fullmoon (Tim McCartney), mesa (Jasper van der Meij), dolomites (Benjamin Voros), jelly (NG), nightdune (Jared Evans), frames (Tony Webster), tarn (Sean Afnan), eclipse (Jake Hills) |
 | Unsplash photos published as CC0, through [elementary wallpapers](https://github.com/elementary/wallpapers) | arch (Ashim D'Silva), peaks (Luca Bravo), teal (Ryan Schroeder), tulips (Leigh Kendell), walrus (Jay Ruzesky), pier (Sunset by the Pier), lantern (Mr. Lee), capsule (SpaceX) |
 | Drawn for Noon by `tools/terrain.py` | dawn, day, night |
 
