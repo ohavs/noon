@@ -12,6 +12,9 @@ public class U {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
+  [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint a, uint n, IntPtr v, uint f);
+  // The animations of Windows: off on such a machine, on with nearly everybody.
+  public static void Animations(bool on) { SystemParametersInfo(0x1043, 0, (IntPtr)(on ? 1 : 0), 0); }
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [StructLayout(LayoutKind.Sequential)] public struct R { public int l, t, r, b; }
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
@@ -25,6 +28,12 @@ public class U {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr LoadKeyboardLayout(string id, uint f);
 }
 '@
+# Pictures of one place in a row: how many differ from the one before.
+function Changes($x, $y, $w, $h, $n) {
+  $i = New-Object System.Drawing.Bitmap $w, $h; $g = [System.Drawing.Graphics]::FromImage($i); $was = ''; $c = -1
+  foreach ($k in 1..$n) { $g.CopyFromScreen($x, $y, 0, 0, $i.Size); $m = New-Object IO.MemoryStream; $i.Save($m, [System.Drawing.Imaging.ImageFormat]::Bmp); $s = [Convert]::ToBase64String([Security.Cryptography.MD5]::Create().ComputeHash($m.ToArray())); if ($s -ne $was) { $c++; $was = $s }; Start-Sleep -Milliseconds 23 }
+  $g.Dispose(); $i.Dispose(); $c
+}
 function Shot($name) {
   $w = [U]::GetSystemMetrics(0); $h = [U]::GetSystemMetrics(1)
   $i = New-Object System.Drawing.Bitmap $w, $h

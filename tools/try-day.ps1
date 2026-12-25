@@ -67,8 +67,12 @@ $cpu = (Get-Process -Id $run.Id).CPU; Start-Sleep 30; Note 'Processor at rest' (
 if ($run.HasExited) { $bad += "it ended by itself, code $($run.ExitCode)" }
 # A new start without the calendar: what was read before is still shown.
 [U]::PostMessage([U]::FindWindow('Noon', 'Noon input'), 0x10, 0, 0) | Out-Null; if (!$run.WaitForExit(5000)) { $bad += 'it did not close' }
-$server.Kill(); $run = Start-Process $noon '--startup' -PassThru; Start-Sleep 14; Note 'Resting after a new start' (Mem $run.Id)
-Point $mid 1; Start-Sleep 2; Shot 'g-again'; Point $mid 700; Start-Sleep 1
+[U]::Animations($true); $server.Kill(); $run = Start-Process $noon '--startup' -PassThru; Start-Sleep 14; Note 'Resting after a new start' (Mem $run.Id)
+Point $mid 1; Start-Sleep 2; Shot 'g-again'
+# With the animations of Windows on, as nearly everybody has them, the sky of the weather lives.
+At ($mid + 168) 25; Start-Sleep 2; At ($mid + 146) 25; Start-Sleep 3; Shot 'g-living'; $c = (Get-Process -Id $run.Id).CPU; Start-Sleep 5; Note 'Processor with a living sky' ('{0:N1}% of one core' -f (((Get-Process -Id $run.Id).CPU - $c) / 5 * 100))
+$c = Changes ($mid - 300) 4 600 270 60; Note 'The sky changed in 60 pictures' "$c times"; if ($c -lt 5) { $bad += 'the sky does not live' }
+Point $mid 700; Start-Sleep 4; $c = (Get-Process -Id $run.Id).CPU; Start-Sleep 10; Note 'And when the mouse has left' ('{0:N2}% of one core' -f (((Get-Process -Id $run.Id).CPU - $c) / 10 * 100)); [U]::Animations($false)
 Copy-Item "$data\log.txt" "$Out/day-log.txt"; Get-Content "$data\log.txt"; Get-Content "$Out/calendar.txt"
 if (Select-String 'private-try|google.com/calendar' "$data\log.txt" -Quiet) { $bad += 'the link of a calendar is in the log' }
 Start-Process $noon '--uninstall', '--quiet' -Wait

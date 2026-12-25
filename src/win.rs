@@ -346,22 +346,29 @@ impl Stage {
             self.g.dc.EndDraw(None, None)?;
         }
         view::over(&mut self.g, m, d, now, scale)?;
+        // Words laid on afterwards have edges a shade different: from here on always the same ones, so nothing twinkles.
+        if self.g.still.over.is_some() { self.anew(m, d, now, scale)? }
         self.compose(m, d, scale)
     }
     fn compose(&mut self, m: &Model, d: &Data, scale: f32) -> Result<()> {
         let inner = &self.inner;
         self.c.show(&mut self.g, |g| view::compose(g, m, d, inner, scale, (0.0, 0.0), None))
     }
-    /// Only what moves by itself. `all`: the other one of the two pictures that take turns has not seen the rest yet.
-    fn again(&mut self, m: &Model, d: &Data, now: f64, scale: f32, all: bool) -> Result<()> {
+    /// What moves by itself, on what was kept under it.
+    fn anew(&mut self, m: &Model, d: &Data, now: f64, scale: f32) -> Result<()> {
         for (b, kept) in &self.g.still.under { crate::gfx::copy(&self.inner, (b[0], b[1]), kept, [0, 0, b[2] - b[0], b[3] - b[1]])? }
         unsafe {
             self.g.dc.SetTarget(&self.inner);
             self.g.dc.BeginDraw();
             view::again(&mut self.g, m, d, now, scale);
-            self.g.dc.EndDraw(None, None)?;
+            let done = self.g.dc.EndDraw(None, None);
             self.g.dc.SetTarget(None);
+            done
         }
+    }
+    /// Only what moves by itself. `all`: the other one of the two pictures that take turns has not seen the rest yet.
+    fn again(&mut self, m: &Model, d: &Data, now: f64, scale: f32, all: bool) -> Result<()> {
+        self.anew(m, d, now, scale)?;
         if all { return self.compose(m, d, scale) }
         let (inner, parts) = (&self.inner, view::parted(m, scale, self.g.still.under.iter().map(|u| u.0)));
         self.c.patch(&mut self.g, inner, parts, |g, b| view::compose(g, m, d, inner, scale, (0.0, 0.0), Some(b)))
