@@ -1,0 +1,28 @@
+Resting, nothing connected: 0.7 MB (all 3.8 MB, with shared parts 2.5 MB)
+The calendar to connect to, after: 2 ms
+It answers: 200
+A calendar read after: 5 ms
+A calendar of Google read after: 2 ms
+The city chosen after: 1 ms
+The weather read after: 0 ms
+With the settings open: 14.3 MB (all 36.0 MB, with shared parts 31.8 MB)
+With the calendar open: 17.1 MB (all 36.0 MB, with shared parts 33.4 MB)
+Processor with the weather open: 0.05% of one core
+The board after: 693 ms
+The tasks after the shortcut: 41 ms
+The task kept after: 18 ms
+Tasks: 1	29970069	-	-	drink water
+The reminder came down after: 60765 ms
+Now: 13:09:01
+Tasks: 1	29970069	s-	29970069	drink water
+Seconds left to the meeting: 411
+The meeting came down after: 111254 ms
+Minutes before the meeting: 5.0
+The browser opens the meeting after: 186 ms
+Resting afterwards: 1.1 MB (all 11.8 MB, with shared parts 3.1 MB)
+Processor at rest: 0.05% of one core
+Threads: 10
+Resting after a new start: 0.7 MB (all 3.8 MB, with shared parts 2.5 MB)
+Processor with a living sky: 4.34% of one core
+The sky changed in 60 pictures: 29 times
+And when the mouse has left: 0.13% of one core

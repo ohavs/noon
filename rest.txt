@@ -1,0 +1,19 @@
+Resting, never opened: 0.6 MB (all 3.8 MB, with shared parts 2.2 MB)
+Processor for one opening and closing: 22 ms
+Open: 9.9 MB (all 17.1 MB, with shared parts 31.3 MB)
+Resting, opened once: 0.8 MB (all 6.5 MB, with shared parts 2.6 MB)
+Alert for caps after: 332 ms
+Alert for num after: 86 ms
+Alert for language after: 424 ms
+Settings open: 11.8 MB (all 32.1 MB, with shared parts 24.1 MB)
+Settings, as large as the screen: 18.4 MB (all 37.7 MB, with shared parts 45.5 MB)
+Settings, after all backgrounds went by: 21.9 MB (all 40.8 MB, with shared parts 50.2 MB)
+Settings close in: 145 ms
+Background editor open: 21.8 MB (all 55.4 MB, with shared parts 36.7 MB)
+A background from the internet, saved in: 2.0 s
+Processor for a second of moving the clock: 594 ms
+Background editor, after some use: 30.2 MB (all 58.1 MB, with shared parts 52.0 MB)
+Most at any time: 76.5 MB
+Resting again: 1.0 MB (all 12.6 MB, with shared parts 2.8 MB)
+Processor at rest: 0.3% of one core
+Resting, picture follows the mouse: 0.8 MB (all 41.9 MB, with shared parts 2.6 MB)

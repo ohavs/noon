@@ -1,0 +1,12 @@
+Resting before: 0.7 MB (all 3.8 MB, with shared parts 2.5 MB)
+The window for files after: 0.3 s
+The first picture ready after: 7.7 s
+Memory of the short second one, at most: 333 MB
+The editor with it: 42.3 MB (all 60.7 MB, with shared parts 75.6 MB)
+Processor for both ways: 5.6 s
+Cut again and on the desktop after: 1.5 s
+Resting with it: 2.4 MB (all 9.7 MB, with shared parts 5.2 MB)
+In the wallpaper after: 3.6 s
+Resting, in the wallpaper: 1.8 MB (all 9.2 MB, with shared parts 4.2 MB)
+The new wallpaper after: 4.3 s
+Resting after a new start: 2.3 MB (all 5.2 MB, with shared parts 14.8 MB)

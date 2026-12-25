@@ -1,0 +1,5 @@
+With the page open: 15.3 MB (all 28.1 MB, with shared parts 32.9 MB)
+Cups: 20812 2 29970065
+Spent: 29970065 0 1800 coffee | 29970065 4 12050 gift for dana
+The file: תאריך,על מה,סוג,סכום / 2026-12-25,coffee,אוכל בחוץ,18.00 / 
+Resting after a new start: 2.2 MB (all 4.9 MB, with shared parts 10.3 MB)

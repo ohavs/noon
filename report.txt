@@ -1,0 +1,19 @@
+Noon 0.15.1, installed: yes
+This file holds only technical facts about Windows. No names, files or pictures.
+
+Windows: Windows Server 2025 Datacenter 24H2 build 26100.34034
+Graphics: not used yet
+Screen: 1920x1080, scale 1
+Notch: not opened yet
+Background: dolomites
+Memory at rest: 0.8 MB, with what Windows put aside 41.9 MB
+Memory now: 0.8 MB, with what Windows put aside 41.9 MB
+Drawing with the graphics card: false, drivers loaded: none
+Desktop layer: Moving, raised true, seen on screen: 90%
+
+Desktop windows:
+Progman 100e4 raised=true
+  SHELLDLL_DefView 40070 ex=80000 visible=true 1920x1080
+    SysListView32 100e8 ex=0 visible=true 1920x1080
+      SysHeader32 100ec ex=0 visible=false 0x0
+  WorkerW e0222 ex=0 visible=true 1920x1080

@@ -1,0 +1,19 @@
+The first plays after: 2863 ms
+One that plays, on the page: 11.7 MB (all 19.3 MB, with shared parts 37.3 MB)
+The second plays after: 1085 ms
+Two that play, on the page: 12.6 MB (all 20.2 MB, with shared parts 40.5 MB)
+Processor with the page of the music open: 6.45% of one core
+What stands still changed in 60 pictures: 0 times
+With what moves: 59 times
+One of them stopped after: 45 ms
+Then: First is quiet, Second plays
+The other stopped after: 114 ms
+Then: First is quiet, Second is quiet
+It plays again after: 62 ms
+Then: First is quiet, Second plays
+The cassette: 22.0 MB (all 30.8 MB, with shared parts 57.8 MB)
+Only one plays after: 126 ms
+Then: First plays, Second is quiet
+Processor while the cassette turns: 6.67% of one core
+Resting afterwards: 2.7 MB (all 8.1 MB, with shared parts 6.4 MB)
+Processor at rest: 0.00% of one core

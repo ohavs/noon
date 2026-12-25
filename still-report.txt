@@ -1,0 +1,25 @@
+Noon 0.15.1, installed: yes
+This file holds only technical facts about Windows. No names, files or pictures.
+
+Windows: Windows Server 2025 Datacenter 24H2 build 26100.34034
+Graphics: Microsoft Basic Render Driver
+Screen: 1920x1080, scale 1
+Notch: composition, soft edges true, seen on screen true
+Waking the graphics: 2 times, usual 16 ms, longest 16 ms
+Background: dolomites
+Memory at rest: 1.0 MB, with what Windows put aside 12.6 MB
+Memory now: 3.5 MB, with what Windows put aside 13.8 MB
+Drawing with the graphics card: false, drivers loaded: none
+Motion: 88 frames, usual 16.1 ms, slowest tenth 31.1 ms, slowest 1% 31.6 ms
+Drawing: 114 frames, usual 15.8 ms, slowest tenth 30.7 ms, slowest 1% 31.4 ms
+Desktop layer: Still, raised true, seen on screen: 98%
+
+Desktop windows:
+Progman 100e4 raised=true
+  SHELLDLL_DefView 40070 ex=80000 visible=true 1920x1080
+    SysListView32 100e8 ex=0 visible=true 1920x1080
+      SysHeader32 100ec ex=0 visible=false 0x0
+  WorkerW c0222 ex=0 visible=true 1920x1080
+  NoonDesk 20242 ex=8080020 visible=true 366x41
+  NoonDesk 300a2 ex=8080020 visible=true 1414x467
+  NoonDesk 300ca ex=8080020 visible=true 1920x1080

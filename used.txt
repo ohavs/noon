@@ -1,0 +1,10 @@
+Resting, while it counts: 2.3 MB (all 4.6 MB, with shared parts 14.7 MB)
+With the page open: 13.1 MB (all 22.6 MB, with shared parts 48.2 MB)
+With the load open: 18.0 MB (all 27.9 MB, with shared parts 53.6 MB)
+Threads: 16, then 17
+Processor with the load open: 1.6% of one core
+Seconds counted: 94, of 118
+What is kept: p C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe	Windows PowerShell 5.1 | p C:\Windows\System32\notepad.exe	Notepad | d 20812 0,0,0,0,0,0,0,0,0,0,0,0,0,94,0,0,0,0,0,0,0,0,0,0 0:68 1:26
+Resting afterwards: 1.3 MB (all 10.9 MB, with shared parts 3.2 MB)
+Processor at rest: 0.00% of one core
+Seconds before the new start: 14

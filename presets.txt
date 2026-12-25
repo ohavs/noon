@@ -1,0 +1,267 @@
+preset 1 home
+shape attached
+rest hidden
+opens hover
+screen mouse
+waiting off
+waiting-after 5
+waiting-look sun
+waiting-moves on
+wheel volume
+ctrl-wheel volume
+messages on
+messages-hidden off
+messages-only-here off
+music-look cover
+players on
+players-alone off
+bluetooth on
+brightness on
+microphone on
+camera on
+shelf on
+shelf-look cards
+peek on
+convert on
+phone on
+copies on
+copies-stay on
+program-sound on
+calendar on
+calendar-look month
+meetings on
+tasks on
+task-key on
+reminders on
+weather on
+rain on
+hebrew-calendar on
+rest-times on
+rest-word off
+screen-time on
+rest-after off
+load on
+water off
+cups 8
+water-word off
+expenses off
+search on
+search-in programs files windows sums noon
+pick-colour on
+notes on
+note-key on
+teleprompter off
+teleprompter-key on
+teleprompter-unseen on
+pages home music focus calendar tasks weather shelf copies notes teleprompter screen-time water-money sound
+home song meeting weather
+always-home off
+music-bars bars
+volume on
+keyboard on
+caps on
+num on
+stay usual
+power on
+song on
+game on
+widgets off
+colour all
+colour-clock off
+desk on
+picture dawn
+into-windows off
+motion off
+shots on
+shot-key on
+shot-file off
+scene dawn
+design look own 0.000 1.000 0.000 0.000 0 0.8500 0.1800 0.0600 0.000 0.000 0.000 0 1 0.000
+design clock 0 tall fff6ec 0 1 0.50000,0.33500,0.50000 
+design date 1 gs fff6ec 0 1 auto 0
+widget date on small
+widget weather on large
+widget meetings on small
+widget tasks on large
+widget music on small
+widget clock off small
+widget focus off small
+widget batteries off large
+preset 2 work
+pages home music focus calendar tasks weather shelf copies notes teleprompter screen-time water-money sound
+home song meeting weather
+shape attached
+rest hidden
+opens hover
+stay usual
+always-home off
+music-look cover
+music-bars bars
+messages on
+messages-hidden off
+messages-only-here off
+water on
+water-word off
+expenses off
+rest-after off
+waiting off
+teleprompter off
+calendar-look month
+shelf-look cards
+calendar on
+tasks on
+weather on
+shelf on
+copies on
+notes on
+screen-time on
+load on
+program-sound on
+search on
+shots on
+shot-file off
+song on
+volume on
+keyboard on
+caps on
+num on
+power on
+bluetooth on
+brightness on
+microphone on
+camera on
+game on
+meetings on
+reminders on
+rain on
+hebrew-calendar on
+rest-times on
+rest-word off
+players on
+players-alone off
+wheel volume
+ctrl-wheel volume
+screen mouse
+peek on
+convert on
+phone on
+copies-stay on
+shot-key on
+task-key on
+note-key on
+teleprompter-key on
+teleprompter-unseen on
+pick-colour on
+search-in programs files windows sums noon
+cups 8
+waiting-after 5
+waiting-look sun
+waiting-moves on
+desk on
+widgets on
+colour all
+colour-clock off
+motion off
+into-windows off
+picture night
+scene night
+design look own 0.000 1.000 0.000 0.000 0 0.8500 0.1800 0.0600 0.000 0.000 0.000 0 1 0.000
+design clock 0 tall eaf1ff 0 1 0.50000,0.33500,0.50000 
+design date 1 gs eaf1ff 0 1 auto 0
+widget date on small
+widget weather on large
+widget meetings on small
+widget tasks on large
+widget music on small
+widget clock off small
+widget focus off small
+widget batteries off large
+aside over 2 work
+pages home music focus calendar tasks weather shelf copies notes teleprompter screen-time water-money sound
+home song meeting weather
+shape attached
+rest hidden
+opens hover
+stay usual
+always-home off
+music-look cover
+music-bars bars
+messages on
+messages-hidden off
+messages-only-here off
+water on
+water-word off
+expenses off
+rest-after off
+waiting off
+teleprompter off
+calendar-look month
+shelf-look cards
+calendar on
+tasks on
+weather on
+shelf on
+copies on
+notes on
+screen-time on
+load on
+program-sound on
+search on
+shots on
+shot-file off
+song on
+volume on
+keyboard on
+caps on
+num on
+power on
+bluetooth on
+brightness on
+microphone on
+camera on
+game on
+meetings on
+reminders on
+rain on
+hebrew-calendar on
+rest-times on
+rest-word off
+players on
+players-alone off
+wheel volume
+ctrl-wheel volume
+screen mouse
+peek on
+convert on
+phone on
+copies-stay on
+shot-key on
+task-key on
+note-key on
+teleprompter-key on
+teleprompter-unseen on
+pick-colour on
+search-in programs files windows sums noon
+cups 8
+waiting-after 5
+waiting-look sun
+waiting-moves on
+desk on
+widgets on
+colour all
+colour-clock off
+motion off
+into-windows off
+picture night
+scene night
+design look own 0.000 1.000 0.000 0.000 0 0.8500 0.1800 0.0600 0.000 0.000 0.000 0 1 0.000
+design clock 0 tall eaf1ff 0 1 0.50000,0.33500,0.50000 
+design date 1 gs eaf1ff 0 1 auto 0
+widget date on small
+widget weather on large
+widget meetings on small
+widget tasks on large
+widget music on small
+widget clock off small
+widget focus off small
+widget batteries off large

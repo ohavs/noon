@@ -1,0 +1,13 @@
+13:05:07.357 installed 0.15.1
+13:05:07.393 start 0.15.1
+13:05:07.639 background dawn drawn in 182 ms
+13:05:07.696 desktop layer: Still
+13:05:07.696 colour: 256 1
+13:05:09.022 desktop layer Still: 98% seen
+13:07:20.902 Windows writes down who asks and who tells without end: looking less often
+13:07:20.963 Windows writes down who asks and who tells without end: looking less often
+13:07:44.670 stop
+13:07:44.709 start 0.15.1
+13:07:44.790 desktop layer: Still
+13:07:44.791 colour: 256 1
+13:07:46.098 desktop layer Still: 98% seen

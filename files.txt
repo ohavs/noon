@@ -1,0 +1,28 @@
+Sound and film of Windows: mfplat.dll True, mfreadwrite.dll True, mfplay.dll True
+Resting before: 0.7 MB (all 3.8 MB, with shared parts 2.5 MB)
+While a picture is looked at: 11.1 MB (all 19.9 MB, with shared parts 35.7 MB)
+The short second one: 2.5 MB (all 3.3 MB, with shared parts 14.1 MB)
+The short second one, with sound: 2.7 MB (all 3.9 MB, with shared parts 23.4 MB)
+The film after: 292 ms
+Different moments of the film: 7
+The film is at: 880, 64 to 1275, 286
+Opened by pressing twice, after: 69 ms
+שקיעה.jpg as שקיעה.png after: 84 ms
+שקיעה.png: 54046 bytes, begins 89-50-4E-47-0D-0A-1A-0A-00-00-00-0D, 0 seconds
+שקיעה.jpg as שקיעה.pdf after: 78 ms
+שקיעה.pdf: 40796 bytes, begins 25-50-44-46-2D-31-2E-34-0A-25-E2-E3, 0 seconds
+tone.wav as tone.mp3 after: 495 ms
+tone.mp3: 130223 bytes, begins 49-44-33-03-00-00-00-00-03-25-54-46, 4.1 seconds
+tone.wav as tone.m4a after: 280 ms
+tone.m4a: 82052 bytes, begins 00-00-00-18-66-74-79-70-6D-70-34-32, 4 seconds
+talk.mp4 as talk.mp3 after: 288 ms
+talk.mp3: 192431 bytes, begins 49-44-33-03-00-00-00-00-03-25-54-46, 6 seconds
+talk.mp4 as talk (2).mp4 after: 193 ms
+talk (2).mp4: 106032 bytes, begins 00-00-00-18-66-74-79-70-6D-70-34-32, 6 seconds
+The one that waits for the phone: 1.6 MB (all 2.2 MB, with shared parts 12.6 MB)
+It listens at: 10.1.0.74 58252
+The link: U http://10.1.0.74:58254/...
+Sent by the phone: 200
+Where it is from: [ZoneTransfer] ZoneId=3
+Resting afterwards: 1.2 MB (all 8.1 MB, with shared parts 3.0 MB)
+Processor at rest: 0.26% of one core

@@ -1,0 +1,31 @@
+13:05:12.265 installed 0.15.1
+13:05:12.311 start 0.15.1
+13:05:12.598 background dawn drawn in 208 ms
+13:05:12.691 desktop layer: Still
+13:05:12.691 colour: 256 1
+13:05:13.959 desktop layer Still: 98% seen
+13:05:47.038 own picture my1: 3840x2160, made in 5358 ms, Place { x: 0.34, y: 0.32, s: 0.54, cut: 0.1, light: 0.5788893 }
+13:06:12.286 own picture my1: cut at 0.047 in 2120 ms
+13:06:12.929 background my1 drawn in 637 ms
+13:06:13.013 desktop layer: Still
+13:06:13.015 colour: 239 1
+13:06:14.195 desktop layer Still: 99% seen
+13:06:49.466 desktop layer: Still
+13:06:49.541 colour: 65 0
+13:06:50.812 desktop layer Still: 100% seen
+13:07:01.421 own picture my2: 3840x2160, made in 5117 ms, Place { x: 0.5, y: 0.345, s: 0.54, cut: 0.1, light: 0.86030865 }
+13:07:01.567 desktop layer: Still
+13:07:07.469 background my2 drawn in 402 ms
+13:07:07.561 desktop layer: Still
+13:07:07.561 colour: 66 0
+13:07:08.910 desktop layer Still: 97% seen
+13:07:39.830 stop
+13:07:41.037 start 0.15.1
+13:07:41.141 desktop layer: Still
+13:07:41.147 colour: 66 0
+13:07:42.336 desktop layer Still: 98% seen
+13:07:45.240 own picture my3: 3840x2160, made in 4048 ms, Place { x: 0.66, y: 0.29500002, s: 0.54, cut: 0.1, light: 0.6618042 }
+13:07:45.640 background my3 drawn in 378 ms
+13:07:45.723 desktop layer: Still
+13:07:45.724 colour: 256 1
+13:07:47.158 desktop layer Still: 98% seen

@@ -1,0 +1,15 @@
+Resting before: 0.7 MB (all 3.8 MB, with shared parts 2.5 MB)
+The screen to choose from after: 218 ms
+While choosing: 16.0 MB (all 22.8 MB, with shared parts 42.3 MB)
+The island with the screenshot after: 43 ms
+On the clipboard: 1000x600
+The editor after: 49 ms
+With the editor open: 14.8 MB (all 21.8 MB, with shared parts 53.2 MB)
+The file in the folder after: 4 ms
+Files on the desktop after dragging: 1
+The island for the X after: 32 ms
+The X closed it in: 77 ms
+The island once more after: 32 ms
+It left by itself in: 4028 ms
+Resting afterwards: 0.8 MB (all 12.3 MB, with shared parts 2.6 MB)
+Processor at rest: 0.00% of one core

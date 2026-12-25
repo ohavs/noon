@@ -1,0 +1,8 @@
+13:06:53.723 installed 0.15.1
+13:06:53.781 start 0.15.1
+13:06:54.108 background dawn drawn in 236 ms
+13:06:54.273 desktop layer: Still
+13:06:54.273 colour: 256 1
+13:06:55.440 desktop layer Still: 98% seen
+13:07:06.676 listening: Error { code: HRESULT(0x80070490), message: "Element not found." }
+13:08:33.521 stop

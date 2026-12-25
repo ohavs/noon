@@ -1,0 +1,19 @@
+Resting, no notes yet: 1.6 MB (all 4.6 MB, with shared parts 7.4 MB)
+Open after: 193 ms
+By the keys: cfirst line/second dlineb/athirde
+Chosen by the keys: cfirst line/second
+After cutting:  dlineb/athirde
+Back again: cfirst line/second dlineb/athirde
+And on again:  dlineb/athirde
+Where one clicks: cfirst linez/second dlineb/athirde
+Two clicks: second
+Dragged over: cfirst linez/second dlineb/athirde
+A line with a number: שורה 9
+A line that goes on: מילה 1 מילה 2 מילה 3 מילה 4 מילה 5 מילה 6 מילה
+The long one: שלום 12:30 Noon/מילה 1 מילה 2 מילה 3 מילה 4 מילה 5 מילה 6 מילה 7 מילה 8 מילה 9 מילה 10 מילה 11 מילה 12 מילה 13 מילה 14/English in between//שורה 1/שורה 2/שורה 3/שורה 4/שורה 5/שורה 6/שורה 7/שורה 8/שורה 9
+While it is open: 10.9 MB (all 18.1 MB, with shared parts 38.6 MB)
+The file: 558 bytes
+After a new start: שלום 12:30 Noon/מילה 1 מילה 2 מילה 3 מילה 4 מילה 5 מילה 6 מילה 7 מילה 8 מילה 9 מילה 10 מילה 11 מילה 12 מילה 13 מילה 14/English in between//שורה 1/שורה 2/שורה 3/שורה 4/שורה 5/שורה 6/שורה 7/שורה 8/שורה 9
+Back from the bin: שלום 12:30 Noon/מילה 1 מילה 2 מילה 3 מילה 4 מילה 5 מילה 6 מילה 7 מילה 8 מילה 9 מילה 10 מילה 11 מילה 12 מילה 13 מילה 14/English in between//שורה 1/שורה 2/שורה 3/שורה 4/שורה 5/שורה 6/שורה 7/שורה 8/שורה 9
+Resting afterwards: 1.8 MB (all 8.2 MB, with shared parts 8.2 MB)
+Processor at rest: 0.00% of one core

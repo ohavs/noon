@@ -1,0 +1,31 @@
+13:05:06.860 installed 0.15.1
+13:05:06.905 start 0.15.1
+13:05:07.223 background dawn drawn in 229 ms
+13:05:07.328 desktop layer: Still
+13:05:07.329 colour: 256 1
+13:05:08.510 desktop layer Still: 98% seen
+13:05:13.271 hides for WindowsForms10.Window.8.app.0.34f5582_r6_ad1 1920x1080
+13:05:18.995 is back for Shell_TrayWnd 1920x48
+13:05:21.279 hides for WindowsForms10.Window.8.app.0.34f5582_r6_ad1 1920x1080
+13:05:27.216 stop
+13:05:27.240 game mode, until the game ends
+13:05:41.272 game mode ends, the game is over
+13:05:41.296 start 0.15.1
+13:05:41.409 desktop layer: Still
+13:05:41.411 colour: 256 1
+13:05:42.640 desktop layer Still: 96% seen
+13:05:49.875 stop
+13:05:49.901 game mode, by hand
+13:05:50.906 game mode ends, by hand
+13:05:50.928 start 0.15.1
+13:05:51.047 desktop layer: Still
+13:05:51.053 colour: 256 1
+13:05:52.249 desktop layer Still: 96% seen
+13:05:55.677 stop
+13:05:55.703 game mode, by hand
+13:05:56.767 game mode ends, by hand
+13:05:56.786 start 0.15.1
+13:05:56.889 desktop layer: Still
+13:05:56.895 colour: 256 1
+13:05:58.120 desktop layer Still: 96% seen
+13:05:59.832 stop

@@ -1,0 +1,39 @@
+Resting without them: 2.4 MB (all 5.0 MB, with shared parts 14.6 MB)
+Shown after: 3 ms
+At first: 1746,858,150,150 | 1418,858,314,150 | 1254,858,150,150 | 926,858,314,150 | 762,858,150,150
+A task done after: 39 ms
+Larger after: 32 ms
+One larger: 1746,858,150,150 | 1418,858,314,150 | 1090,858,314,150 | 762,858,314,150 | 598,858,150,150
+Small again after: 30 ms
+While dragging: 0,23,1920,2 | 1895,0,2,1032 | 1746,24,150,150 | 1418,858,314,150 | 1254,858,150,150 | 926,858,314,150 | 762,858,150,150
+Processor for dragging: 0.23 s
+date on small right 24 top 24
+weather on large right 188 bottom 24
+meetings on small right 516 bottom 24
+tasks on large right 680 bottom 24
+music on small left 762 bottom 24
+clock off small
+focus off small
+batteries off large
+Hidden after: 30 ms
+Resting with four: 3.0 MB (all 9.0 MB, with shared parts 11.6 MB)
+Processor at rest: 0.065% of one core
+A whole minute at rest, the clock and four widgets with it: 0.065% of one core
+Processor while the mouse goes over them: 0.02 s in 4 s
+With the timer: 1746,24,150,150 | 1746,858,150,150 | 1418,858,314,150 | 1254,858,150,150 | 926,858,314,150
+While the timer runs: 1.0 MB (all 10.1 MB, with shared parts 2.9 MB)
+Processor while the timer runs: 0.057% of one core
+The card on our background: Color [A=255, R=37, G=66, B=104]
+Red after: 34 ms
+The card on red: Color [A=255, R=100, G=44, B=40]
+Green after: 87 ms
+The card on green: Color [A=255, R=33, G=76, B=37]
+The card without colour: Color [A=255, R=19, G=30, B=31]
+Back with Explorer after: 183 ms
+With the new Explorer: 1746,24,150,150 | 1746,858,150,150 | 1418,858,314,150 | 1254,858,150,150 | 1090,858,150,150
+Gone for the game after: 2719 ms
+In game mode: 0.0 MB (all 2.2 MB, with shared parts 0.1 MB)
+Back after the game: 106 ms
+Turned off after: 0 ms
+Resting, turned off: 3.1 MB (all 7.2 MB, with shared parts 11.5 MB)
+Turned on again after: 0 ms

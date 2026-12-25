@@ -1,0 +1,31 @@
+Resting before: 0.7 MB (all 3.8 MB, with shared parts 2.5 MB)
+The board after: 565 ms
+The place to let go after: 112 ms
+Files on the shelf after: 9 ms
+Files on the shelf: 3
+A file in a folder: plan at 1372, 599
+The place to let go, beside the line, after: 32 ms
+Still three, one of them on top: 3
+Words on the shelf after: 20 ms
+New files in Downloads: 1
+With the shelf open: 11.7 MB (all 20.0 MB, with shared parts 38.8 MB)
+Dragged out: 1
+Dragged out together: 4
+On the shelf after taking one off: 3
+Files in the folder: 3
+On the shelf after clearing: 0
+Files in the folder still: 3
+The first copy kept after: 43 ms
+Copies kept: 5
+The copies after the shortcut: 47 ms
+With the copies open: 13.0 MB (all 21.9 MB, with shared parts 51.6 MB)
+Pasted by Enter after: 164 ms
+Pasted by Enter: https://example.com/plan
+Pasted by a click, of six: 6
+What it wrote: https://example.com/plan#FF9A62https://example.com/plan#FF9A62https://example.com/plan#FF9A62https://example.com/plan
+Pasted by a click, opened by the mouse, after: 141 ms
+Resting afterwards: 1.4 MB (all 9.6 MB, with shared parts 3.8 MB)
+Processor at rest: 0.20% of one core
+Not pasted: 0
+Threads: 13
+Copies after a new start: 5

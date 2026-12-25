@@ -1,0 +1,11 @@
+13:05:03.508 installed 0.15.1
+13:05:03.544 start 0.15.1
+13:05:06.419 background dawn drawn in 2123 ms
+13:05:06.495 desktop layer: Still
+13:05:06.495 colour: 256 1
+13:05:07.712 desktop layer Still: 98% seen
+13:06:11.084 stop
+13:06:11.124 start 0.15.1
+13:06:11.213 desktop layer: Still
+13:06:11.215 colour: 256 1
+13:06:12.433 desktop layer Still: 97% seen
