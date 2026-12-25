@@ -99,6 +99,7 @@ Await 'Back with Explorer after' 25 { (Count) -eq $n }; Start-Sleep 2; Shot 'w-e
 Keys 0x11, 0x12, 0x47; Await 'Gone for the game after' 8 { (Count) -eq 0 }; Start-Sleep 4; $g = (Get-Process Noon).Id; Note 'In game mode' (Mem $g)
 Keys 0x11, 0x12, 0x47; Await 'Back after the game' 8 { (Count) -eq $n }; Start-Sleep 1; Shot 'w-back'
 $run = Get-Process Noon; Start-Process $noon; Start-Sleep 2; Page 'widgets'; Pref 63 106; Await 'Turned off after' 3 { (Count) -eq 0 }; Keys 0x1B; Start-Sleep 26; Note 'Resting, turned off' (Mem $run.Id)
+Start-Process $noon; Start-Sleep 2; Page 'widgets'; Pref 63 106; Await 'Turned on again after' 3 { (Count) -eq $n }; Keys 0x1B
 if ($run.HasExited) { $bad += 'it ended by itself' }
 Copy-Item "$data\log.txt" "$Out/widgets-log.txt"; Get-Content "$data\log.txt"
 Start-Process $noon '--uninstall', '--quiet' -Wait

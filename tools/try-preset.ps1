@@ -10,7 +10,8 @@ function Await($what, $seconds, [scriptblock]$is) {
 # Whether all these lines are in the settings; the lines of one preset; and those that travel with a code.
 function Has { foreach ($l in $args) { if (!(Select-String "^$l`$" "$data\settings.txt" -Quiet)) { return $false } }; $true }
 function Kept($name) { $in = $false; foreach ($l in [IO.File]::ReadAllLines("$data\presets.txt")) { if ($l -match '^(preset|aside)') { $in = $l -match "^preset \d+ $name$" } elseif ($in) { $l } } }
-function Travels($name) { (Kept $name | Where-Object { $_ -notmatch '^(design|widget|scene) ' }) -join "`n" }
+function Travels($name) { (Kept $name | Where-Object { $_ -notmatch '^(design|widget|scene) ' } | Sort-Object) -join "`n" }
+function Widgets { [U]::FindWindow('NoonWidget', [NullString]::Value) -ne [IntPtr]::Zero }
 function Aside { [bool](Select-String '^aside' "$data\presets.txt" -Quiet) }
 function Settings($page) { Start-Process $noon; Start-Sleep 2; if ($page) { Page $page } }
 function Leave { Keys 0x1B; Start-Sleep 1; Point $mid 700 }
@@ -45,8 +46,8 @@ Settings 'presets'; Start-Sleep 2; Shot 'k-left'; Pref 122 104; Await 'Saved aft
 Pref 63 248; if (!(Has 'preset-desk on')) { $bad += 'the switch of the desktop does nothing' }
 Page 'desktop'; Pref 105 262; if (!(Chosen 'night')) { $bad += 'the background was not chosen' }; Page 'widgets'; Pref 63 106; Page 'presets'; Shot 'k-desk'; Pref 71 104; Start-Sleep 1
 if ((Kept 'work') -notcontains 'picture night' -or (Kept 'work') -notcontains 'widgets on') { $bad += 'the desktop was not kept' }
-Pref 444 130; if (!(Has 'preset 1' 'picture dawn' 'widgets off')) { $bad += 'the desktop did not come back' }; Leave; Start-Sleep 5; Shot 'k-desk-home'
-$cpu = (Get-Process -Id $run.Id).CPU; Keys 0x11, 0x12, 0x50; Await 'The other desktop after' 3 { Has 'preset 2' 'picture night' 'widgets on' }; Start-Sleep 5; Shot 'k-desk-work'; Note 'Processor for it' ('{0:N2} s' -f ((Get-Process -Id $run.Id).CPU - $cpu))
+Pref 444 130; if (!(Has 'preset 1' 'picture dawn' 'widgets off') -or (Widgets)) { $bad += 'the desktop did not come back' }; Leave; Start-Sleep 5; Shot 'k-desk-home'
+$cpu = (Get-Process -Id $run.Id).CPU; Keys 0x11, 0x12, 0x50; Await 'The other desktop after' 3 { (Has 'preset 2' 'picture night' 'widgets on') -and (Widgets) }; Start-Sleep 5; Shot 'k-desk-work'; Note 'Processor for it' ('{0:N2} s' -f ((Get-Process -Id $run.Id).CPU - $cpu))
 
 # To another computer. Here it is deleted, and the code brings it back: written by hand, and pasted.
 Settings 'presets'; [System.Windows.Forms.Clipboard]::Clear(); Pref 72 405; Shot 'k-code'; $code = [System.Windows.Forms.Clipboard]::GetText(); Note 'The code' "$code, $($code.Length) letters"
@@ -56,7 +57,7 @@ Pref 218 141; Shot 'k-pencil'; Pref 332 141; Start-Sleep -Milliseconds 500; Shot
 Pref 103 104; if (!(Kept 'work') -or !(Has 'preset 2')) { $bad += 'it did not come back' }; Pref 218 141; Pref 332 141; Pref 51 104; if (Aside) { $bad += 'the last word about it stayed' }
 $wrong = $code.Substring(0, $code.Length - 1) + $(if ($code.EndsWith('7')) { 'K' } else { '7' })
 Pref 320 458; Say $wrong.Replace('-', ' ').ToLower(); Keys 0x0D; Start-Sleep -Milliseconds 500; Shot 'k-wrong'; if (Kept 'work') { $bad += 'a wrong code was taken' }
-Keys 0x08; Say $code.Substring($code.Length - 1).ToLower(); Shot 'k-written'; Keys 0x0D; Await 'Written by hand' 3 { Kept 'work' }; Shot 'k-back'
+Keys 0x08; Say $code.Substring($code.Length - 1).ToLower(); Shot 'k-written'; Keys 0x0D; Await 'Written by hand' 3 { Kept 'work' }; Start-Sleep 1; Shot 'k-back'
 if ((Travels 'work') -ne $was) { $bad += 'the code brought something else'; Note 'Before' $was; Note 'After' (Travels 'work') }
 if ((((Kept 'work' | Where-Object { $_ -match '^widget ' }) -replace '^(\S+ \S+ \S+ \S+).*', '$1') -join ' ') -ne ($widgets -join ' ')) { $bad += 'the widgets of the code are others' }
 [System.Windows.Forms.Clipboard]::SetText("  $code  "); Pref 68 458; Await 'Pasted, and there already' 3 { Aside }; Shot 'k-again'; if (@(Select-String '^preset \d+ work$' "$data\presets.txt").Count -ne 1) { $bad += 'the same one is there twice' }

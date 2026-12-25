@@ -51,6 +51,8 @@ Close at hand:
 
 Each of these has a switch in the settings, and what is off costs nothing.
 
+**Presets**: the settings as they are now under a name, one for work and one for home. Move between them with a click, Ctrl+Alt+P, the search or the menu near the clock; the background, the clock and the widgets come along if you want. For another computer Noon makes a short code, like `NOON-4M5B-521E-K2`, to paste or to write by hand. No account and no server: everything is in the code itself.
+
 ## Build
 
 ```
@@ -73,6 +75,7 @@ tools/pack.sh                                 # Noon.exe, latest.txt and the zip
 | `src/picture.rs`, `easel.rs` | fetching a background and finishing it for this screen; the window that edits it |
 | `src/raster.rs` | shapes to pixels without a graphics card, for the line and the clock at rest |
 | `src/prefs.rs` | the settings window |
+| `src/preset.rs`, `sets.rs` | what belongs to a preset, and the code that brings one to another computer; keeping them |
 | `src/grid.rs` | where everything stands in the editor of backgrounds, for any screen |
 | `src/games.rs`, `game.rs` | telling a game from a film; game mode, when only the tray icon stays |
 | `src/pick.rs`, `snap.rs`, `shots.rs` | choosing a part of the screen; the picture, the clipboard and dragging it out; how these work together |

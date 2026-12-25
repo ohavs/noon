@@ -111,7 +111,7 @@ impl Wall {
         unsafe { if !GetMonitorInfoW(MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY), &mut i).as_bool() { return } }
         let (owner, k) = (desk::icons(), unsafe { windows::Win32::UI::HiDpi::GetDpiForSystem() } as f32 / 96.0);
         let (host, right) = owner.map_or((0, true), |o| (o.0.0 as isize, !o.1));
-        if (host, k) != (self.owner, self.k) { self.clear() } else if (i.rcWork, right) == (self.area, self.right) && !self.all.iter().any(|o| o.h.is_invalid()) { return }
+        if (host, k) != (self.owner, self.k) { self.clear() } else if (i.rcWork, right) == (self.area, self.right) && !self.all.is_empty() && !self.all.iter().any(|o| o.h.is_invalid()) { return }
         (self.owner, self.k, self.area, self.right) = (host, k, i.rcWork, right);
         self.place(now);
     }
