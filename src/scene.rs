@@ -2,6 +2,8 @@
 //! Everything is worked out on the processor, once. What stays is a flat picture, so a background costs nothing while the computer rests.
 use crate::layout::{Desk, Kind, face};
 
+mod art;
+
 pub type C3 = [f32; 3];
 
 /// A sky, or a set of colours for a painted scene: three colours from above to the horizon, and how the ground takes the light.
@@ -28,11 +30,41 @@ pub const SKIES: &[Sky] = &[
     Sky { id: "kPlum", he: "שזיף", en: "Plum", ink: Some(0xfff2fb), c: [0x1d1038, 0x3f1d63, 0xc06ad0], p: [0xa24ec4, 0x24104a, 0xea8fc0, 0x5a2590], ..SKY },
     Sky { id: "kSand", he: "חול", en: "Sand", ink: Some(0x5b4632), c: [0xefe6da, 0xdccdb9, 0xffffff], p: [0xcdb598, 0x6d5642, 0xe8d6bd, 0x9b7f63], ..SKY },
     Sky { id: "kMint", he: "מנטה", en: "Mint", ink: Some(0x0f4a46), c: [0xdff3ea, 0xb7e2d2, 0xffffff], p: [0x6fc4a9, 0x0f5a55, 0xa9e4cd, 0x2c8d80], ..SKY },
+    Sky { id: "cGold", he: "זהב", en: "Gold", ink: Some(0xfffaf0), c: [0x4a6aa8, 0xd9a58f, 0xffdca0], p: [0xfff0dc, 0x8a6d8f, 0xffcf8c, 0xc79aa0], orb: 0xfff0c8, glow: 0.42, ..SKY },
+    Sky { id: "cRose", he: "ורוד", en: "Rose", ink: Some(0xfffafc), c: [0x6f7fc6, 0xe7a9c0, 0xffd9cf], p: [0xffeef0, 0x8c78a8, 0xffc6c0, 0xcf9fbd], orb: 0xfff2e2, glow: 0.34, ..SKY },
+    Sky { id: "cDay", he: "יום", en: "Day", ink: Some(0xffffff), c: [0x1f63b8, 0x5fa3de, 0xc7e3f5], p: [0xffffff, 0x7f9cc2, 0xfffaf0, 0xb4cbe4], orb: 0xfffdf4, glow: 0.26, ..SKY },
+    Sky { id: "cNight", he: "לילה", en: "Night", ink: Some(0xeef3ff), c: [0x050a1d, 0x122550, 0x3a5a93], p: [0x9db4e0, 0x17244a, 0xcfdcff, 0x2c4478], orb: 0xe9f0ff, glow: 0.34, stars: true, moon: true, ..SKY },
+    Sky { id: "aGreen", he: "ירוק", en: "Green", ink: Some(0xf2fff8), c: [0x030a18, 0x08203a, 0x1b4a5e], p: [0x35f0a0, 0x04101a, 0x7a5cff, 0x35f0a0], orb: 0xeaf4ff, glow: 0.20, stars: true, moon: true, ..SKY },
+    Sky { id: "aViolet", he: "סגול", en: "Violet", ink: Some(0xfdf3ff), c: [0x080618, 0x1c1240, 0x3f2f6e], p: [0x7ff0e0, 0x0a0820, 0xe04fd8, 0x7ff0e0], orb: 0xf4ecff, glow: 0.20, stars: true, moon: true, ..SKY },
+    Sky { id: "aRed", he: "אדום", en: "Red", ink: Some(0xfff6f0), c: [0x0c0714, 0x2a1230, 0x5a2f4c], p: [0x9dff9a, 0x10070f, 0xff3f5c, 0x9dff9a], orb: 0xfff0ea, glow: 0.20, stars: true, moon: true, ..SKY },
+    Sky { id: "tBlue", he: "כחול", en: "Blue", ink: Some(0xf4f7ff), c: [0x060d24, 0x16305e, 0x4f74a8], p: [0x35517f, 0x070d1e, 0xffd08a, 0xcfe4ff], orb: 0xeaf0ff, glow: 0.30, stars: true, moon: true, ..SKY },
+    Sky { id: "tDusk", he: "ערב", en: "Evening", ink: Some(0xfff4ea), c: [0x231a4e, 0x9a4b83, 0xffa777], p: [0x8a5284, 0x170d2b, 0xffd694, 0xffb48a], orb: 0xffe8cc, glow: 0.40, moon: true, ..SKY },
+    Sky { id: "tDawn", he: "בוקר", en: "Morning", ink: Some(0x2f3f63), c: [0x8fa9d4, 0xf0c3bd, 0xffe9cf], p: [0xb9aec6, 0x4a5078, 0xffe6b0, 0xffffff], orb: 0xfffaec, glow: 0.22, ..SKY },
+    Sky { id: "tTeal", he: "טורקיז", en: "Teal", ink: Some(0xeafffb), c: [0x03191f, 0x0d4a52, 0x4fa79a], p: [0x2a6d70, 0x041418, 0xffe2a0, 0x9ffff0], orb: 0xecfff8, glow: 0.30, stars: true, moon: true, ..SKY },
+    Sky { id: "pSun", he: "שקיעה", en: "Sunset", ink: Some(0xfff4e6), c: [0x2c2a6b, 0xd4587a, 0xffb765], p: [0x7a3a78, 0x140a24, 0x2f1d52, 0x7a3a78], orb: 0xffe7a8, glow: 0.42, ..SKY },
+    Sky { id: "pPink", he: "ורוד", en: "Pink", ink: Some(0xfff8f4), c: [0x5b5cb8, 0xf08fb0, 0xffd3b0], p: [0xb0609c, 0x2a1440, 0x6a4a94, 0xb0609c], orb: 0xfff3d8, glow: 0.32, ..SKY },
+    Sky { id: "pTurq", he: "טורקיז", en: "Turquoise", ink: Some(0xfffdf2), c: [0x0c5c7c, 0x3fb3b0, 0xffe6a8], p: [0x2a8a94, 0x04222c, 0x0a4a5c, 0x2a8a94], orb: 0xfffbe0, glow: 0.34, ..SKY },
+    Sky { id: "pMoon", he: "לילה", en: "Night", ink: Some(0xeef4ff), c: [0x040a1c, 0x0f2854, 0x3a6299], p: [0x1b3563, 0x02060f, 0x07142c, 0x1b3563], orb: 0xeaf1ff, glow: 0.32, stars: true, moon: true, ..SKY },
+    Sky { id: "mPoppy", he: "פרגים", en: "Poppies", ink: Some(0xfffaf0), c: [0x5f8fc6, 0xeab98a, 0xffdf9c], p: [0xb0a050, 0x23381c, 0xe0301e, 0xff7a4a], orb: 0xfff2c8, glow: 0.42, ..SKY },
+    Sky { id: "mLilac", he: "לילך", en: "Lilac", ink: Some(0xfff8ff), c: [0x6a6fb8, 0xd9a8cf, 0xffdcd0], p: [0x8f8a86, 0x26304a, 0x8a5cd8, 0xe99ad8], orb: 0xfff0e2, glow: 0.36, ..SKY },
+    Sky { id: "mFresh", he: "אביב", en: "Spring", ink: Some(0x1d4a3a), c: [0x8fcbe8, 0xd8efe8, 0xf8f6d8], p: [0xa8cc70, 0x2a6a3a, 0xffffff, 0xffd94a], orb: 0xfffde8, glow: 0.28, ..SKY },
+    Sky { id: "mBlue", he: "ערב כחול", en: "Blue evening", ink: Some(0xeef4ff), c: [0x101c44, 0x3f5c98, 0xc79ab4], p: [0x3f5a70, 0x0a1420, 0x6f8cff, 0xf0b8d8], orb: 0xf4f0ff, glow: 0.28, stars: true, moon: true, ..SKY },
+    Sky { id: "lOcean", he: "ים", en: "Ocean", ink: Some(0xfff6e2), c: [0x0a2740, 0x061a2e, 0x1b5a80], p: [0xbfe6dc, 0x3d9db4, 0x15506f, 0xbfe6dc], ..SKY },
+    Sky { id: "lCoral", he: "אלמוג", en: "Coral", ink: Some(0xfff3e6), c: [0x451536, 0x2f0d2a, 0x8c2f55], p: [0xffd9c0, 0xf0806f, 0xa8325a, 0xffd9c0], ..SKY },
+    Sky { id: "lForest", he: "יער", en: "Forest", ink: Some(0xfdf8e2), c: [0x0c2a22, 0x071c17, 0x2a6a4a], p: [0xe3e8b8, 0x7fb07a, 0x2a6650, 0xe3e8b8], ..SKY },
+    Sky { id: "lNight", he: "לילה", en: "Night", ink: Some(0xffdf9c), c: [0x0c1030, 0x070a20, 0x2c3a86], p: [0x8d9ae0, 0x4552a8, 0x1d2660, 0x8d9ae0], ..SKY },
+    Sky { id: "bCandy", he: "סוכרייה", en: "Candy", ink: Some(0xffffff), c: [0xffd3cf, 0xf6a9b8, 0xffffff], p: [0xff6f7d, 0xffb84d, 0x7c6cf0, 0xff9fc6], ..SKY },
+    Sky { id: "bIce", he: "קרח", en: "Ice", ink: Some(0x274a7c), c: [0xe6eef8, 0xbfd2ea, 0xffffff], p: [0x8fb4ea, 0xdfe9f8, 0x4f7cd0, 0xffffff], ..SKY },
+    Sky { id: "bInk", he: "לילה", en: "Night", ink: Some(0xf4f2ff), c: [0x1c1a38, 0x100e24, 0x5a4fd0], p: [0x5b4ff0, 0x20c9c0, 0x2a2850, 0xf05fa8], ..SKY },
+    Sky { id: "bEarth", he: "אדמה", en: "Earth", ink: Some(0xfffaf2), c: [0xe6d3bd, 0xcfae90, 0xffffff], p: [0xb5563a, 0xeac9a0, 0x5f7a6a, 0xf0e4d4], ..SKY },
+    Sky { id: "gPink", he: "ורוד", en: "Pink", ink: Some(0xffffff), c: [0x0c0628, 0x4a1a78, 0xff5fa8], p: [0xff3f98, 0x0b0420, 0xffd76a, 0x3fe6ff], orb: 0xffffff, stars: true, ..SKY },
+    Sky { id: "gBlue", he: "כחול", en: "Blue", ink: Some(0xf2fbff), c: [0x020a20, 0x0b3a78, 0x38c4e8], p: [0x2a8cff, 0x02081c, 0xd8fbff, 0xc05fff], orb: 0xffffff, stars: true, ..SKY },
+    Sky { id: "gSun", he: "כתום", en: "Orange", ink: Some(0xfffaf0), c: [0x1c0820, 0x7a2048, 0xff8a4a], p: [0xff4f3a, 0x14040f, 0xffe27a, 0xff9f3f], orb: 0xffffff, stars: true, ..SKY },
 ];
 pub fn sky(id: &str) -> &'static Sky { SKIES.iter().find(|s| s.id == id).unwrap_or(&SKIES[0]) }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Paint { Photo, Hills, Sea, Silk }
+pub enum Paint { Photo, Hills, Sea, Silk, Clouds, Aurora, City, Palms, Meadow, Paper, Balls, Grid }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Group { Mine, Mountains, Desert, City, Sea, Space, Nature, Painted }
 type Span = (f32, f32);
@@ -79,6 +111,14 @@ pub const SCENES: &[Scene] = &[
     Scene { id: "hills", he: "גבעות בערפל", en: "Hills in mist", group: Group::Painted, paint: Paint::Hills, ink: 0xfffaf2, y: 0.44, s: 0.54, skies: &["hDawn", "hSage", "hRust", "hNight", "hPlum"], stars: 0.9, ..P },
     Scene { id: "sea", he: "ירח מעל הים", en: "Moon over the sea", group: Group::Painted, paint: Paint::Sea, font: "fine", ink: 0xf4f8ff, y: 0.43, s: 0.54, skies: &["wMoon", "wSun", "wPearl", "wJade"], stars: 0.9, ..P },
     Scene { id: "silk", he: "גלי צבע", en: "Waves of colour", group: Group::Painted, paint: Paint::Silk, font: "round", y: 0.37, skies: &["kDeep", "kPeach", "kPlum", "kSand", "kMint"], ..P },
+    Scene { id: "clouds", he: "מעל העננים", en: "Above the clouds", group: Group::Painted, paint: Paint::Clouds, font: "fine", ink: 0xfffaf0, y: 0.43, s: 0.56, skies: &["cGold", "cRose", "cDay", "cNight"], stars: 0.9, ..P },
+    Scene { id: "aurora", he: "זוהר הצפון", en: "Northern lights", group: Group::Painted, paint: Paint::Aurora, font: "wide", ink: 0xf2fff8, y: 0.44, s: 0.54, skies: &["aGreen", "aViolet", "aRed"], stars: 1.0, ..P },
+    Scene { id: "town", he: "עיר בלילה", en: "City at night", group: Group::Painted, paint: Paint::City, font: "poster", ink: 0xf4f7ff, y: 0.44, s: 0.54, skies: &["tBlue", "tDusk", "tDawn", "tTeal"], stars: 0.8, ..P },
+    Scene { id: "palms", he: "דקלים בשקיעה", en: "Palms at sunset", group: Group::Painted, paint: Paint::Palms, font: "round", ink: 0xfff4e6, x: 0.51, y: 0.42, s: 0.52, skies: &["pSun", "pPink", "pTurq", "pMoon"], stars: 0.9, ..P },
+    Scene { id: "meadow", he: "אחו פורח", en: "Meadow in bloom", group: Group::Painted, paint: Paint::Meadow, font: "bella", ink: 0xfffaf0, y: 0.45, s: 0.56, skies: &["mPoppy", "mLilac", "mFresh", "mBlue"], stars: 0.8, ..P },
+    Scene { id: "paper", he: "שכבות נייר", en: "Paper layers", group: Group::Painted, paint: Paint::Paper, font: "heavy", ink: 0xfff6e2, y: 0.46, s: 0.56, skies: &["lOcean", "lCoral", "lForest", "lNight"], ..P },
+    Scene { id: "balls", he: "כדורים", en: "Spheres", group: Group::Painted, paint: Paint::Balls, font: "round", y: 0.47, s: 0.60, skies: &["bCandy", "bIce", "bInk", "bEarth"], ..P },
+    Scene { id: "neon", he: "שמש ניאון", en: "Neon sun", group: Group::Painted, paint: Paint::Grid, font: "tech", y: 0.46, s: 0.56, skies: &["gPink", "gBlue", "gSun"], stars: 0.8, ..P },
 ];
 /// The picture Windows itself shows. It stays as it is; only the letters on it are ours.
 pub static WINDOWS: Scene = Scene { id: "windows", he: "הרקע של Windows", en: "Windows wallpaper", ..P };
@@ -127,6 +167,14 @@ impl Scene {
             Paint::Hills => Go { y: (0.34, 0.50), s: (0.38, 0.60), mx: (0.10, 0.90), my: (0.12, 0.48), mr: (0.035, 0.13), haze: (0.25, 1.0), b: (0.0, 1.0), depth: (1, 4), ..p },
             Paint::Sea => Go { y: (0.30, 0.50), s: (0.36, 0.62), mx: (0.25, 0.75), my: (0.22, 0.60), mr: (0.06, 0.17), haze: (0.0, 1.0), a: (0.0, 1.0), ..p },
             Paint::Silk => Go { y: (0.26, 0.50), s: (0.34, 0.60), haze: (0.0, 0.0), a: (0.25, 1.0), b: (-0.55, 0.55), d: (0.2, 1.0), depth: (1, 4), ..p },
+            Paint::Clouds => Go { y: (0.32, 0.50), s: (0.40, 0.64), mx: (0.10, 0.90), my: (0.10, 0.52), mr: (0.03, 0.10), haze: (0.0, 1.0), a: (0.0, 1.0), depth: (1, 3), ..p },
+            Paint::Aurora => Go { y: (0.32, 0.52), s: (0.38, 0.62), my: (0.10, 0.40), mr: (0.025, 0.08), haze: (0.0, 1.0), a: (0.2, 1.0), b: (0.3, 1.2), d: (0.0, 1.0), ..p },
+            Paint::City => Go { y: (0.32, 0.52), s: (0.38, 0.62), my: (0.10, 0.44), mr: (0.03, 0.12), haze: (0.0, 1.0), a: (0.0, 1.0), depth: (1, 4), ..p },
+            Paint::Palms => Go { y: (0.30, 0.52), s: (0.36, 0.60), mx: (0.30, 0.74), my: (0.20, 0.72), mr: (0.05, 0.15), haze: (0.0, 1.0), a: (0.0, 1.0), b: (0.0, 1.0), ..p },
+            Paint::Meadow => Go { y: (0.34, 0.56), s: (0.38, 0.64), my: (0.15, 0.60), mr: (0.03, 0.12), haze: (0.0, 0.0), a: (0.0, 1.0), b: (-0.8, 0.8), d: (0.0, 1.0), ..p },
+            Paint::Paper => Go { y: (0.40, 0.54), s: (0.40, 0.66), haze: (0.0, 0.0), a: (0.2, 1.0), d: (0.2, 1.0), depth: (1, 3), ..p },
+            Paint::Balls => Go { y: (0.36, 0.56), s: (0.40, 0.68), haze: (0.0, 0.0), a: (0.0, 1.0), b: (0.0, 1.0), d: (0.2, 1.0), ..p },
+            Paint::Grid => Go { y: (0.34, 0.56), s: (0.38, 0.64), haze: (0.0, 0.0), a: (0.2, 1.0), b: (0.0, 1.0), ..p },
         }
     }
     pub fn look(&self) -> Look {
@@ -136,6 +184,14 @@ impl Scene {
             Paint::Hills => Look { moon: true, mx: 0.87, my: 0.22, mr: 0.05, haze: 0.7, b: 0.72, depth: 2, seed: 4, ..l },
             Paint::Sea => Look { moon: true, mx: 0.5, my: 0.40, mr: 0.13, haze: 0.45, a: 0.45, seed: 2, ..l },
             Paint::Silk => Look { a: 0.62, b: -0.22, d: 0.85, depth: 2, seed: 3, ..l },
+            Paint::Clouds => Look { moon: true, mx: 0.74, my: 0.36, mr: 0.05, haze: 0.6, a: 0.5, depth: 1, seed: 3, ..l },
+            Paint::Aurora => Look { mx: 0.82, my: 0.18, mr: 0.04, haze: 0.5, a: 0.65, b: 0.9, d: 0.5, seed: 2, ..l },
+            Paint::City => Look { moon: true, mx: 0.80, my: 0.24, mr: 0.06, haze: 0.6, a: 0.6, depth: 2, seed: 3, ..l },
+            Paint::Palms => Look { moon: true, mx: 0.5, my: 0.60, mr: 0.10, haze: 0.5, a: 0.4, b: 0.5, seed: 1, ..l },
+            Paint::Meadow => Look { moon: true, mx: 0.70, my: 0.46, mr: 0.07, a: 0.5, b: 0.25, d: 0.7, seed: 2, ..l },
+            Paint::Paper => Look { a: 0.65, d: 0.8, depth: 2, seed: 3, ..l },
+            Paint::Balls => Look { a: 0.5, b: 0.6, d: 0.75, seed: 2, ..l },
+            Paint::Grid => Look { a: 0.6, b: 0.5, seed: 2, ..l },
         }
     }
     /// Whether this is the one that goes through the day.
@@ -165,7 +221,7 @@ impl Scene {
     /// Over the sea a moon right behind the clock comes to its front.
     pub fn moon_first(&self, l: &Look, clock_x: f32) -> bool { self.paint == Paint::Sea && l.moon && (l.mx - clock_x).abs() < 0.02 && l.mr < 0.14 }
     pub fn has_moon(&self, l: &Look) -> bool {
-        match self.paint { Paint::Photo => self.orb && (matches!(l.sky, "dusk" | "night") || l.sky == "own" && self.dark), Paint::Silk => false, _ => true }
+        match self.paint { Paint::Photo => self.orb && (matches!(l.sky, "dusk" | "night") || l.sky == "own" && self.dark), Paint::Silk | Paint::Paper | Paint::Balls | Paint::Grid => false, _ => true }
     }
     pub fn has_stars(&self, l: &Look) -> bool { match self.paint { Paint::Photo => l.sky == "night" || l.sky == "own" && self.dark && self.stars > 0.0, _ => sky(l.sky).stars } }
     /// Another sky, with what belongs to it.
@@ -285,6 +341,7 @@ impl Photo {
 pub struct Bake<'a> {
     s: &'static Scene, l: Look, photo: Option<&'a Photo>, moon: Option<Sheet>, size: (f32, f32), pub window: (usize, usize, usize, usize), first: bool,
     sky: [C3; 3], own: bool, st: f32, orb: C3, glow: f32, p: [C3; 4], lines: Vec<Vec<f32>>, trees: Vec<Vec<Option<[f32; 3]>>>, shade: bool,
+    masks: Vec<Vec<u8>>, balls: Vec<[f32; 8]>,
 }
 /// How the light and the warmth change every colour, also that of the letters.
 pub fn grade(l: &Look) -> C3 { [l.light * (1.0 + 0.13 * l.warm), l.light * (1.0 + 0.01 * l.warm), l.light * (1.0 - 0.15 * l.warm)] }
@@ -304,7 +361,7 @@ impl<'a> Bake<'a> {
         let mut b = Self {
             s, l, photo, moon: None, size: (w, h), window, first: s.moon_first(&l, clock_x), sky: k.c.map(rgb), own,
             st: l.stars * if own { s.own_stars * (s.dark && s.stars > 0.0) as u8 as f32 } else { k.stars as u8 as f32 },
-            orb: if s.paint == Paint::Photo { if night { [0.93, 0.95, 1.0] } else { [1.0, 0.97, 0.90] } } else { rgb(k.orb) }, glow: if s.paint == Paint::Photo { 0.10 } else { k.glow }, p: k.p.map(rgb), lines: vec![], trees: vec![], shade,
+            orb: if s.paint == Paint::Photo { if night { [0.93, 0.95, 1.0] } else { [1.0, 0.97, 0.90] } } else { rgb(k.orb) }, glow: if s.paint == Paint::Photo { 0.10 } else { k.glow }, p: k.p.map(rgb), lines: vec![], trees: vec![], shade, masks: vec![], balls: vec![],
         };
         b.l.moon &= s.has_moon(&l);
         if let Some(moon) = moon && s.needs_moon(&l) { let d = ((l.mr * 2.0 * h) as usize).clamp(8, moon.w); b.moon = Some(moon.small(d, d)) }
@@ -325,6 +382,7 @@ impl<'a> Bake<'a> {
             }).collect();
         }
         if s.paint == Paint::Sea { b.lines = (0..2).map(|i| across(&|x| island(i as f32, x, seed))).collect() }
+        b.prepare();
         b
     }
     fn heaven(&self, y: f32) -> C3 { if y < 0.5 { mix3(self.sky[0], self.sky[1], smooth(0.0, 0.5, y)) } else { mix3(self.sky[1], self.sky[2], smooth(0.5, 1.0, y)) } }
@@ -531,7 +589,8 @@ impl<'a> Bake<'a> {
             let y = ((t + row) as f32 + 0.5) / self.size.1;
             for x in 0..w {
                 let u = ((l + x) as f32 + 0.5) / self.size.0;
-                let d = match (self.s.paint, self.photo) { (Paint::Photo, Some(p)) => self.photo(p, &all[x * 4..x * 4 + 3], u, y), (Paint::Photo, None) => Dot { all: [0.1; 3], over: [0.0; 3], through: 1.0 }, (Paint::Hills, _) => self.hills(x, u, y), (Paint::Sea, _) => self.sea(x, u, y), (Paint::Silk, _) => self.silk(u, y) };
+                let d = match (self.s.paint, self.photo) { (Paint::Photo, Some(p)) => self.photo(p, &all[x * 4..x * 4 + 3], u, y), (Paint::Photo, None) => Dot { all: [0.1; 3], over: [0.0; 3], through: 1.0 }, (Paint::Hills, _) => self.hills(x, u, y), (Paint::Sea, _) => self.sea(x, u, y), (Paint::Silk, _) => self.silk(u, y),
+                    (Paint::Clouds, _) => self.clouds(u, y), (Paint::Aurora, _) => self.aurora(x, row, u, y), (Paint::City, _) => self.city(u, y), (Paint::Palms, _) => self.palms(x, row, u, y), (Paint::Meadow, _) => self.meadow(x, row, u, y), (Paint::Paper, _) => self.paper(u, y), (Paint::Balls, _) => self.balls(u, y), (Paint::Grid, _) => self.grid(x, u, y) };
                 // A trace of noise, so that wide skies show no steps.
                 let n = h2(x as f32 * 0.713 + 1.0, row as f32 * 0.387 + 1.0);
                 for k in 0..3 {
@@ -642,7 +701,7 @@ mod tests {
     }
     #[test]
     fn every_background_is_whole() {
-        assert_eq!(SCENES.len(), 27);
+        assert_eq!(SCENES.len(), 35);
         for (i, s) in SCENES.iter().enumerate() {
             assert!(SCENES[..i].iter().all(|o| o.id != s.id) && face(s.font).id == s.font, "{}", s.id);
             for k in s.skies { assert_eq!(sky(k).id, *k) }

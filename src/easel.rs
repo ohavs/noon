@@ -750,17 +750,31 @@ impl Easel {
         if s.skies.len() > 1 { out.push(Row::Dots(self.t(if s.paint == Paint::Photo { "שמיים" } else { "צבעים" }, if s.paint == Paint::Photo { "Sky" } else { "Colours" }), l.sky)) }
         let moon = s.paint == Paint::Photo || sky(l.sky).moon;
         if s.has_moon(l) { out.push(Row::Switch(if moon { self.t("ירח", "Moon") } else { self.t("שמש", "Sun") }, Act::Moon, l.moon)) }
-        if g.depth.1 > 0 { out.push(Row::Pick(self.t("השעון עומד", "The clock stands"), [("רחוק", "Far"), ("באמצע", "Middle"), ("קרוב", "Near"), ("הכי קרוב", "Nearest")].iter().zip(1..).map(|(n, d)| (self.t(n.0, n.1), Act::Depth(d), l.depth == d)).collect())) }
+        if g.depth.1 > 0 { out.push(Row::Pick(self.t("השעון עומד", "The clock stands"), [("רחוק", "Far"), ("באמצע", "Middle"), ("קרוב", "Near"), ("הכי קרוב", "Nearest")].iter().zip(1..).filter(|(_, d)| (g.depth.0..=g.depth.1).contains(d)).map(|(n, d)| (self.t(n.0, n.1), Act::Depth(d), l.depth == d)).collect())) }
         match s.paint {
             Paint::Photo => if g.haze.1 > 0.0 { out.push(dial(self.t("ערפל", "Mist"), Dial::Haze)) },
             Paint::Hills => out.extend([dial(self.t("עצים", "Trees"), Dial::B), dial(self.t("ערפל", "Mist"), Dial::Haze)]),
             Paint::Sea => out.extend([dial(self.t("גלים", "Waves"), Dial::A), dial(self.t("עננים", "Clouds"), Dial::Haze)]),
             Paint::Silk => out.extend([dial(self.t("גובה הגלים", "Height of the waves"), Dial::A), dial(self.t("זווית", "Angle"), Dial::B), dial(self.t("עומק הצל", "Depth of the shade"), Dial::D)]),
+            Paint::Clouds => out.extend([dial(self.t("גובה העננים", "Height of the clouds"), Dial::A), dial(self.t("ערפל", "Mist"), Dial::Haze)]),
+            Paint::Aurora => out.extend([dial(self.t("עוצמת הזוהר", "Strength of the lights"), Dial::A), dial(self.t("אורך הקרניים", "Length of the rays"), Dial::D), dial(self.t("גובה העצים", "Height of the trees"), Dial::B)]),
+            Paint::City => out.extend([dial(self.t("חלונות מוארים", "Lit windows"), Dial::A), dial(self.t("ערפל", "Mist"), Dial::Haze)]),
+            Paint::Palms => out.extend([dial(self.t("גודל הדקלים", "Size of the palms"), Dial::B), dial(self.t("גלים", "Waves"), Dial::A), dial(self.t("עננים", "Clouds"), Dial::Haze)]),
+            Paint::Meadow => out.extend([dial(self.t("גובה העשב", "Height of the grass"), Dial::A), dial(self.t("פרחים", "Flowers"), Dial::D), dial(self.t("רוח", "Wind"), Dial::B)]),
+            Paint::Paper => out.extend([dial(self.t("כמה גלי", "How wavy"), Dial::A), dial(self.t("עומק הצל", "Depth of the shade"), Dial::D)]),
+            Paint::Balls => out.extend([dial(self.t("כמה כדורים", "How many spheres"), Dial::A), dial(self.t("ברק", "Shine"), Dial::B), dial(self.t("עומק הצל", "Depth of the shade"), Dial::D)]),
+            Paint::Grid => out.extend([dial(self.t("עוצמת האור", "Strength of the light"), Dial::A), dial(self.t("גובה ההרים", "Height of the mountains"), Dial::B)]),
         }
         if s.has_moon(l) && l.moon { out.push(dial(if moon { self.t("גודל הירח", "Size of the moon") } else { self.t("גודל השמש", "Size of the sun") }, Dial::Moon)) }
         if s.has_stars(l) { out.push(dial(self.t("כוכבים", "Stars"), Dial::Stars)) }
         out.extend([dial(self.t("קר או חם", "Cold or warm"), Dial::Warm), dial(self.t("אור", "Light"), Dial::Light)]);
-        match s.paint { Paint::Photo => {} Paint::Hills => out.push(Row::Button(self.t("גבעות אחרות", "Other hills"), Act::Seed)), Paint::Sea => out.push(Row::Button(self.t("חוף אחר", "Another shore"), Act::Seed)), Paint::Silk => out.push(Row::Button(self.t("צורה אחרת", "Another shape"), Act::Seed)) }
+        let other = match s.paint {
+            Paint::Photo => None,
+            Paint::Hills => Some(("גבעות אחרות", "Other hills")), Paint::Sea | Paint::Palms => Some(("חוף אחר", "Another shore")), Paint::Silk | Paint::Paper => Some(("צורה אחרת", "Another shape")),
+            Paint::Clouds => Some(("עננים אחרים", "Other clouds")), Paint::Aurora => Some(("זוהר אחר", "Other lights")), Paint::City => Some(("עיר אחרת", "Another city")),
+            Paint::Meadow => Some(("אחו אחר", "Another meadow")), Paint::Balls => Some(("סידור אחר", "Another order")), Paint::Grid => Some(("הרים אחרים", "Other mountains")),
+        };
+        if let Some((he, en)) = other { out.push(Row::Button(self.t(he, en), Act::Seed)) }
         if own::mine(s) && !self.of_windows() { out.push(Row::Button(self.t("מחיקת התמונה מהרשימה", "Take this picture off the list"), Act::Drop)) }
         out
     }
@@ -1203,9 +1217,10 @@ fn dot(s: &Scene, id: &str, g: &Gfx) -> Option<Pixels> {
     const N: u32 = 48;
     if id == "own" { return g.dev.pics.decode(&picture::small(s.id), 180).ok().map(|p| { let (x0, y0) = (0, 0); let data = (0..N * N).flat_map(|i| { let k = (((y0 + i / N).min(p.h - 1) * p.w + (x0 + i % N).min(p.w - 1)) * 4) as usize; [p.data[k], p.data[k + 1], p.data[k + 2], 255] }).collect(); Pixels { w: N, h: N, data } }) }
     let k = sky(id);
-    let of: Vec<Rgba> = if s.paint == Paint::Silk { vec![hex(k.p[2], 1.0), hex(k.p[0], 1.0), hex(k.p[1], 1.0)] } else { k.c.iter().map(|c| hex(*c, 1.0)).collect() };
+    let flat = matches!(s.paint, Paint::Silk | Paint::Paper | Paint::Balls | Paint::Grid);
+    let of: Vec<Rgba> = if flat { vec![hex(k.p[2], 1.0), hex(k.p[0], 1.0), hex(k.p[1], 1.0)] } else { k.c.iter().map(|c| hex(*c, 1.0)).collect() };
     let data = (0..N * N).flat_map(|i| {
-        let v = if s.paint == Paint::Silk { (i % N + i / N) as f32 / (2 * N) as f32 } else { (i / N) as f32 / N as f32 } * 1.999;
+        let v = if flat { (i % N + i / N) as f32 / (2 * N) as f32 } else { (i / N) as f32 / N as f32 } * 1.999;
         let (a, b, f) = (of[v as usize], of[v as usize + 1], v.fract());
         [2, 1, 0].map(|c| ((a[c] + (b[c] - a[c]) * f) * 255.0) as u8).into_iter().chain([255])
     }).collect();
