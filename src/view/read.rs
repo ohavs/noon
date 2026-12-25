@@ -5,7 +5,7 @@ use windows::Win32::Graphics::DirectWrite::{DWRITE_TEXT_ALIGNMENT_CENTER, IDWrit
 
 const ROOM: f32 = 548.0;
 /// Where the words end and the buttons begin.
-pub(super) const END: f32 = 192.0;
+const END: f32 = 192.0;
 /// The smallest and the largest words, and how many of their pixels go by in a second.
 const BIG: (f32, f32) = (18.0, 38.0);
 const FAST: (f32, f32) = (5.0, 45.0);
@@ -82,6 +82,18 @@ impl Script {
 }
 
 impl Ctx<'_> {
+    /// The words themselves: all that moves while they go by.
+    pub(super) fn words(&mut self) {
+        let d = self.d;
+        let s = &d.kit.read;
+        if s.text.is_empty() { return }
+        let up = s.up();
+        let (top, base, x) = (lerp(50.0, 0.0, up), lerp(58.0, 34.0, up), (self.w - ROOM) / 2.0);
+        self.g.beneath(x - 2.0, top, ROOM + 4.0, END - top);
+        let p = s.parts.borrow();
+        let seen: Vec<(&IDWriteTextLayout, f32, f32)> = p.2.iter().filter_map(|p| p.lay.as_ref().map(|l| (l, x, base + p.y - s.at, p.h))).filter(|p| p.2 < END && p.2 + p.3 > top).map(|p| (p.0, p.1, p.2)).collect();
+        self.g.fading(&seen, (0.0, top, self.w, END), (lerp(10.0, 26.0, up), 74.0), INK);
+    }
     pub(super) fn read(&mut self) {
         let (rtl, s) = (self.m.rtl, &self.d.kit.read);
         let (up, empty) = (s.up(), s.text.is_empty());
@@ -100,15 +112,7 @@ impl Ctx<'_> {
             return
         }
         // The words. A click on them stops them, or lets them go on.
-        let base = lerp(58.0, 34.0, up);
-        self.piece(How::Rise, self.w / 2.0, 110.0, |c| {
-            let s = &c.d.kit.read;
-            let x = (c.w - ROOM) / 2.0;
-            let p = s.parts.borrow();
-            let seen: Vec<(&IDWriteTextLayout, f32, f32)> = p.2.iter().filter_map(|p| p.lay.as_ref().map(|l| (l, x, base + p.y - s.at, p.h))).filter(|p| p.2 < END && p.2 + p.3 > top).map(|p| (p.0, p.1, p.2)).collect();
-            c.g.fading(&seen, (0.0, top, c.w, END), (lerp(10.0, 26.0, up), 74.0), INK);
-            c.hit(0.0, top, c.w, END - top, Act::Read);
-        });
+        self.piece(How::Rise, self.w / 2.0, 110.0, |c| { c.words(); c.hit(0.0, top, c.w, END - top, Act::Read); });
         let (on, y) = (s.on, 219.0);
         let mut a = 18.0;
         for (icon, s, act, strong) in [(if on { "pause" } else { "play" }, 40.0, Act::Read, true), ("rotate-ccw", 36.0, Act::Again, false), ("clipboard-paste", 36.0, Act::Fill, false)] {

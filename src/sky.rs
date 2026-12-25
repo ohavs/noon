@@ -93,6 +93,8 @@ impl Sky {
     pub fn week(&self, now: i64) -> impl Iterator<Item = &Day> { let d = now.div_euclid(1440); self.days.iter().filter(move |x| x.date >= d) }
     /// What it is now: told lately, or else as it was foreseen for this hour.
     pub fn present(&self, now: i64) -> (f32, u8, bool) { if now - self.at < 75 { return (self.t, self.code, self.day) } self.from_now(now).next().map_or((self.t, self.code, self.day), |h| (h.t, h.code, h.day)) }
+    /// Something falls from it now.
+    pub fn falls(&self, now: i64) -> bool { matches!(look(self.present(now).1), Look::Rain | Look::Snow | Look::Storm) }
     pub fn chance(&self, now: i64) -> u8 { self.from_now(now).next().map_or(0, |h| h.rain) }
     /// It is dry now and rain is on its way: from when, and until when.
     pub fn rain(&self, now: i64) -> Option<(i64, i64)> {

@@ -225,27 +225,43 @@ impl Canvas {
             Ok(Screen::Layered { out: g.target(w, h)?, cpu, dc, bits: bits.cast(), _bmp: bmp })
         }
     }
-    pub fn show(&self, g: &mut Gfx, paint: impl FnOnce(&mut Gfx)) -> Result<()> { self.show_part(g, None, paint) }
-    /// Only this part of it, in whole pixels: left, top, right, bottom. The rest has to be the same in the last two pictures, because they take turns.
-    pub fn show_part(&self, g: &mut Gfx, part: Option<[i32; 4]>, paint: impl FnOnce(&mut Gfx)) -> Result<()> {
+    fn page(&self) -> &ID2D1Bitmap1 { match &self.screen { Screen::Composed { back, .. } => back, Screen::Layered { out, .. } => out } }
+    pub fn show(&self, g: &mut Gfx, paint: impl FnOnce(&mut Gfx)) -> Result<()> {
         unsafe {
-            g.dc.SetTarget(match &self.screen { Screen::Composed { back, .. } => back, Screen::Layered { out, .. } => out });
+            g.dc.SetTarget(self.page());
             g.dc.BeginDraw();
             g.set(shift(0.0, 0.0));
-            if let Some(p) = part { g.whole(p) }
             g.dc.Clear(None);
             paint(g);
-            if part.is_some() { g.pop() }
             let done = g.dc.EndDraw(None, None);
             g.dc.SetTarget(None);
             done?;
+        }
+        self.out(&[])
+    }
+    /// Only these boxes of it, in whole pixels: left, top, right, bottom. The rest has to be the same in the last two pictures, because they take turns.
+    /// `inside` is there already, in a picture of the same size; `edge` is painted.
+    fn patch(&self, g: &mut Gfx, from: &ID2D1Bitmap1, (inside, edge): (Vec<[i32; 4]>, Vec<[i32; 4]>), paint: impl Fn(&mut Gfx, [i32; 4])) -> Result<()> {
+        for b in &inside { crate::gfx::copy(self.page(), (b[0], b[1]), from, *b)? }
+        if !edge.is_empty() {
+            unsafe {
+                g.dc.SetTarget(self.page());
+                g.dc.BeginDraw();
+                for b in &edge { g.set(shift(0.0, 0.0)); g.whole(*b); g.dc.Clear(None); paint(g, *b); g.pop() }
+                let done = g.dc.EndDraw(None, None);
+                g.dc.SetTarget(None);
+                done?;
+            }
+        }
+        let all: Vec<RECT> = inside.iter().chain(&edge).map(|b| RECT { left: b[0], top: b[1], right: b[2], bottom: b[3] }).collect();
+        self.out(&all)
+    }
+    /// Onto the screen with it. `only`: what is new in it, or nothing for all of it.
+    fn out(&self, only: &[RECT]) -> Result<()> {
+        unsafe {
             match &self.screen {
                 Screen::Composed { swap, _dcomp: (dcomp, ..), .. } => {
-                    let mut r = part.map(|[left, top, right, bottom]| RECT { left, top, right, bottom });
-                    match &mut r {
-                        Some(r) => swap.Present1(1, DXGI_PRESENT(0), &DXGI_PRESENT_PARAMETERS { DirtyRectsCount: 1, pDirtyRects: r, ..Default::default() }).ok()?,
-                        None => swap.Present(1, DXGI_PRESENT(0)).ok()?,
-                    }
+                    if only.is_empty() { swap.Present(1, DXGI_PRESENT(0)).ok()? } else { swap.Present1(1, DXGI_PRESENT(0), &DXGI_PRESENT_PARAMETERS { DirtyRectsCount: only.len() as u32, pDirtyRects: only.as_ptr() as *mut _, ..Default::default() }).ok()? }
                     if let Some((x, y)) = self.to.take() { SetWindowPos(self.hwnd, None, x, y, self.w as i32, self.h as i32, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW)?; dcomp.Commit()?; }
                 }
                 Screen::Layered { out, cpu, dc, bits, .. } => {
@@ -320,17 +336,35 @@ impl Stage {
         let inner = g.target(w, h)?;
         Ok(Self { g, c, inner })
     }
-    fn draw(&mut self, m: &Model, d: &Data, now: f64, scale: f32, hits: &mut Vec<Hit>, part: Option<[i32; 4]>) -> Result<()> {
+    /// Everything once more. `keep`: from the next picture on only what moves by itself will change, so what stands still is kept for it.
+    fn draw(&mut self, m: &Model, d: &Data, now: f64, scale: f32, hits: &mut Vec<Hit>, keep: bool) -> Result<()> {
+        self.g.still = crate::gfx::Still { keeps: keep, ..Default::default() };
         unsafe {
             self.g.dc.SetTarget(&self.inner);
             self.g.dc.BeginDraw();
-            if let Some(p) = part { self.g.whole(p) }
             view::content(&mut self.g, m, d, now, scale, hits);
-            if part.is_some() { self.g.pop() }
             self.g.dc.EndDraw(None, None)?;
         }
+        view::over(&mut self.g, m, d, now, scale)?;
+        self.compose(m, d, scale)
+    }
+    fn compose(&mut self, m: &Model, d: &Data, scale: f32) -> Result<()> {
         let inner = &self.inner;
-        self.c.show_part(&mut self.g, part, |g| view::compose(g, m, d, inner, scale, (0.0, 0.0), part))
+        self.c.show(&mut self.g, |g| view::compose(g, m, d, inner, scale, (0.0, 0.0), None))
+    }
+    /// Only what moves by itself. `all`: the other one of the two pictures that take turns has not seen the rest yet.
+    fn again(&mut self, m: &Model, d: &Data, now: f64, scale: f32, all: bool) -> Result<()> {
+        for (b, kept) in &self.g.still.under { crate::gfx::copy(&self.inner, (b[0], b[1]), kept, [0, 0, b[2] - b[0], b[3] - b[1]])? }
+        unsafe {
+            self.g.dc.SetTarget(&self.inner);
+            self.g.dc.BeginDraw();
+            view::again(&mut self.g, m, d, now, scale);
+            self.g.dc.EndDraw(None, None)?;
+            self.g.dc.SetTarget(None);
+        }
+        if all { return self.compose(m, d, scale) }
+        let (inner, parts) = (&self.inner, view::parted(m, scale, self.g.still.under.iter().map(|u| u.0)));
+        self.c.patch(&mut self.g, inner, parts, |g, b| view::compose(g, m, d, inner, scale, (0.0, 0.0), Some(b)))
     }
 }
 
@@ -374,11 +408,14 @@ pub struct Notch {
     /// What came back for the pages that can be left out; files can be dropped here; something is being dragged now; the shortcut of the copies; Escape is ours for now; who had the keyboard before us.
     pub kits: Vec<crate::tools::Mail>, pub days: Vec<crate::day::Mail>, pub loads: Vec<crate::load::Mail>, pub finds: Vec<crate::scout::Mail>, pub peers: Vec<crate::peer::Mail>, near: Option<bool>, secret: bool, again: Option<(POINT, f64)>, takes: bool, strip: bool, key_clips: bool, pub clips_free: bool, key_task: bool, pub task_free: bool, keys: [bool; KEYS.len()], pub keys_free: [bool; KEYS.len()], esc: bool, before: isize,
     rest_at: Option<f64>, trim_at: Option<f64>, pub card: String, lamps: f64, above: f64, pub woke: Vec<f32>, pub drew: Vec<f32>,
-    /// How many pictures in a row were drawn whole with nothing changed, and since when.
-    whole: (u8, f64),
+    /// How many pictures nothing but what moves by itself has changed, two at most; and when the whole is due again.
+    whole: (u8, i64),
 }
 
-enum Pace { Full, Easy, Until(f64), Sleep }
+/// Between two pictures of what moves by itself, in seconds.
+const EASY: f64 = 0.030;
+enum Pace { Full, /// So many seconds apart.
+    Easy(f64), Until(f64), Sleep }
 /// How long the card is kept after the last movement, in case the mouse comes right back.
 fn linger() -> f64 { if cfg!(debug_assertions) && std::env::var_os("NOON_HURRY").is_some() { 0.4 } else { 12.0 } }
 
@@ -417,7 +454,7 @@ impl Notch {
             hears: Ears::default(), sound: None, deaf: 0.0, unseen: 0.0, lights: Light::default(), choice: Default::default(), wrote: vec![], turned: false, pressed: None, waits: false, copied_at: None, songs: 0.0, told: None, bright: None, calm_until: 0.0, key_mic: false, mic_free: true,
             lent: false, ears: false, key: false, free: true, mail: vec![],
             kits: vec![], days: vec![], loads: vec![], finds: vec![], peers: vec![], near: None, again: None, takes: false, strip: false, key_clips: false, clips_free: true, key_task: false, task_free: true, keys: [false; KEYS.len()], secret: false, keys_free: [true; KEYS.len()], esc: false, before: 0,
-            rest_at: None, trim_at: Some(3.0), card: String::new(), lamps: 0.0, above: 0.0, woke: vec![], drew: vec![], whole: (0, 0.0),
+            rest_at: None, trim_at: Some(3.0), card: String::new(), lamps: 0.0, above: 0.0, woke: vec![], drew: vec![], whole: (0, 0),
         };
         n.behave(how);
         // It starts out of the way, without a flight there.
@@ -1049,7 +1086,8 @@ impl Notch {
     }
     /// Looks at the real screen the first time it is down: is the notch truly there? If not, draws it the simple way.
     fn prove(&mut self, now: f64) {
-        if self.looks > 3 || self.plain || self.stage.is_none() || self.m.hidden || self.m.low() || self.m.moving(now) { return }
+        // While others may not see it, neither can we.
+        if self.looks > 3 || self.plain || self.secret || self.stage.is_none() || self.m.hidden || self.m.low() || self.m.moving(now) { return }
         let y = self.top + ((self.m.y.v + self.m.h.v - 5.0) * self.scale) as i32;
         let dark = seen(&[-40.0f32, 0.0, 40.0].map(|x| POINT { x: self.mid + (x * self.scale) as i32, y })).iter().all(|c| [0, 8, 16].iter().all(|s| (c >> s) & 255 < 40));
         if dark { self.looks = 9; return }
@@ -1149,12 +1187,12 @@ impl Notch {
         let (now, low) = (self.now(), self.m.low() || self.m.hidden);
         let music = self.d.media.as_ref().is_some_and(|m| m.playing);
         let shown = !low && matches!(self.m.view, View::Rest(Rest::Music) | View::Page(Page::Music));
-        // Something moves in the sky.
-        if !low && !self.m.calm && self.m.view == View::Page(Page::Sky) && self.d.kit.diary.sky.is_some() { return Pace::Easy }
-        if self.m.view == View::Page(Page::Read) && !self.m.hidden && self.d.kit.read.goes() { return Pace::Easy }
+        // Something moves in the sky. Clouds drift so slowly that nobody sees more pictures than these; rain and snow fall fast.
+        if !low && !self.m.calm && self.m.view == View::Page(Page::Sky) && let Some(s) = &self.d.kit.diary.sky { return Pace::Easy(if s.falls(self.d.kit.diary.there()) { EASY } else { 0.1 }) }
+        if self.m.view == View::Page(Page::Read) && !self.m.hidden && self.d.kit.read.goes() { return Pace::Easy(EASY) }
         if let Some(t) = self.copied_at && now >= t { return Pace::Full }
         if self.waits && matches!(self.m.view, View::Rest(_)) && !self.m.hidden { return Pace::Full }
-        if music && shown || shown && self.d.bars.iter().any(|b| *b > 0.01) || self.level > 0.01 && !low && self.m.view == View::Rest(Rest::Music) { return Pace::Easy }
+        if music && shown || shown && self.d.bars.iter().any(|b| *b > 0.01) || self.level > 0.01 && !low && self.m.view == View::Rest(Rest::Music) { return Pace::Easy(EASY) }
         let mut t = self.m.next();
         let mut at = |n: f64| t = Some(t.map_or(n, |t| t.min(n)));
         // On the line only whole steps can be seen: a pixel of the song, a pixel of the timer.
@@ -1234,17 +1272,21 @@ impl Notch {
             // Out of the way and asleep: the line is all there is, no need to wake the card for a flight nobody sees.
             if out { self.m.settle(); self.dirty = false; return self.draw_line() }
             self.wake()?;
-            self.whole = (0, now);
+            self.whole = (0, 0);
         }
         // Nothing of ours stays above a film or a game, not even an empty window.
         let show = !(self.m.hidden && !moving);
+        let repeats = matches!(self.pace(), Pace::Easy(_)) && matches!(self.m.view, View::Page(_));
         let s = self.stage.as_mut().unwrap();
         if show != self.shown { self.shown = show; unsafe { let _ = ShowWindow(s.c.hwnd, if show { SW_SHOWNA } else { SW_HIDE }); } }
         let from = Instant::now();
-        // Twice the whole, for the two pictures that take turns, and then only what moves. Once a second the whole again, should anything else have changed.
-        if changed || moving || now - self.whole.1 > 1.0 { self.whole = (0, now) }
-        let part = if self.whole.0 < 2 { self.whole.0 += 1; None } else { view::moves(&self.m, self.scale) };
-        s.draw(&self.m, &self.d, self.last, self.scale, &mut self.hits, part)?;
+        // Once the whole, and then only what moves by itself. The whole again when the song is a second older, and now and then, should anything else have changed.
+        let tick = match (self.m.view, &self.d.media) { (View::Page(Page::Music), Some(m)) => m.pos as i64, _ => (now / 10.0) as i64 };
+        if changed || moving || tick != self.whole.1 { self.whole = (0, tick) }
+        self.whole.0 = match self.whole.0 {
+            n if n > 0 && !s.g.still.under.is_empty() => { s.again(&self.m, &self.d, self.last, self.scale, n == 1)?; 2 }
+            _ => { s.draw(&self.m, &self.d, self.last, self.scale, &mut self.hits, repeats)?; repeats as u8 }
+        };
         if self.drew.len() < 2000 { self.drew.push(from.elapsed().as_secs_f32() * 1000.0) }
         // The line made by hand leaves once this one is surely there.
         if self.seen && self.line_on { self.line_on = false; unsafe { let _ = ShowWindow(self.line, SW_HIDE); } }
@@ -1376,7 +1418,7 @@ pub fn run(n: &mut Notch, mut other: impl FnMut(&mut Notch, &[Ev]) -> Option<f64
         let pace = n.pace();
         // Without the card there is nothing to wait for.
         if n.stage.is_none() { ready = true }
-        let due = match pace { Pace::Full => true, Pace::Easy => now - last >= 0.030, Pace::Until(t) => now >= t, Pace::Sleep => false };
+        let due = match pace { Pace::Full => true, Pace::Easy(e) => now - last >= e, Pace::Until(t) => now >= t, Pace::Sleep => false };
         if due && ready {
             last = now;
             // Woken after a rest: do not count the sleep as motion.
@@ -1385,7 +1427,7 @@ pub fn run(n: &mut Notch, mut other: impl FnMut(&mut Notch, &[Ev]) -> Option<f64
             ready = false;
         }
         let now = n.now();
-        let mut wait = match n.pace() { Pace::Full => 0.1, Pace::Easy => (last + 0.030 - now).max(0.0), Pace::Until(t) => (t - now).max(0.0), Pace::Sleep => 1e6 };
+        let mut wait = match n.pace() { Pace::Full => 0.1, Pace::Easy(e) => (last + e - now).max(0.0), Pace::Until(t) => (t - now).max(0.0), Pace::Sleep => 1e6 };
         if let Some(a) = again { wait = wait.min(a) }
         // Something was noted down while the last notes were read.
         if EVENTS.with(|v| !v.borrow().is_empty()) { wait = 0.0 }

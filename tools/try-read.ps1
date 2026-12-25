@@ -32,7 +32,9 @@ Keys 0x11, 0x12, 0x52; At 300 700; Start-Sleep 1; $n = Changes 1500; Note 'Goes'
 $cpu = (Get-Process -Id $run.Id).CPU; Start-Sleep 6; Note 'Processor while it goes' ('{0:N1}% of one core' -f (((Get-Process -Id $run.Id).CPU - $cpu) / 6 * 100)); Note 'While it goes' (Mem $run.Id)
 # Nor does a program over the whole screen.
 $full = Start-Process powershell.exe '-NoProfile', '-Command', "Add-Type -AssemblyName System.Windows.Forms; `$f = New-Object System.Windows.Forms.Form; `$f.FormBorderStyle = 'None'; `$f.WindowState = 'Maximized'; `$f.BackColor = 'SteelBlue'; `$t = New-Object System.Windows.Forms.Timer; `$t.Interval = 6000; `$t.Add_Tick({ `$f.Close() }); `$t.Start(); `$f.Add_Shown({ `$f.Activate() }); [System.Windows.Forms.Application]::Run(`$f)" -WindowStyle Hidden -PassThru
-Start-Sleep 5; Shot 'w-over'; if (!(Dark ($mid - 290) 100)) { $bad += 'a program over the whole screen closed it' }; $full.WaitForExit(9000) | Out-Null
+# It can take its time to come. Only once it is there is there something to look at, and only once it is gone does the check go on.
+$t = [Diagnostics.Stopwatch]::StartNew(); while ([U]::What([U]::GetForegroundWindow()) -notmatch '^WindowsForms10' -and $t.ElapsedMilliseconds -lt 30000) { Start-Sleep -Milliseconds 100 }; Note 'The program over the whole screen came after' "$($t.ElapsedMilliseconds) ms"
+Start-Sleep 2; Shot 'w-over'; if (!(Dark ($mid - 290) 100)) { $bad += 'a program over the whole screen closed it' }; if (!$full.WaitForExit(30000)) { $bad += 'the program over the whole screen did not end' }; Start-Sleep 1
 # It stops, and then a click elsewhere closes it.
 Keys 0x11, 0x12, 0x52; Start-Sleep 1; $n = Changes 800; Note 'Stopped' $n; if ($n -gt 4) { $bad += 'the words did not stop' }; Shot 'w-stopped'
 At 300 700; Start-Sleep 2; if (Dark $mid 100) { $bad += 'it stayed open' }

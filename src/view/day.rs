@@ -94,10 +94,12 @@ fn cloud(g: &Gfx, x: f32, y: f32, w: f32, c: Rgba) {
     g.fill(&s.into_iter().map(|s| match s { M(p) => M(f(p)), L(p) => L(f(p)), Q(a, p) => Q(f(a), f(p)), C(a, b, p) => C(f(a), f(b), f(p)), A(r, t, l, w, p) => A((r.0 * k, r.1 * k), t, l, w, f(p)), Z => Z }).collect::<Vec<_>>(), c);
 }
 /// The sky behind the numbers. `t`: seconds, for what moves in it. Large it fills the island, small it fills a tile.
-fn heaven(g: &mut Gfx, (x, y, w, h): (f32, f32, f32, f32), r: f32, code: u8, day: bool, t: f64, small: bool) {
+/// `keep`: what of it has to be kept, or is there already.
+fn heaven(g: &mut Gfx, (x, y, w, h): (f32, f32, f32, f32), r: f32, code: u8, day: bool, t: f64, small: bool, keep: Option<([f32; 4], bool)>) {
     let look = sky::look(code);
     let (a, b) = air(look, day);
-    g.slope(x, y, w, h, r, a, b);
+    if keep.is_none_or(|k| !k.1) { g.slope(x, y, w, h, r, a, b) }
+    if let Some(([x, y, w, h], false)) = keep { g.beneath_all(x, y, w, h) }
     // How far something has drifted there and back.
     let drift = |i: usize| (26.0 * (0.5 - 0.5 * ((t / 26.0 + i as f64 * 0.3) * std::f64::consts::PI).cos())) as f32;
     let k = if small { 0.55 } else { 1.0 };
@@ -135,7 +137,8 @@ fn heaven(g: &mut Gfx, (x, y, w, h): (f32, f32, f32, f32), r: f32, code: u8, day
     g.pop();
 }
 /// The whole island is the sky while its page is open.
-pub(super) fn behind(g: &mut Gfx, m: &Model, d: &Data, now: f64, alpha: f32) {
+/// `again`: the colours are there already, and only what moves in it is drawn.
+pub(super) fn behind(g: &mut Gfx, m: &Model, d: &Data, now: f64, alpha: f32, again: bool) {
     let k = &d.kit.diary;
     let Some(s) = &k.sky else { return };
     if k.place.is_none() || alpha <= 0.01 { return }
@@ -145,7 +148,7 @@ pub(super) fn behind(g: &mut Gfx, m: &Model, d: &Data, now: f64, alpha: f32) {
     g.alpha = keep * alpha;
     // The sky itself keeps its size: only the edge of the island moves over it.
     let (sw, sh) = m.size(View::Page(Page::Sky));
-    heaven(g, (W / 2.0 - w.max(sw) / 2.0, m.y.v - 2.0, w.max(sw), h.max(sh)), 0.0, code, day, if m.calm { 3.0 } else { now + 40.0 }, false);
+    heaven(g, (W / 2.0 - w.max(sw) / 2.0, m.y.v - 2.0, w.max(sw), h.max(sh)), 0.0, code, day, if m.calm { 3.0 } else { now + 40.0 }, false, Some(([W / 2.0 - m.w.v / 2.0 - m.e.v.max(0.0), m.y.v, m.w.v + 2.0 * m.e.v.max(0.0), m.h.v], again)));
     g.alpha = keep;
 }
 
@@ -267,7 +270,7 @@ impl Ctx<'_> {
         let (Some(s), Some(_)) = (&k.sky, &k.place) else { return self.empty(a, w, "cloud-sun", if rtl { "עוד לא נבחרה עיר" } else { "No city yet" }) };
         let (t, code, day) = s.present(k.there());
         // The sun stands at the far end, away from the number.
-        heaven(self.g, (x, 54.0, w, 154.0), 20.0, code, day, 3.0, true);
+        heaven(self.g, (x, 54.0, w, 154.0), 20.0, code, day, 3.0, true, None);
         if over { self.g.tile(x, 54.0, w, 154.0, 20.0, white(0.07)) }
         self.start(&degrees(t), a + 13.0, 87.0, 42.0, 700, WHITE, room);
         self.start(sky::words(code, day, rtl), a + 14.0, 167.0, 14.5, 600, WHITE, room);

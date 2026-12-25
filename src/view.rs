@@ -182,9 +182,44 @@ impl Ctx<'_> {
         let (x, y, t) = (s.x + self.w / 2.0 + s.s / 2.0, s.y + s.s / 2.0 + 6.0, self.d.tint(self.v));
         self.piece(How::Glow, x, y, |c| c.g.glow(x, y, s.s * 0.92, s.s * 0.92, fade(t, 0.62)));
     }
+    /// Where the bars of the open page are: their top and height.
+    fn band(&self) -> Option<(f32, f32)> {
+        let n = self.d.bands.len() > 1;
+        let base = self.m.size(self.v).1 - if n { deck::ROW } else { 0.0 };
+        (self.m.band > 0.0 && self.d.media.is_some()).then_some((base - self.m.band - 14.0, self.m.band + if n { -8.0 } else { 14.0 }))
+    }
+    fn sounds(&mut self) {
+        let Some((y, h)) = self.band() else { return };
+        // A line that is loud goes over its band.
+        let more = if self.d.look == 1 { h * 0.32 + 3.0 } else { 0.0 };
+        self.g.beneath_all(18.0, y - more, self.w - 36.0, h + more + 14.0);
+        self.bars(20.0, y, self.w - 40.0, h, false);
+    }
+    /// Where the line of the song is on the open page: left, top and width.
+    fn song_at(&self) -> (f32, f32, f32) {
+        let (a, y, end) = if self.d.tape { (deck::PAST, deck::TOP + 72.0, 22.0) } else { (188.0, 123.0, 20.0) };
+        let w = self.w - a - end;
+        (self.x(a, w), y, w)
+    }
+    /// Only what moves by itself, over what stands still and was kept.
+    fn movers(&mut self) {
+        match self.v {
+            View::Page(Page::Music) => {
+                self.sounds();
+                self.g.lay();
+                self.small_bars();
+                let (x, y, w) = self.song_at();
+                self.progress(x, y, w);
+                if self.turns() { self.hubs(self.x(deck::SIDE, noon::players::TAPE.0), deck::TOP) }
+            }
+            View::Page(Page::Read) => self.words(),
+            _ => {}
+        }
+    }
     /// Playing: a moving wave. Paused: it settles into a straight line.
     fn progress(&mut self, x: f32, y: f32, w: f32) {
         let Some(m) = self.d.media.as_ref() else { return };
+        self.g.beneath(x - 3.0, y, w + 6.0, 18.0);
         let f = if m.dur > 0.0 { (m.pos / m.dur).clamp(0.0, 1.0) } else { 0.0 };
         let (px, cy, t) = (x + w * f, y + 9.0, m.tint);
         self.g.bar(px, cy - 1.5, w * (1.0 - f), 3.0, 1.5, white(0.2));
@@ -313,17 +348,16 @@ impl Ctx<'_> {
     fn music(&mut self) {
         let base = self.m.size(self.v).1 - if self.d.bands.len() > 1 { deck::ROW } else { 0.0 };
         self.row(base);
-        if self.m.band > 0.0 && self.d.media.is_some() { let (y, h) = (base - self.m.band - 14.0, self.m.band + if self.d.bands.len() > 1 { -8.0 } else { 14.0 }); self.piece(How::Rise, self.w / 2.0, y + h, |c| c.bars(20.0, y, c.w - 40.0, h, false)) }
+        if let Some((y, h)) = self.band() && !self.g.still.bare { self.piece(How::Rise, self.w / 2.0, y + h, |c| c.sounds()) }
         if self.d.tape { return self.deck() }
         let s = self.m.slot(self.v, Shared::Cover).unwrap();
         if self.d.media.is_some() { self.halo(s) }
-        let w = self.w - 208.0;
-        let x = self.x(188.0, w);
+        let (x, y, w) = self.song_at();
         self.piece(How::Rise, x + w / 2.0, 135.0, |c| match &c.d.media {
             Some(m) => {
                 c.start(&m.title, 188.0, 81.4, 20.0, 700, INK, w);
                 c.start(&m.artist, 188.0, 104.0, 14.0, 400, MUTE, w);
-                c.progress(x, 123.0, w);
+                c.progress(x, y, w);
                 c.g.text(&mmss(m.pos), x, 148.0, 11.5, 600, MUTE, At::Left, 60.0);
                 c.g.text(&mmss(m.dur), x + w, 148.0, 11.5, 600, MUTE, At::Right, 60.0);
                 c.transport(x + w / 2.0, 181.0, true);
@@ -724,6 +758,14 @@ impl Ctx<'_> {
             c.hit(x, 26.0, w, 52.0, Act::Edit);
         });
     }
+    /// The view, and over it what flies from one view to the next.
+    fn full(&mut self) {
+        self.body();
+        for (what, is) in [(Shared::Cover, true), (Shared::Ring, false)] {
+            let Some(s) = self.m.shared(what, self.now) else { continue };
+            if self.m.fly[what as usize].is_some() { if is { self.cover(s) } else { self.ring(s) } } else { let mid = (s.x + self.w / 2.0 + s.s / 2.0, s.y + s.s / 2.0); self.i = 0; self.piece(How::Rise, mid.0, mid.1, |c| if is { c.cover(s) } else { c.ring(s) }) }
+        }
+    }
     fn body(&mut self) {
         match self.v {
             // It has a look of its own, without the row of signs.
@@ -771,7 +813,7 @@ pub fn content(g: &mut Gfx, m: &Model, d: &Data, now: f64, scale: f32, hits: &mu
         let a = SOFT.at(progress(now, m.born, 0.0, 0.5)).min(1.0);
         g.alpha = if m.from_rest { a } else { 1.0 };
         let sky = m.view == View::Page(Page::Sky);
-        if sky || matches!(m.old, Some((View::Page(Page::Sky), _))) { let p = m.old.map_or(1.0, |o| progress(now, o.1, 0.0, 0.34)); let k = if sky { if m.from_rest { a } else { p } } else { 1.0 - p }; day::behind(g, m, d, now, k); }
+        if sky || matches!(m.old, Some((View::Page(Page::Sky), _))) { let p = m.old.map_or(1.0, |o| progress(now, o.1, 0.0, 0.34)); let k = if sky { if m.from_rest { a } else { p } } else { 1.0 - p }; day::behind(g, m, d, now, k, false); }
         if !sky { g.glow(if m.rtl { W * 0.76 } else { W * 0.24 }, -36.0, 420.0, 210.0, fade(d.tint(m.view), 0.24)) }
         g.alpha = 1.0;
     }
@@ -799,11 +841,7 @@ pub fn content(g: &mut Gfx, m: &Model, d: &Data, now: f64, scale: f32, hits: &mu
     // What rests on the closed notch appears only as the body comes down.
     if matches!(m.view, View::Rest(_)) { g.alpha = ((m.h.v - 12.0) / 18.0).clamp(0.0, 1.0) }
     let mut c = Ctx { g, m, d, v: m.view, now, w, out: None, i: 0, hits: Some(hits), ox: W / 2.0 - w / 2.0, oy: m.y.v };
-    c.body();
-    for (what, is) in [(Shared::Cover, true), (Shared::Ring, false)] {
-        let Some(s) = m.shared(what, now) else { continue };
-        if m.fly[what as usize].is_some() { if is { c.cover(s) } else { c.ring(s) } } else { let mid = (s.x + w / 2.0 + s.s / 2.0, s.y + s.s / 2.0); c.i = 0; c.piece(How::Rise, mid.0, mid.1, |c| if is { c.cover(s) } else { c.ring(s) }) }
-    }
+    c.full();
     c.g.alpha = 1.0;
     if let Some((light, from, last)) = d.turned && m.is_open() { turning(g, m, d, light, ((now - from) / 0.12).min((last + TURNED - now) / 0.25).clamp(0.0, 1.0) as f32, base * zoom) }
 }
@@ -826,7 +864,6 @@ fn turning(g: &mut Gfx, m: &Model, d: &Data, light: bool, a: f32, xf: windows_nu
     g.alpha = 1.0;
 }
 
-/// Cuts the body out of `content` and adds the shadow and the drop. The target must be cleared already.
 /// What the body surely covers, in whole pixels: its corners and edges are left out.
 fn hollow(m: &Model, scale: f32, origin: (f32, f32)) -> Option<[i32; 4]> {
     let (w, h, y, r) = (m.w.v, m.h.v, m.y.v, m.r.v.max(0.0) + 1.0);
@@ -835,17 +872,52 @@ fn hollow(m: &Model, scale: f32, origin: (f32, f32)) -> Option<[i32; 4]> {
     let [l, t, r, b] = [at(W / 2.0 - w / 2.0, origin.0).ceil() as i32 + 1, top.ceil() as i32, at(W / 2.0 + w / 2.0, origin.0).floor() as i32 - 1, at(y + h - r, origin.1).floor() as i32];
     (r - l > 40 && b - t > 12 && l > 0 && t >= 0).then_some([l, t, r, b])
 }
-/// While nothing but what plays or goes by moves: where that is, in whole pixels. Everything else stays as it was drawn.
-pub fn moves(m: &Model, scale: f32) -> Option<[i32; 4]> {
-    if m.b.v > 0.02 || m.old.is_some() { return None }
-    let (w, h, y) = (m.w.v, m.h.v, m.y.v);
-    let (from, to) = match m.view { View::Page(Page::Read) => (y, y + read::END), View::Page(Page::Music) => (y + 48.0, y + h), View::Page(Page::Sky) | View::Rest(Rest::Music) => (y, y + h), _ => return None };
-    // With the little curves on both sides, where it hangs from the edge of the screen.
-    let half = w / 2.0 + m.e.v.max(0.0);
-    let (l, r) = ((W / 2.0 - half) * scale, (W / 2.0 + half) * scale);
-    let (all, far) = ((W * scale).ceil() as i32, (H * scale).ceil() as i32);
-    Some([(l.floor() as i32 - 1).max(0), ((from * scale).floor() as i32 - 1).max(0), (r.ceil() as i32 + 1).min(all), ((to * scale).ceil() as i32 + 1).min(far)])
+/// Of these boxes: what lies surely inside the body, and is the same there as in `content`, and what is on its edge.
+pub fn parted(m: &Model, scale: f32, boxes: impl Iterator<Item = [i32; 4]>) -> (Vec<[i32; 4]>, Vec<[i32; 4]>) {
+    let (mut inside, mut edge) = (vec![], vec![]);
+    let both = |a: [i32; 4], b: [i32; 4]| [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])];
+    const FAR: i32 = i32::MAX;
+    for x in boxes {
+        let Some([l, t, r, b]) = hollow(m, scale, (0.0, 0.0)).filter(|_| m.b.v <= 0.02) else { edge.push(x); continue };
+        // Between the two round corners it reaches down to the last line.
+        let (round, low) = (((m.r.v.max(0.0) + 1.0) * scale).ceil() as i32, (((m.y.v + m.h.v) * scale).floor() as i32 - 1).max(b));
+        for (to, a) in [(true, [l, t, r, b]), (true, [l + round, b, r - round, low]), (false, [0, 0, FAR, t]), (false, [0, t, l, b]), (false, [r, t, FAR, b]), (false, [0, b, l + round, low]), (false, [r - round, b, FAR, low]), (false, [0, low, FAR, FAR])] {
+            let a = both(a, x);
+            if a[2] > a[0] && a[3] > a[1] { if to { inside.push(a) } else { edge.push(a) } }
+        }
+    }
+    (inside, edge)
 }
+/// The page that is open, once more on the same picture, on which what was kept already lies again: only what moves by itself. What cannot be felt is not told again.
+pub fn again(g: &mut Gfx, m: &Model, d: &Data, now: f64, scale: f32) {
+    let zoom = scale_at(scale, 0.0, 0.0);
+    g.alpha = 1.0;
+    if m.view == View::Page(Page::Sky) {
+        g.set(zoom);
+        day::behind(g, m, d, now, 1.0, true);
+        return g.lay();
+    }
+    let w = m.size(m.view).0;
+    g.set(shift(-w / 2.0, 0.0) * shift(W / 2.0, m.y.v) * zoom);
+    Ctx { g, m, d, v: m.view, now, w, out: None, i: 0, hits: None, ox: 0.0, oy: 0.0 }.movers();
+}
+/// After `content` that kept something: what lies over what moves, alone, as far as its box goes.
+pub fn over(g: &mut Gfx, m: &Model, d: &Data, now: f64, scale: f32) -> windows::core::Result<()> {
+    g.still.keeps = false;
+    let Some(b) = g.still.low.map(|i| g.still.under[i].0) else { return Ok(()) };
+    let to = g.target((b[2] - b[0]) as u32, (b[3] - b[1]) as u32)?;
+    let w = m.size(m.view).0;
+    unsafe { g.dc.SetTarget(&to); g.dc.BeginDraw(); g.dc.Clear(None) }
+    g.alpha = 1.0;
+    g.set(shift(-w / 2.0, 0.0) * shift(W / 2.0, m.y.v) * scale_at(scale, 0.0, 0.0) * shift(-b[0] as f32, -b[1] as f32));
+    g.still.bare = true;
+    Ctx { g, m, d, v: m.view, now, w, out: None, i: 0, hits: None, ox: 0.0, oy: 0.0 }.full();
+    g.still.bare = false;
+    unsafe { g.dc.EndDraw(None, None)?; g.dc.SetTarget(None) }
+    g.still.over = Some((b, to));
+    Ok(())
+}
+/// Cuts the body out of `content` and adds the shadow and the drop. The target must be cleared already.
 pub fn compose(g: &mut Gfx, m: &Model, d: &Data, inner: &ID2D1Bitmap1, scale: f32, origin: (f32, f32), part: Option<[i32; 4]>) {
     let zoom = scale_at(scale, 0.0, 0.0) * shift(origin.0, origin.1);
     g.set(zoom);

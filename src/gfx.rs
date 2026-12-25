@@ -432,7 +432,13 @@ pub struct Gfx {
     texts: RefCell<HashMap<(String, u32, u32), (IDWriteTextLayout, f32)>>,
     icons: RefCell<HashMap<&'static str, ID2D1PathGeometry1>>,
     glows: RefCell<HashMap<u32, ID2D1Bitmap1>>,
+    pub still: Still,
 }
+/// What stands still under something that moves, each with its box in whole pixels: left, top, right, bottom. And what lies over all of it. With these the next picture needs only what moves.
+#[derive(Default)]
+pub struct Still { pub keeps: bool, pub under: Vec<([i32; 4], ID2D1Bitmap1)>, pub over: Option<([i32; 4], ID2D1Bitmap1)>, /// Which of the boxes something lies over.
+    pub low: Option<usize>, /// Without what moves under it: that is how what lies over it is drawn alone.
+    pub bare: bool }
 
 impl Gfx {
     pub fn new(dev: Rc<Device>, rtl: bool) -> Result<Self> {
@@ -443,7 +449,7 @@ impl Gfx {
             let line = |cap, dashes: Option<&[f32]>| dev.gpu.factory.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES1 { startCap: cap, endCap: cap, dashCap: cap, lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 10.0, dashStyle: if dashes.is_some() { D2D1_DASH_STYLE_CUSTOM } else { D2D1_DASH_STYLE_SOLID }, ..Default::default() }, dashes);
             let (round, flat, dash) = (line(D2D1_CAP_STYLE_ROUND, None)?, line(D2D1_CAP_STYLE_FLAT, None)?, line(D2D1_CAP_STYLE_FLAT, Some(&[3.4, 2.8]))?);
             let blur = dc.CreateEffect(&CLSID_D2D1GaussianBlur).ok();
-            let mut g = Self { dev, dc, alpha: 1.0, xf: shift(0.0, 0.0), rtl, brush, round, flat, dash, blur, texts: Default::default(), icons: Default::default(), glows: Default::default() };
+            let mut g = Self { dev, dc, alpha: 1.0, xf: shift(0.0, 0.0), rtl, brush, round, flat, dash, blur, texts: Default::default(), icons: Default::default(), glows: Default::default(), still: Still::default() };
             if g.blur.is_some() && !g.try_blur().unwrap_or(false) { g.blur = None }
             Ok(g)
         }
@@ -724,6 +730,32 @@ impl Gfx {
             self.dc.SetTransform(&self.xf);
         }
     }
+    /// Lays what was kept as lying over it back on, pixel for pixel.
+    pub fn lay(&self) {
+        let Some(([l, t, r, b], over)) = &self.still.over else { return };
+        unsafe { self.dc.SetTransform(&shift(0.0, 0.0)); self.dc.DrawBitmap(over, Some(&rect(*l as f32, *t as f32, (r - l) as f32, (b - t) as f32)), 1.0, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None, None); self.dc.SetTransform(&self.xf); }
+    }
+    /// The same, where what comes later lies over what moves.
+    pub fn beneath_all(&mut self, x: f32, y: f32, w: f32, h: f32) { if self.still.keeps { let n = self.still.under.len(); self.beneath(x, y, w, h); self.still.low = Some(n).filter(|n| self.still.under.len() > *n) } }
+    /// Keeps what is drawn so far in this box: what comes now moves.
+    pub fn beneath(&mut self, x: f32, y: f32, w: f32, h: f32) {
+        if !self.still.keeps { return }
+        let go = || -> Result<([i32; 4], ID2D1Bitmap1)> {
+            unsafe {
+                let on = self.dc.GetTarget()?.cast::<ID2D1Bitmap1>()?;
+                let (all, t) = (on.GetPixelSize(), &self.xf);
+                let at = |v: f32, k: f32, o: f32, most: u32| ((v * k + o) as i32).clamp(0, most as i32);
+                let b = [at(x, t.m11, t.m31 - 1.0, all.width), at(y, t.m22, t.m32 - 1.0, all.height), at(x + w, t.m11, t.m31 + 2.0, all.width), at(y + h, t.m22, t.m32 + 2.0, all.height)];
+                if b[2] <= b[0] || b[3] <= b[1] { return Err(windows::Win32::Foundation::E_FAIL.into()) }
+                // Nothing can be taken from a picture while one draws on it.
+                self.dc.EndDraw(None, None)?;
+                let kept = self.dc.CreateBitmap(D2D_SIZE_U { width: (b[2] - b[0]) as u32, height: (b[3] - b[1]) as u32 }, None, 0, &props(D2D1_BITMAP_OPTIONS_NONE)).and_then(|k| copy(&k, (0, 0), &on, b).map(|_| k));
+                self.dc.BeginDraw();
+                Ok((b, kept?))
+            }
+        };
+        match go() { Ok(k) => self.still.under.push(k), Err(_) => { self.still.keeps = false; self.still.under.clear() } }
+    }
     /// Draws something small aside, as large as said, and hands over the picture.
     pub fn aside(&mut self, w: u32, h: u32, f: impl FnOnce(&mut Self)) -> Result<Pixels> {
         let (out, keep, a) = (self.target(w, h)?, self.xf, self.alpha);
@@ -814,6 +846,8 @@ impl Gfx {
     }
 }
 
+/// Pixel for pixel from one picture into another: what is in the box, to this place.
+pub fn copy(to: &ID2D1Bitmap1, at: (i32, i32), from: &ID2D1Bitmap1, [l, t, r, b]: [i32; 4]) -> Result<()> { unsafe { to.CopyFromBitmap(Some(&D2D_POINT_2U { x: at.0 as u32, y: at.1 as u32 }), from, Some(&D2D_RECT_U { left: l as u32, top: t as u32, right: r as u32, bottom: b as u32 })) } }
 pub fn props(o: D2D1_BITMAP_OPTIONS) -> D2D1_BITMAP_PROPERTIES1 {
     D2D1_BITMAP_PROPERTIES1 { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0, bitmapOptions: o, ..Default::default() }
 }
