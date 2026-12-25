@@ -8,9 +8,13 @@ A notch for Windows, and a big desktop clock that hides behind the mountain, the
 
 At rest it is a line at the top edge, or nothing at all. The graphics card is only used while something is shown: point at the line, change the volume, start a song. Everything is set in its own window, one click on the tray icon.
 
-26 backgrounds come with it. Click one and it is on the desktop; click its pencil and it opens in the editor. There you drag the clock, the date and your own words on the picture itself, and change the sky, the light, the mist and the moon, live and inside the limits that keep each of them beautiful. The desktop changes when you save. The wallpaper you already have can be edited the same way. Photos are fetched once, when chosen, from the `backgrounds` branch here.
+26 backgrounds come with it. Click one and it is on the desktop; click its pencil and it opens in the editor. There you drag the clock, the date and your own words on the picture itself, and change the sky, the light, the mist and the moon, live and inside the limits that keep each of them beautiful. The desktop changes when you save. Photos are fetched once, when chosen, from the `backgrounds` branch here.
 
 <p align="center"><img src="docs/backgrounds.jpg" alt="The background editor: a live picture, its controls, the clocks and a gallery of backgrounds" width="720"></p>
+
+A picture of your own works too, or the wallpaper Windows already shows: Noon finds out what is near and what is far, on your computer, and puts the clock behind it, with a slider for how deep it stands. One mountain goes through the day with the real sunrise and sunset. Every screen can have its own background, or keep what Windows shows. **Widgets** (clock, date, weather, meetings, tasks, music, a timer, batteries) stand where you put them on the desktop and take their colour from the picture behind them.
+
+<p align="center"><img src="docs/own.jpg" alt="The editor with a picture of the user's own: a small bird on a rock stands in front of the clock" width="720"></p>
 
 Ctrl+Alt+S takes a screenshot of a part of the screen, a window or all of it. It is on the clipboard at once and appears in the notch: drag it out to anywhere, or click it and the notch opens into an editor with arrows, a pen, frames, words, numbers, a mosaic over what others should not see, and cropping. What Windows' own shortcuts take appears there too.
 
@@ -24,7 +28,28 @@ Three more pages, each with a switch in the settings. **Files**: drag anything t
 
 <p align="center"><img src="docs/tools.jpg" alt="Two pages of the notch over the desktop: three files at hand, and the last copies as cards with a search" width="720"></p>
 
-It is young: a calendar, tasks, the weather, widgets and depth for any picture come next.
+Drag a file there and press it once to look into it: pictures, PDF, sound, film, words and archives. It can become another kind of file, or go to a phone that reads a code with its camera, over your network at home and nowhere else.
+
+And the day itself. **Calendar**: paste the secret link of a Google, Outlook or iCloud calendar and its meetings show by the month or the week, with Hebrew dates, holidays and the times of Shabbat if you want them; five minutes before a meeting begins it comes down in the notch with a button that joins the call. **Tasks**: write it as you would say it, "call the garage tomorrow at 9", in Hebrew or English, and the notch reminds you; Ctrl+Alt+T from anywhere. **Weather**: a city you choose, the coming hours and the week over a sky that looks like the one outside, and a word before the rain. The pages can be put in any order or hidden, and the first page shows the three things you want there. The links and the meetings are encrypted for your user on your computer, and nothing but the place of the city is ever sent.
+
+<p align="center"><img src="docs/day.jpg" alt="Two pages of the notch over the desktop: a month with the meetings of today, and the weather under a night sky" width="720"></p>
+
+Close at hand:
+
+- **Search**, Ctrl+Alt+Space: programs, files, Windows settings, sums and units.
+- **A colour from the screen**, Ctrl+Alt+C: a magnifying glass, and the colour is copied the way you write it.
+- **Notes**, Ctrl+Alt+N: they save themselves, encrypted.
+- **Music**: several players side by side, and a cassette for those who miss it.
+- **Screen time** for each program with a word to rest, and how busy the computer is.
+- **Water and expenses**: one click for a cup, "coffee 18" for the rest.
+- **Teleprompter**: your words go by right under the camera, and nobody sees them in a shared screen.
+- **Idle screen**: a big clock while nobody is there. Not during films and calls.
+
+<p align="center"><img src="docs/pages.jpg" alt="Two pages of the notch: a month with Hebrew dates and the times of Shabbat, and a cassette that plays" width="720"></p>
+
+<p align="center"><img src="docs/idle.jpg" alt="Two looks of the idle screen: a clock over a rising sun, and a clock of turning cards" width="720"></p>
+
+Each of these has a switch in the settings, and what is off costs nothing.
 
 ## Build
 
@@ -58,6 +83,13 @@ tools/pack.sh                                 # Noon.exe, latest.txt and the zip
 | `src/drop.rs`, `clip.rs`, `mix.rs` | dragging in and out; the clipboard, its encrypted list and pasting; the sound of programs and where it goes |
 | `src/ics.rs`, `agenda.rs`, `tasks.rs`, `sky.rs` | reading a calendar with everything that repeats; which meeting is next; a task out of free words; the forecast |
 | `src/day.rs`, `view/day.rs` | fetching these every half hour, the keys and the alerts; how the pages look |
+| `src/feast.rs`, `purse.rs`, `usage.rs`, `load.rs` | days of rest and when they begin; what was spent; time in front of the screen; how busy the computer is |
+| `src/depth.rs`, `front.rs`, `tone.rs`, `own.rs` | what is near and far in a picture, cutting it along its edges, its colour; pictures of the user's own |
+| `src/widget.rs`, `face.rs`, `paper.rs`, `board.rs` | the widgets: where they stand, what is on them, painting them, their windows |
+| `src/find.rs`, `scout.rs`, `seek.rs`, `view/ask.rs` | the search: sums and names, programs and files, how it works and looks |
+| `src/second.rs`, `look.rs`, `give.rs`, `share.rs` | a second, short Noon for heavy things: looking into files, changing them, handing them to a phone |
+| `src/lens.rs`, `pad.rs`, `read.rs`, `players.rs` | the magnifying glass, notes, the teleprompter, the programs that play |
+| `src/vigil.rs`, `idle.rs`, `screens.rs`, `sides.rs` | the idle screen; more than one screen |
 | `src/sound.rs`, `listen.rs`, `light.rs` | sound to bars; listening to what plays, only while the bars are seen; the brightness of the screens |
 | `src/setup.rs`, `card.rs`, `update.rs` | install, remove, look for a newer version |
 | `tools/logo.py` | the logo, drawn from a few numbers |
