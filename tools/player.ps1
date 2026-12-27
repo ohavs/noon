@@ -1,5 +1,5 @@
 # A program that plays, for the checks: a film without sound that goes on and on, with a name of its own. For Windows PowerShell 5.1.
-# Writes what it does now into play-<Name>.txt.
+# Writes what it does now into play-<Name>.txt, and again a moment later when the check is just reading it.
 param([string]$Name, [string]$Title, [string]$Film, [string]$Cover, [string]$Out)
 $ErrorActionPreference = 'Stop'
 trap { "$_" | Set-Content "$Out\play-$Name-error.txt"; exit 1 }
@@ -14,4 +14,4 @@ if ($Cover) {
 }
 $item.ApplyDisplayProperties($d)
 $p = New-Object Windows.Media.Playback.MediaPlayer; $p.IsLoopingEnabled = $true; $p.Source = $item; $p.Play()
-$was = ''; while ($true) { $now = "$($p.PlaybackSession.PlaybackState)"; if ($now -ne $was) { [IO.File]::WriteAllText("$Out\play-$Name.txt", $now); $was = $now }; Start-Sleep -Milliseconds 100 }
+$was = ''; while ($true) { $now = "$($p.PlaybackSession.PlaybackState)"; if ($now -ne $was) { try { [IO.File]::WriteAllText("$Out\play-$Name.txt", $now); $was = $now } catch { } }; Start-Sleep -Milliseconds 100 }
