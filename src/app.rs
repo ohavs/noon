@@ -292,7 +292,7 @@ impl App {
     fn key(&self) -> (i32, i32, u32, String) { unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), windows::Win32::UI::HiDpi::GetDpiForSystem(), if self.set.pic == Pic::Own { own::shown() } else { String::new() }) } }
     /// The letters as they are now: on one background their colour goes with the hour.
     fn worn(&self) -> Desk { self.pic().scene().map_or_else(|| self.doc.clone(), |s| s.worn(&self.look, &self.doc)) }
-    fn screen() -> ((f32, f32), f32) { unsafe { ((GetSystemMetrics(SM_CXSCREEN) as f32, GetSystemMetrics(SM_CYSCREEN) as f32), windows::Win32::UI::HiDpi::GetDpiForSystem() as f32 / 96.0) } }
+    fn screen() -> ((f32, f32), f32) { unsafe { ((GetSystemMetrics(SM_CXSCREEN) as f32 / if crate::screens::halves() { 2.0 } else { 1.0 }, GetSystemMetrics(SM_CYSCREEN) as f32), windows::Win32::UI::HiDpi::GetDpiForSystem() as f32 / 96.0) } }
     fn today() -> ((u16, u16), Date) { let n = services::now(); ((n.h, n.m), Date { y: n.y, m: n.mo as u32, d: n.d as u32 }) }
     fn painter(&self) -> Result<Painter> {
         let ((w, h), unit) = Self::screen();

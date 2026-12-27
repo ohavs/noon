@@ -28,9 +28,12 @@ fn info(m: HMONITOR) -> Option<Screen> {
         Some(Screen { id: if (r.left, r.top) == (0, 0) { 0 } else { id }, at: (r.left, r.top, r.right - r.left, r.bottom - r.top), unit: x as f32 / 96.0, name: Default::default() })
     }
 }
+/// For checks on a computer with one screen: its halves count as two.
+pub fn halves() -> bool { std::env::var_os("NOON_TWO").is_some() }
 /// All of them, the main one first, the others from left to right; each called by where it stands.
 pub fn all() -> Vec<Screen> {
     let mut v: Vec<Screen> = crate::win::screens().into_iter().filter_map(info).collect();
+    if halves() && let Some(m) = v.iter_mut().find(|s| s.id == 0) { m.at.2 /= 2; let mut o = m.clone(); (o.id, o.at.0) = (7, m.at.2); v.push(o) }
     v.sort_by_key(|s| (s.id != 0, s.at.0, s.at.1));
     let names = noon::sides::names(&v.iter().map(|s| s.at).collect::<Vec<_>>());
     for (s, n) in v.iter_mut().zip(names) { s.name = n }

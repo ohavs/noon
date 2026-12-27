@@ -192,12 +192,25 @@ pub struct Place { pub parent: HWND, pub under: Option<HWND>, pub raised: bool, 
 
 fn child(p: HWND, class: windows::core::PCWSTR) -> Option<HWND> { unsafe { FindWindowExW(Some(p), None, class, None).ok().filter(|h| !h.is_invalid()) } }
 
+/// Whether the wallpaper already has a window of its own below the icons: inside Progman since 24H2, the next one after the icons' window before that.
+fn split(progman: HWND) -> bool {
+    unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL {
+        unsafe { if child(h, w!("SHELLDLL_DefView")).is_some() && FindWindowExW(None, Some(h), w!("WorkerW"), None).is_ok_and(|b| IsWindowVisible(b).as_bool()) && win::class_of(h) == "WorkerW" { *(l.0 as *mut bool) = true; return false.into() } }
+        true.into()
+    }
+    unsafe {
+        if GetWindowLongW(progman, GWL_EXSTYLE) as u32 & WS_EX_NOREDIRECTIONBITMAP.0 != 0 { return child(progman, w!("SHELLDLL_DefView")).is_some() && child(progman, w!("WorkerW")).is_some_and(|w| IsWindowVisible(w).as_bool()) }
+        let mut there = false;
+        let _ = EnumWindows(Some(each), LPARAM(&raw mut there as isize));
+        there
+    }
+}
 /// Finds where a window can live between the wallpaper and the icons.
 pub fn find_place() -> Option<Place> {
     unsafe {
         let progman = FindWindowW(w!("Progman"), None).ok()?;
-        // Asks Explorer to split the wallpaper from the icons. It answers at once when that is already done.
-        for (wp, lp) in [(0xD, 0), (0xD, 1), (0, 0)] { SendMessageTimeoutW(progman, 0x052C, WPARAM(wp), LPARAM(lp), SMTO_NORMAL, 1000, None); }
+        // Asks Explorer to split the wallpaper from the icons, and only when that is not done yet: with every question it lifts the wallpaper above whatever we laid there before.
+        if !split(progman) { for (wp, lp) in [(0xD, 0), (0xD, 1), (0, 0)] { SendMessageTimeoutW(progman, 0x052C, WPARAM(wp), LPARAM(lp), SMTO_NORMAL, 1000, None); } }
         let raised = GetWindowLongW(progman, GWL_EXSTYLE) as u32 & WS_EX_NOREDIRECTIONBITMAP.0 != 0;
         let icons = child(progman, w!("SHELLDLL_DefView"));
         let mut tree = format!("Progman {:x} raised={raised}\n", progman.0 as usize);
