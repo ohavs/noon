@@ -178,6 +178,8 @@ fn follow(post: &Post, rx: &Receiver<Order>, me: Sender<Order>) -> Result<()> {
     let (mut many, mut alone, mut beside, mut line, mut loud, mut told) = (false, false, Vec::<Beside>::new(), Vec::<String>::new(), None::<Vec<String>>, (vec![], 0));
     // The one that was asked for, and since when.
     let mut pick: Option<(String, Instant)> = None;
+    // The one that is to play alone, since when, and when the others were last asked to be quiet.
+    let mut only: Option<(String, Instant, Option<Instant>)> = None;
     let mut stirred = true;
     loop {
         // The one that plays wins; otherwise the one Windows points at.
@@ -192,13 +194,21 @@ fn follow(post: &Post, rx: &Receiver<Order>, me: Sender<Order>) -> Result<()> {
             if let Some(new) = loud.as_ref().and_then(|l| on.iter().find(|i| !l.contains(i))) {
                 if pick.as_ref().is_some_and(|p| p.0 != *new) { pick = None }
                 if let Some(s) = sessions.iter().find(|s| s.0 == *new) { best = Some(s.1.clone()) }
-                if alone { for s in sessions.iter().filter(|s| s.0 != *new && on.contains(&s.0)) { let _ = s.1.TryPauseAsync(); } }
+                only = alone.then(|| (new.clone(), Instant::now(), None));
+            }
+            // A player may miss that it was asked: so it is asked again, but not for long.
+            if let Some((id, since, asked)) = &mut only {
+                let rest: Vec<_> = sessions.iter().filter(|s| s.0 != *id && on.contains(&s.0)).collect();
+                if rest.is_empty() || !on.contains(id) || since.elapsed() > ALONE { only = None } else {
+                    if asked.is_none_or(|a| a.elapsed() >= AGAIN) { for s in rest { let _ = s.1.TryPauseAsync(); } *asked = Some(Instant::now()) }
+                    wait = Some(AGAIN);
+                }
             }
             // One that was asked for stays, but not for long when it is silent and another one plays.
             if let Some((id, since)) = &pick {
                 match sessions.iter().find(|s| s.0 == *id) {
                     Some(s) if playing(&s.1) || on.is_empty() => best = Some(s.1.clone()),
-                    Some(s) if since.elapsed() < STAYS => { best = Some(s.1.clone()); wait = Some(STAYS - since.elapsed()) }
+                    Some(s) if since.elapsed() < STAYS => { best = Some(s.1.clone()); wait = Some(wait.map_or(STAYS - since.elapsed(), |w: Duration| w.min(STAYS - since.elapsed()))) }
                     _ => pick = None,
                 }
             }
@@ -246,7 +256,7 @@ fn follow(post: &Post, rx: &Receiver<Order>, me: Sender<Order>) -> Result<()> {
         let mut order = if missing_art { rx.recv_timeout(Duration::from_millis(600)) } else if let Some(w) = wait { rx.recv_timeout(w + Duration::from_millis(50)) } else { rx.recv().map_err(|_| RecvTimeoutError::Disconnected) };
         loop {
             match order {
-                Ok(Order::Many(a, b)) => { if a != many { (loud, pick, stirred) = (None, None, true) } (many, alone) = (a, b) }
+                Ok(Order::Many(a, b)) => { if a != many { (loud, pick, only, stirred) = (None, None, None, true) } (many, alone) = (a, b) }
                 Ok(Order::Pick(i)) => if let Some(p) = told.0.get(i as usize) { pick = Some((p.id.clone(), Instant::now())) },
                 Ok(Order::Stir) => stirred = true,
                 Ok(o) => if let Some(w) = &now { obey(&w.s, o) },
@@ -306,6 +316,9 @@ fn picture(r: &windows::Storage::Streams::IRandomAccessStreamReference) -> Resul
 /// So many players are shown, and so long a silent one stays in front of one that plays.
 pub const PLAYERS: usize = 4;
 const STAYS: Duration = Duration::from_secs(25);
+/// How long the others are asked to be quiet, and how often.
+const ALONE: Duration = Duration::from_secs(3);
+const AGAIN: Duration = Duration::from_millis(600);
 /// How a program that plays is called and looks, found aside.
 pub fn face(post: Post, id: String) {
     let _ = std::thread::Builder::new().name("face".into()).spawn(move || unsafe {
