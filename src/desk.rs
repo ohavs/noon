@@ -210,7 +210,7 @@ pub fn find_place() -> Option<Place> {
     unsafe {
         let progman = FindWindowW(w!("Progman"), None).ok()?;
         // Asks Explorer to split the wallpaper from the icons, and only when that is not done yet: with every question it lifts the wallpaper above whatever we laid there before.
-        if !split(progman) { for (wp, lp) in [(0xD, 0), (0xD, 1), (0, 0)] { SendMessageTimeoutW(progman, 0x052C, WPARAM(wp), LPARAM(lp), SMTO_NORMAL, 1000, None); } }
+        if !split(progman) || true { for (wp, lp) in [(0xD, 0), (0xD, 1), (0, 0)] { SendMessageTimeoutW(progman, 0x052C, WPARAM(wp), LPARAM(lp), SMTO_NORMAL, 1000, None); } }
         let raised = GetWindowLongW(progman, GWL_EXSTYLE) as u32 & WS_EX_NOREDIRECTIONBITMAP.0 != 0;
         let icons = child(progman, w!("SHELLDLL_DefView"));
         let mut tree = format!("Progman {:x} raised={raised}\n", progman.0 as usize);
