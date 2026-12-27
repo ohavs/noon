@@ -796,8 +796,9 @@ impl App {
     /// The settings window, on the page that is needed.
     /// Which screens there are now. The settings are never about one that is gone.
     fn look_around(&mut self) {
-        self.seen = crate::screens::all();
+        let was = std::mem::replace(&mut self.seen, crate::screens::all());
         if self.seen.len() < 2 { self.seen.clear() }
+        if was != self.seen && let Some(p) = &mut self.prefs { p.again() }
         if !self.seen.iter().any(|s| s.id == self.aimed) { self.aimed = 0 }
     }
     fn settings(&mut self, page: Option<usize>) {

@@ -113,6 +113,7 @@ pub const SCENES: &[Scene] = &[
     Scene { id: "moonrise", he: "על הירח", en: "On the Moon", group: Group::Space, font: "wide", ink: 0xf4f4f4, x: 0.45, y: 0.33, s: 0.42, dark: true, stars: 0.5, ..P },
     Scene { id: "fullmoon", he: "ירח מלא", en: "Full moon", group: Group::Space, font: "classic", ink: 0xf6e7c6, x: 0.505, y: 0.49, s: 0.60, dark: true, ..P },
     Scene { id: "nebula", he: "ערפילית", en: "Nebula", group: Group::Space, font: "bella", ink: 0xfff3df, x: 0.42, y: 0.46, s: 0.62, dark: true, ..P },
+    Scene { id: "trails", he: "שובלי כוכבים", en: "Star trails", group: Group::Space, font: "fine", ink: 0xeef4ff, y: 0.595, s: 0.579, dark: true, ..P },
     Scene { id: "eclipse", he: "ליקוי ירח", en: "Eclipse of the Moon", group: Group::Space, font: "fine", ink: 0xe9e4dc, y: 0.45, s: 0.651, dark: true, ..P },
     Scene { id: "capsule", he: "חללית מעל החוף", en: "Spacecraft over the coast", group: Group::Space, font: "tech", y: 0.50, s: 0.414, ..P },
     Scene { id: "wren", he: "ציפור על סלע", en: "Bird on a rock", group: Group::Nature, font: "bella", ink: 0x37404a, y: 0.32, s: 0.60, skies: &["own", "rose", "gold", "mist"], haze_y: 0.5, haze: 0.6, ..P },
@@ -722,7 +723,7 @@ mod tests {
     }
     #[test]
     fn every_background_is_whole() {
-        assert_eq!(SCENES.len(), 50);
+        assert_eq!(SCENES.len(), 51);
         for (i, s) in SCENES.iter().enumerate() {
             assert!(SCENES[..i].iter().all(|o| o.id != s.id) && face(s.font).id == s.font, "{}", s.id);
             for k in s.skies { assert_eq!(sky(k).id, *k) }
