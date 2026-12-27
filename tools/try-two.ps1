@@ -3,17 +3,19 @@ param([string]$Exe, [string]$Out)
 . "$PSScriptRoot/hands.ps1"
 $Out = (Resolve-Path $Out).Path; $env:NOON_TWO = '1'
 function Note($what, $value) { "${what}: $value" | Tee-Object "$Out/two.txt" -Append }
-# Colours of some places of one half where neither the clock nor a window lies.
+# Colours of some places of one half, below the clock and below the window of the settings.
 function Half($x) {
   $i = New-Object System.Drawing.Bitmap 1, 1; $g = [System.Drawing.Graphics]::FromImage($i)
-  $r = foreach ($k in 0..5) { $g.CopyFromScreen($x + 90 * $k, 720 + 30 * $k, 0, 0, $i.Size); $i.GetPixel(0, 0).Name }
+  $r = foreach ($k in 0..5) { $g.CopyFromScreen($x + 80 * $k, 920 + 14 * $k, 0, 0, $i.Size); $i.GetPixel(0, 0).Name }
   $g.Dispose(); $i.Dispose(); $r -join ' '
 }
 function Same($name, $x, $as) { if ((Half $x) -ne $as) { $script:bad += $name } }
 function Changed($name, $x, $from) { if ((Half $x) -eq $from) { $script:bad += $name } }
 $left = 200; $right = 1160
-(New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2
-$plain = (Half $left), (Half $right)
+# The empty desktop, once nothing moves on it any more.
+$t = [Diagnostics.Stopwatch]::StartNew()
+do { (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2; $plain = (Half $left), (Half $right); Start-Sleep 2 } while (((Half $left) -ne $plain[0] -or (Half $right) -ne $plain[1]) -and $t.Elapsed.TotalSeconds -lt 40)
+Shot 'two-plain'
 (Start-Process $Exe '--install', '--quiet' -PassThru -Wait).ExitCode | Out-Null
 $run = Start-Process $noon '--startup' -PassThru; Start-Sleep 9
 $main = Half $left; Changed 'the main screen has no background' $left $plain[0]; Same 'the second screen changed without being asked' $right $plain[1]
