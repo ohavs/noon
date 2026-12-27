@@ -6,15 +6,17 @@ function Note($what, $value) { "${what}: $value" | Tee-Object "$Out/two.txt" -Ap
 # Colours of some places of one half, below the clock and below the window of the settings.
 function Half($x) {
   $i = New-Object System.Drawing.Bitmap 1, 1; $g = [System.Drawing.Graphics]::FromImage($i)
-  $r = foreach ($k in 0..5) { $g.CopyFromScreen($x + 80 * $k, 920 + 14 * $k, 0, 0, $i.Size); $i.GetPixel(0, 0).Name }
+  $r = foreach ($k in 0..5) { $g.CopyFromScreen($x + 80 * $k, 920 + 14 * $k, 0, 0, $i.Size); $c = $i.GetPixel(0, 0); $c.R; $c.G; $c.B }
   $g.Dispose(); $i.Dispose(); $r -join ' '
 }
-function Same($name, $x, $as) { if ((Half $x) -ne $as) { $script:bad += $name } }
-function Changed($name, $x, $from) { if ((Half $x) -eq $from) { $script:bad += $name } }
+# Windows itself draws its wallpaper one shade differently once it has a window of its own.
+function Near($a, $b) { $a = -split $a; $b = -split $b; !(0..17 | Where-Object { [Math]::Abs([int]$a[$_] - [int]$b[$_]) -gt 4 }) }
+function Same($name, $x, $as) { if (!(Near (Half $x) $as)) { $script:bad += $name } }
+function Changed($name, $x, $from) { if (Near (Half $x) $from) { $script:bad += $name } }
 $left = 200; $right = 1160
 # The empty desktop, once nothing moves on it any more.
 $t = [Diagnostics.Stopwatch]::StartNew()
-do { (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2; $plain = (Half $left), (Half $right); Start-Sleep 2 } while (((Half $left) -ne $plain[0] -or (Half $right) -ne $plain[1]) -and $t.Elapsed.TotalSeconds -lt 40)
+do { (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2; $plain = (Half $left), (Half $right); Start-Sleep 2 } while (!((Near (Half $left) $plain[0]) -and (Near (Half $right) $plain[1])) -and $t.Elapsed.TotalSeconds -lt 40)
 Shot 'two-plain'
 (Start-Process $Exe '--install', '--quiet' -PassThru -Wait).ExitCode | Out-Null
 $run = Start-Process $noon '--startup' -PassThru; Start-Sleep 9
