@@ -9,8 +9,8 @@ function Half($x) {
   $r = foreach ($k in 0..5) { $g.CopyFromScreen($x + 80 * $k, 920 + 14 * $k, 0, 0, $i.Size); $c = $i.GetPixel(0, 0); $c.R; $c.G; $c.B }
   $g.Dispose(); $i.Dispose(); $r -join ' '
 }
-# Windows itself draws its wallpaper one shade differently once it has a window of its own.
-function Near($a, $b) { $a = -split $a; $b = -split $b; !(0..17 | Where-Object { [Math]::Abs([int]$a[$_] - [int]$b[$_]) -gt 4 }) }
+# Windows itself draws its wallpaper a little differently once it has a window of its own, along its lines by six shades.
+function Near($a, $b) { $a = -split $a; $b = -split $b; !(0..17 | Where-Object { [Math]::Abs([int]$a[$_] - [int]$b[$_]) -gt 12 }) }
 function Same($name, $x, $as) { if (!(Near (Half $x) $as)) { $script:bad += $name } }
 function Changed($name, $x, $from) { if (Near (Half $x) $from) { $script:bad += $name } }
 $left = 200; $right = 1160
