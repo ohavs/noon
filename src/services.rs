@@ -131,7 +131,14 @@ pub fn music(post: Post) -> Sender<Order> {
     let me = tx.clone();
     let _ = std::thread::Builder::new().name("music".into()).spawn(move || {
         unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
-        if follow(&post, &rx, me).is_err() { post.send(News::Music(None)) }
+        // Right after Windows starts, or when its service for players starts anew, it may not answer yet. So it is asked again, less and less often.
+        let mut wait = 2;
+        while let Err(e) = follow(&post, &rx, me.clone()) {
+            crate::app::log(&format!("players: {e:?}"));
+            post.send(News::Music(None));
+            std::thread::sleep(Duration::from_secs(wait));
+            wait = (wait * 2).min(300);
+        }
     });
     tx
 }
