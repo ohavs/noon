@@ -51,7 +51,7 @@ Pull ($a.l + 300) ($b.b - 4) ($a.l + 300) ($b.b + 96); Shot 'prefs-wider'; $b = 
 # Over the button for large: the ways of Windows to lay out windows.
 Point ($a.l + 8 + 18 + 34 + 16) ($a.t + 34); Start-Sleep 2; Shot 'prefs-layouts'
 # Away by its button, and back.
-Point ($a.l + 8 + 18 + 68 + 16) ($a.t + 34); Start-Sleep -Milliseconds 500; Click; Start-Sleep 1; if (![Z]::IsIconic($win)) { $bad += 'the button did not put it away' }; Start-Process $noon; Start-Sleep 2; if ([Z]::IsIconic($win)) { $bad += 'it did not come back' }; Shot 'prefs-back'
+Point ($a.l + 8 + 18 + 68 + 16) ($a.t + 34); Start-Sleep -Milliseconds 500; Click; Start-Sleep 1; if (![Z]::IsIconic($win)) { $bad += 'the button did not put it away' }; Start-Sleep 4; Note 'Put away' (Mem $run.Id); Start-Process $noon; Start-Sleep 2; if ([Z]::IsIconic($win)) { $bad += 'it did not come back' }; Shot 'prefs-back'
 Keys 0x1B; Start-Sleep 1; Start-Process $noon; Start-Sleep 2
 foreach ($n in $names) { Page $n }; Heard 'small'; Shot 'prefs-small'
 # A page of the island comes and goes, and with it the island itself.
@@ -65,6 +65,8 @@ Press 350 150; Press 350 150
 Page 'pages'; $was = Select-String '^pages ' "$data\settings.txt"; Press 399 86; if ("$(Select-String '^pages ' "$data\settings.txt")" -eq "$was") { $bad += 'a press on a sign did not put its page away' }; Press 399 86
 $r = Frame; Pull ($r.l + 8 + 449) ($r.t + 86) ($r.l + 8 + 335) ($r.t + 86) { Shot 'prefs-sign' }; $now = "$((Select-String '^pages ' "$data\settings.txt").Line)"; Note 'The order after dragging a sign' $now; if ($now -match '^pages home music') { $bad += 'a sign could not be dragged' }; Shot 'prefs-order'
 Heard 'small, on the picture'
+# Nobody touches it for a while: it takes next to nothing, and still answers at once.
+Page 'general'; Note 'Settings open' (Mem $run.Id); Start-Sleep 23; Note 'Nobody touches them' (Mem $run.Id); Page 'music'; Press 350 150; Press 350 150; Page 'general'; Heard 'small, after a rest'; Note 'Touched again' (Mem $run.Id)
 Page 'desktop'
 # The pencil: the editor, and back.
 Pref 215 237; Start-Sleep 2; Heard 'small, the editor'; Shot 'prefs-editor'; if (!(Wide 'NoonBackgrounds')) { $bad += 'the pencil opened no editor' }; Keys 0x1B; Start-Sleep 2
