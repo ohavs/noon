@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use std::time::Instant;
 use noon::field::{Field, Go};
 use noon::model::{self, Page, TILES, Tile, Tuck};
-use noon::motion::{SOFT, progress};
+use noon::motion::{SOFT, progress, lerp};
 use noon::preset::Why;
 use noon::release::VERSION;
 use noon::scene;
@@ -179,7 +179,8 @@ pub enum Want { Wall, Cell(u8), Tidy, Hue(u8), HueClock, Page(usize), Lang(bool)
     Prompt, PromptKey, Unseen,
     /// The clock on the whole screen while nobody is here: at all, after how long, how it looks, whether it wanders, and to see it now.
     /// Where the island is, when there are several screens; and which one the desktop's page is about.
-    Screens(u8), On(u32), Wait, WaitAfter(u8), WaitLook(u8), WaitMoves, WaitNow,
+    Screens(u8), On(u32), /// The background of that screen on all of them.
+    Every, Wait, WaitAfter(u8), WaitLook(u8), WaitMoves, WaitNow,
     /// Presets: one of them, a new one, writing its name and the name as it was written, away with it; saving what was changed or going back; what was put aside back again, or not needed. The desktop with them, the shortcut.
     Preset(u16), PresetNew, Rename(u16), Named(u16), Bin(u16), PresetSave, PresetBack, Restore, Forgo, PresetDesk, PresetKey,
     /// The code of the chosen one, the line for a code from elsewhere, and taking that in.
@@ -195,7 +196,8 @@ pub struct Sets { pub all: Vec<Card>, pub changed: bool, pub aside: Option<(Why,
 pub struct Facts { pub sets: Sets, pub cells: [bool; 8], /// The wallpaper of Windows with the clock in it, while that is what is wanted.
     pub deep: Option<&'static scene::Scene>,
     /// The screens, when there is more than one, by number and name; which of them the desktop's page is about, what is on it, and whether something is on its way to another one.
-    pub screens: Vec<(u32, String, String)>, pub aimed: u32, pub there: Option<Pic>, pub coming: bool,
+    pub screens: Vec<(u32, String, String)>, pub aimed: u32, pub there: Option<Pic>, pub coming: bool, /// All of them show the same.
+    pub every: bool,
     pub set: Settings, pub startup: Option<bool>, pub updates: bool, pub ready: Option<String>, pub rest: Option<usize>, pub games: noon::games::Notes, pub now: usize,
     /// Whether the chosen background is on the desktop (0), on its way there (1), or could not be fetched (2).
     pub soon: u8,
@@ -269,6 +271,8 @@ pub struct Prefs {
     line: Field, into: Option<Want>, said: String, held: Option<(f32, f32)>, lifted: bool, pace: Option<Pace>,
     /// The picture of the island above the page, which of the page's pictures it is, and how much it and its line take.
     stage: Stage, nth: usize, extra: f32,
+    /// How much of the parts of the island is seen in the list.
+    fold: f32,
 }
 /// How long after a press its result is seen, and the longest time that nothing moved then, in milliseconds.
 struct Pace { what: Want, at: u32, first: u32, skip: bool, last: Instant, worst: u32 }
@@ -325,7 +329,7 @@ impl Prefs {
             IN.with(|v| v.borrow_mut().clear());
             Ok(Self {
                 c, g, s, page, turned: 0.0, tab: page as f32, t0: Instant::now(), last: 0.0, hits: vec![], hover: None, down: None, at: (-1.0, -1.0), knobs: vec![], word: None, dawn: None, own: String::new(), busy: true, dirty: true, shown: None,
-                big: false, wide: big, low: false, w: w as f32 / s, h: h as f32 / s, tall: [212.0, 500.0, 314.0, 330.0, 900.0, 760.0, 440.0, 340.0, 420.0, 290.0, 430.0, 450.0, 430.0, 430.0, 400.0, 480.0, 960.0, 420.0, 470.0, 280.0, 400.0], scroll: 0.0, goal: 0.0, all: vec![], smalls: None, going: None, list: vec![], tile: 0.0, begun: 0.0, seek: true, city: Field::default(), typing: false, line: Field::default(), into: None, said: String::new(), held: None, lifted: false, pace: None, stage: Stage::default(), nth: 0, extra: 0.0,
+                big: false, wide: big, low: false, w: w as f32 / s, h: h as f32 / s, tall: [212.0, 500.0, 314.0, 330.0, 900.0, 760.0, 440.0, 340.0, 420.0, 290.0, 430.0, 450.0, 430.0, 430.0, 400.0, 480.0, 960.0, 420.0, 470.0, 280.0, 400.0], scroll: 0.0, goal: 0.0, all: vec![], smalls: None, going: None, list: vec![], tile: 0.0, begun: 0.0, seek: true, city: Field::default(), typing: false, line: Field::default(), into: None, said: String::new(), held: None, lifted: false, pace: None, stage: Stage::default(), nth: 0, extra: 0.0, fold: 0.0,
             })
         }
     }
@@ -530,6 +534,9 @@ impl Prefs {
         let goal = self.page as f32;
         self.tab += (goal - self.tab) * k;
         if (goal - self.tab).abs() < 0.004 { self.tab = goal } else { self.busy = true }
+        let goal = Rail::open(self.page);
+        self.fold += (goal - self.fold) * if first { 1.0 } else { 1.0 - (-dt / 0.065).exp() };
+        if (goal - self.fold).abs() < 0.004 { self.fold = goal } else { self.busy = true }
         self.goal = self.goal.min(self.limit());
         self.scroll += (self.goal - self.scroll) * (1.0 - (-dt / 0.060).exp());
         if (self.goal - self.scroll).abs() < 0.4 { self.scroll = self.goal } else { self.busy = true }
@@ -558,7 +565,7 @@ impl Prefs {
         let room = stage::Room { x: at.l, y: at.down + UNDER + 2.0, w: at.r - at.l, h: high, s: self.s, big: self.big };
         if let Some(look) = looks.get(nth) { self.busy |= self.stage.ready(&mut self.g, f, self.page, look, room, self.hover == Some(Want::Touch), t)? }
         let mut p = Pen { now: t, going: self.going, he: f.set.rtl, l: 0.0, r: 0.0, hover: self.hover, down: self.down, hits: vec![], knobs: std::mem::take(&mut self.knobs), k, busy: false, first, city: self.city.clone(), typing: self.typing, line: self.line.clone(), into: self.into, lifted: self.down.filter(|_| self.lifted), at: (self.at.0 / self.s, self.at.1 / self.s - at.down - extra + self.scroll), fixed: false, name: "" };
-        let (s, page, tab, word, dawn, turned) = (self.s, self.page, self.tab, self.word.as_ref(), self.dawn.as_ref(), self.turned);
+        let (fold, (s, page, tab, word, dawn, turned)) = (self.fold, (self.s, self.page, self.tab, self.word.as_ref(), self.dawn.as_ref(), self.turned));
         let (big, all, list, begun, mut tall, limit) = (self.big, &self.all, &self.list, self.begun, self.tall, self.limit());
         let scroll = (self.scroll * s).round() / s;
         let (stage, alert) = (&self.stage, self.nth);
@@ -569,7 +576,7 @@ impl Prefs {
             let a = if begun > 0.0 { SOFT.at(progress(t, begun, 0.0, 0.3)).min(1.0) } else { 1.0 };
             full(g, w, h, if he { w - 150.0 } else { 150.0 });
             g.alpha = a;
-            p.side(g, page, tab, word, f, &at, big);
+            p.side(g, page, (tab, fold), word, f, &at, big);
             (p.l, p.r) = (l, r);
             let turn = SOFT.at(progress(t, turned, 0.0, 0.3)).min(1.0);
             let (keep, mine, top) = (g.xf, p.hits.len(), UNDER + down + extra);
@@ -789,29 +796,49 @@ impl Pen {
     }
 
     /// The names of all pages, one below the other where reading starts.
-    fn side(&mut self, g: &mut Gfx, page: usize, tab: f32, word: Option<&ID2D1Bitmap1>, f: &Facts, at: &Plan, big: bool) {
+    fn side(&mut self, g: &mut Gfx, page: usize, (tab, fold): (f32, f32), word: Option<&ID2D1Bitmap1>, f: &Facts, at: &Plan, big: bool) {
         let Plan { w: wide, h: high, rail, wide: whole, .. } = *at;
         let (l, r) = if self.he { (wide - rail, wide - 14.0) } else { (14.0, rail) };
         if big { g.bar(if self.he { l } else { 0.0 }, 0.0, rail, high, 0.0, white(0.03)); g.bar(if self.he { l - 1.0 } else { r }, 0.0, 1.0, high, 0.0, white(0.07)) } else { g.bar(if self.he { l - 1.0 } else { r }, 24.0, 1.0, high - 48.0, 0.0, white(0.07)) }
         let w = if big { 116.0 } else { 96.0 };
         if let Some(b) = word { g.image(b, if self.he { r - 14.0 - w } else { l + 14.0 }, 32.0, w, w * 28.8 / 124.0) }
         let (l, r) = if self.he { (l + 10.0, r) } else { (l, r - 10.0) };
-        let (from, line, tall) = if big { let line = ((high - 190.0) / PAGES as f32).min(48.0); (100.0, line, (line - 3.0).min(40.0)) } else { { let line = LINE.max(((high - 140.0) / PAGES as f32).min(34.0)); (78.0, line, line - 3.0) } };
-        let row = |i: f32| from + i * line;
-        g.tile(l, row(tab), r - l, tall, 13.0, white(0.11));
+        let list = Rail::of(high, big, fold);
+        // The parts of the island stand under it, beside a thin line, and only while one of them is open.
+        let deep = list.main + (ISLAND.end - ISLAND.start) as f32 * list.sub * fold;
+        let inn = |l: f32, r: f32| if self.he { (l, r - 17.0) } else { (l + 17.0, r) };
+        if fold > 0.02 { let x = if self.he { r - 22.0 } else { l + 21.0 }; g.bar(x - 0.5, list.at(ISLAND.start - 1).0 + list.main, 1.0, (deep - list.main - 5.0).max(0.0), 0.0, white(0.13 * fold)) }
+        // The mark goes from one line to the next, also between long and short ones.
+        let (a, b, k) = (list.at(tab.floor() as usize), list.at(tab.ceil() as usize), tab.fract());
+        let part = |i: f32| ISLAND.contains(&(i as usize)) as u8 as f32;
+        let (deeper, (il, ir)) = (lerp(part(tab.floor()), part(tab.ceil()), k), inn(l, r));
+        g.tile(lerp(l, il, deeper), lerp(a.0, b.0, k), lerp(r - l, ir - il, deeper), lerp(a.1, b.1, k), 13.0f32.min(lerp(a.1, b.1, k) / 2.0), white(0.11));
+        let keep = g.alpha;
         for (i, (he, en)) in [("כללי", "General"), ("פריסטים", "Presets"), ("האי", "Island"), ("עמודים", "Pages"), ("יומן", "Calendar"), ("משימות ותחזית", "Tasks, weather"), ("מוזיקה", "Music"), ("התראות", "Alerts"), ("הודעות", "Messages"), ("צילום מסך", "Screenshots"), ("קבצים", "Files"), ("כלים", "Tools"), ("פתקים והקראה", "Notes, reading"), ("חיפוש", "Search"), ("זמן מסך", "Screen time"), ("מים והוצאות", "Water, money"), ("שולחן העבודה", "Desktop"), ("ווידג׳טים", "Widgets"), ("מסך המתנה", "Idle screen"), ("מצב משחק", "Game mode"), ("אודות", "About")].iter().enumerate() {
-            let (y, on, want) = (row(i as f32), i == page, Want::Page(i));
-            if self.hover == Some(want) && !on { g.tile(l, y, r - l, tall, 13.0, white(0.05)) }
-            let y = y + tall / 2.0 - 20.0;
-            let c = if on { INK } else { MUTE };
-            let x = if self.he { r - 13.0 - 18.0 } else { l + 13.0 };
+            let (y, tall) = list.at(i);
+            let (on, want, small) = (i == page, Want::Page(i), ISLAND.contains(&i));
+            if small && fold < 0.35 { continue }
+            g.alpha = keep * if small { ((fold - 0.35) / 0.65).clamp(0.0, 1.0) } else { 1.0 };
+            let (l, r) = if small { inn(l, r) } else { (l, r) };
+            if self.hover == Some(want) && !on { g.tile(l, y, r - l, tall, 13.0f32.min(tall / 2.0), white(0.05)) }
+            let (c, mid) = (if on || i == ISLAND.start - 1 && ISLAND.contains(&page) { INK } else { MUTE }, y + tall / 2.0);
+            let (size, a, text) = if small { (15.0, 13.0, 13.5) } else { (18.0, 13.0, 14.5) };
+            let x = if self.he { r - a - size } else { l + a };
             match i {
-                2 => { g.frame(x + 1.0, y + 12.5, 16.0, 14.5, 4.0, 1.5, c); g.fill(&shape::notch(x + 9.0, 8.0, 4.0, 2.0, 1.0, y + 12.5), c) }
-                _ => g.icon(["sliders-horizontal", "bookmark", "", "layout-grid", "calendar-days", "list-todo", "music", "bell", "message-circle", "crop", "archive", "clipboard-list", "sticky-note", "search", "gauge", "droplets", "image", "layout-dashboard", "monitor", "gamepad-2", "info"][i], x, y + 11.0, 18.0, c, false),
+                2 => { let y = mid - 20.0; g.frame(x + 1.0, y + 12.5, 16.0, 14.5, 4.0, 1.5, c); g.fill(&shape::notch(x + 9.0, 8.0, 4.0, 2.0, 1.0, y + 12.5), c) }
+                _ => g.icon(["sliders-horizontal", "bookmark", "", "layout-grid", "calendar-days", "list-todo", "music", "bell", "message-circle", "crop", "archive", "clipboard-list", "sticky-note", "search", "gauge", "droplets", "image", "layout-dashboard", "monitor", "gamepad-2", "info"][i], x, mid - size / 2.0, size, c, false),
             }
-            g.text(self.t(he, en), if self.he { x - 10.0 } else { x + 28.0 }, y + 20.0, 14.5, 600, c, if self.he { At::Right } else { At::Left }, 126.0);
-            self.hits.push((want, [l, row(i as f32), r - l, tall]));
+            g.text(self.t(he, en), if self.he { x - 10.0 } else { x + size + 10.0 }, mid, text, 600, c, if self.he { At::Right } else { At::Left }, 126.0);
+            // Whether there is more under it, and whether that is seen.
+            if i == ISLAND.start - 1 {
+                let (cx, (sin, cos)) = (if self.he { l + 17.0 } else { r - 17.0 }, ((1.0 - fold) * if self.he { 1.0 } else { -1.0 } * std::f32::consts::FRAC_PI_2).sin_cos());
+                let p = |x: f32, y: f32| (cx + x * cos - y * sin, mid + x * sin + y * cos);
+                g.line(p(-4.0, -2.0), p(0.0, 2.0), 1.7, c);
+                g.line(p(0.0, 2.0), p(4.0, -2.0), 1.7, c);
+            }
+            if !small || fold > 0.9 { self.hits.push((want, [l, y, r - l, tall])) }
         }
+        g.alpha = keep;
         let (x, at) = if self.he { (r - 13.0, At::Right) } else { (l + 13.0, At::Left) };
         g.text(&format!("{} {VERSION}", self.t("גרסה", "Version")), x, high - if big { 40.0 } else { 25.0 }, 12.5, 400, MUTE, at, 150.0);
         if let Some(r) = f.rest { g.text(&format!("{} {}", mb(r), self.t("במנוחה", "at rest")), x, high - if big { 59.0 } else { 43.0 }, 12.5, 400, MUTE, at, 150.0); }
@@ -1483,6 +1510,17 @@ impl Pen {
                 self.hits.push((want, [x, y, w, 32.0]));
                 a += w + 8.0;
             }
+            // What this screen shows, on all of them with one press.
+            let (n, want) = (self.t("כל המסכים", "All screens"), Want::Every);
+            let (w, room) = (g.width(n, 13.0, 600) + 46.0, self.r - self.l - a);
+            let (w, over) = (if w > room { 40.0 } else { w }, self.hover == Some(want) && !f.every);
+            let (x, y) = (self.end(0.0, w), 114.0);
+            g.frame(x + 0.75, y + 0.75, w - 1.5, 30.5, 15.25, 1.5, if f.every { white(0.10) } else if over { SUN } else { white(0.24) });
+            if over { g.bar(x, y, w, 32.0, 16.0, fade(SUN, 0.14)) }
+            let c = if f.every { MUTE } else { INK };
+            g.icon(if f.every { "check" } else { "copy" }, if self.he { x + w - 28.0 } else { x + 12.0 }, y + 8.0, 16.0, c, false);
+            if w > 40.0 { g.text(n, if self.he { x + w - 34.0 } else { x + 34.0 }, y + 16.0, 13.0, 600, c, if self.he { At::Right } else { At::Left }, w); }
+            self.hits.push((want, [x, y, w, 32.0]));
         }
         let top = f.shelf();
         if let Some(n) = size { self.sizes(g, self.end(0.0, 108.0), 71.0, n) }
@@ -1622,8 +1660,26 @@ impl Pen {
 }
 const ROW: f32 = 56.0;
 const PAGES: usize = 21;
-/// How far one line of the list of pages is from the next.
-const LINE: f32 = 24.75;
+/// The parts of the island: they stand under it in the list.
+const ISLAND: std::ops::Range<usize> = 3..16;
+/// Where the lines of the list are, for a window this high. `fold`: how much of the parts of the island is seen.
+struct Rail { from: f32, main: f32, sub: f32, fold: f32 }
+impl Rail {
+    fn of(high: f32, big: bool, fold: f32) -> Self {
+        // With all of them open it goes down to what is written below it, and no line moves when they close.
+        let (from, main, sub, end) = if big { (100.0, 40.0, 30.0, 88.0) } else { (78.0, 28.5, 23.0, 51.0) };
+        let k = ((high - from - end) / (main * (PAGES - ISLAND.len()) as f32 + sub * ISLAND.len() as f32)).clamp(0.7, 1.25);
+        Self { from, main: main * k, sub: sub * k, fold }
+    }
+    fn open(page: usize) -> f32 { (page + 1 >= ISLAND.start && page < ISLAND.end) as u8 as f32 }
+    /// Where a line begins and how high it is.
+    fn at(&self, i: usize) -> (f32, f32) {
+        let (n, parts) = (ISLAND.len() as f32, self.sub * self.fold);
+        if ISLAND.contains(&i) { (self.from + ISLAND.start as f32 * self.main + (i - ISLAND.start) as f32 * parts, self.sub - 2.0) }
+        else if i < ISLAND.start { (self.from + i as f32 * self.main, self.main - 3.0) }
+        else { (self.from + (i as f32 - n) * self.main + n * parts, self.main - 3.0) }
+    }
+}
 /// The page of the presets.
 pub const PRESETS: usize = 1;
 /// The page of the calendar, and the one of things to do and the weather.
@@ -1687,7 +1743,7 @@ pub fn shots(dir: &str, s: f32) -> Result<()> {
     for he in [true, false] {
         for page in 0..PAGES {
             let set = Settings { preset: 1, preset_desk: he, rtl: he, wall: he, prompt: he, pic: Pic::Scene("dune"), last: "dune", ..Default::default() };
-            let f = Facts { screens: if he { vec![(0, "המסך הראשי".into(), "Main screen".into()), (7, "המסך משמאל".into(), "Left screen".into())] } else { vec![] }, aimed: 0, there: Some(Pic::Scene("dune")), coming: false, counted: he, spent: true, sure: !he, saved: false, cells: [false, true, true, true, true, true, false, false], deep: None, set, soon: 0, startup: Some(true), updates: true, ready: None, rest: Some(9_437_184), games: noon::games::Notes { last: Some(("hades2".into(), true)), took: Some(1_300_000), ..Default::default() }, now: 52 << 20, free: true, mic_free: true, clips_free: true, access: 1, task_free: true, keys_free: [true; 4], sets: sample(he), cals: vec![("עבודה".into(), 0x6aa8ff, 29_698_242, false), ("Family".into(), 0xff9a62, 29_698_100, true)], why: None, place: (page != DAY || he).then(|| "חיפה".into()), dim: false, places: (!he).then(|| vec![("Haifa".into(), "Haifa District, Israel".into()), ("Haifa".into(), "Tyre, Lebanon".into())]), searching: false, writers: ["WhatsApp", "Outlook", "Chrome", "Discord", "Telegram Desktop", "Microsoft Teams", "Slack", "Spotify"].iter().enumerate().map(|(i, n)| (n.to_string(), i != 7)).collect() };
+            let f = Facts { screens: if he { vec![(0, "המסך הראשי".into(), "Main screen".into()), (7, "המסך משמאל".into(), "Left screen".into())] } else { vec![] }, aimed: 0, there: Some(Pic::Scene("dune")), coming: false, every: false, counted: he, spent: true, sure: !he, saved: false, cells: [false, true, true, true, true, true, false, false], deep: None, set, soon: 0, startup: Some(true), updates: true, ready: None, rest: Some(9_437_184), games: noon::games::Notes { last: Some(("hades2".into(), true)), took: Some(1_300_000), ..Default::default() }, now: 52 << 20, free: true, mic_free: true, clips_free: true, access: 1, task_free: true, keys_free: [true; 4], sets: sample(he), cals: vec![("עבודה".into(), 0x6aa8ff, 29_698_242, false), ("Family".into(), 0xff9a62, 29_698_100, true)], why: None, place: (page != DAY || he).then(|| "חיפה".into()), dim: false, places: (!he).then(|| vec![("Haifa".into(), "Haifa District, Israel".into()), ("Haifa".into(), "Tyre, Lebanon".into())]), searching: false, writers: ["WhatsApp", "Outlook", "Chrome", "Discord", "Telegram Desktop", "Microsoft Teams", "Slack", "Spotify"].iter().enumerate().map(|(i, n)| (n.to_string(), i != 7)).collect() };
             let (high, (w, h), out) = if stage::has(page) { (1260.0, sizes[1], &outs[1]) } else { (H, sizes[0], &outs[0]) };
             g.rtl = he;
             let mut stage = Stage::default();
@@ -1705,7 +1761,7 @@ pub fn shots(dir: &str, s: f32) -> Result<()> {
                 g.dc.Clear(Some(&windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F { r: 0.62, g: 0.70, b: 0.82, a: 1.0 }));
                 g.set(shift(M, M) * scale_at(s, 0.0, 0.0));
                 g.clip(0.0, 0.0, W, high, |g| full(g, W, high, if he { W - 150.0 } else { 150.0 }));
-                p.side(&mut g, page, page as f32, Some(&word), &f, &Plan { wide: false, w: W, h: high, rail: SIDE, l: 0.0, r: 0.0, down: 0.0, low: high }, false);
+                p.side(&mut g, page, (page as f32, Rail::open(page)), Some(&word), &f, &Plan { wide: false, w: W, h: H, rail: SIDE, l: 0.0, r: 0.0, down: 0.0, low: H }, false);
                 (p.l, p.r) = (l, r);
                 if let Some(look) = looks.get(nth) {
                     g.clip(0.0, 0.0, W, UNDER, |g| { p.page(g, page, &f, dawn.as_ref(), (&all, &list, None)); });
