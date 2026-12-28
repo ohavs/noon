@@ -1,6 +1,7 @@
 # A background for each of two screens. There is one screen here, so Noon takes its halves for two.
 param([string]$Exe, [string]$Out)
 . "$PSScriptRoot/hands.ps1"
+$tall = $false
 $Out = (Resolve-Path $Out).Path; $env:NOON_TWO = '1'
 function Note($what, $value) { "${what}: $value" | Tee-Object "$Out/two.txt" -Append }
 # Colours of some places of one half, below the clock and below the window of the settings.
@@ -35,6 +36,9 @@ $run = Start-Process $noon '--startup' -PassThru; Start-Sleep 9; Shot 'two-again
 Same 'after a new start the main screen is another' $left $main; Same 'after a new start the second screen is another' $right $second
 # Another one for the main screen, then the second one is turned off.
 Start-Process $noon; Start-Sleep 3; Page 'desktop'; Pref 274 404; Start-Sleep 6; Shot 'two-other'; Changed 'the main screen did not change' $left $main; Same 'the second screen changed too' $right $second; $main = Half $left
+# One press for both, and again another one for the main screen.
+Pref 324 129; Pref 76 130; Start-Sleep 6; Shot 'two-every'; Same 'the main screen did not take the background of the second' $left $second; Same 'the second screen lost its background to the other' $right $second
+Pref 456 130; Pref 274 404; Start-Sleep 6; Changed 'the main screen did not change after all' $left $second; $main = Half $left
 Pref 324 129; Pref 502 86; Start-Sleep 3; Keys 0x1B; Start-Sleep 2; Shot 'two-off'; Same 'the second screen was not given back' $right $plain[1]; Same 'the main screen went with it' $left $main
 Get-Content "$data\log.txt"; Start-Process $noon '--uninstall', '--quiet' -Wait
 if ($bad) { "FAILED: $($bad -join ', ')"; exit 1 } else { 'All good.' }

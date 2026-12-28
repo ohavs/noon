@@ -60,10 +60,24 @@ function Mem($id) {
   $p = Get-Process -Id $id
   '{0:N1} MB (all {1:N1} MB, with shared parts {2:N1} MB)' -f ($w / 1MB), ($p.PrivateMemorySize64 / 1MB), ($p.WorkingSet64 / 1MB)
 }
-# Where something in the settings window is on screen.
-function Pref($x, $y) { Point ([int]($mid - 405 + 40 + $x)) ([int]([U]::GetSystemMetrics(1) / 2 - 368 + 40 + $y)); Start-Sleep -Milliseconds 300; Click; Start-Sleep -Milliseconds 900 }
-# A page of the settings, by its line in the list.
-function Page($name) { Pref 640 ([int](89 + 24.75 * [array]::IndexOf(@('general', 'presets', 'island', 'pages', 'day', 'todo', 'music', 'alerts', 'messages', 'shots', 'files', 'tools', 'notes', 'search', 'used', 'tally', 'desktop', 'widgets', 'idle', 'game', 'about'), $name))) }
+# The settings, as they are on screen. They are made higher first, so that all lines of a page can be pressed; not with $tall = $false.
+$tall = $true
+function Frame { $r = New-Object U+R; $h = [U]::FindWindow('NoonSettings', 'Noon'); [U]::GetWindowRect($h, [ref]$r) | Out-Null; if ($tall -and $r.b - $r.t -ne 990) { [U]::MoveWindow($h, $r.l, 40, $r.r - $r.l, 990, $true) | Out-Null; Start-Sleep -Milliseconds 500; [U]::GetWindowRect($h, [ref]$r) | Out-Null }; $r }
+# Something in them, by its place in the window: pointed at, and pressed.
+function Spot($x, $y) { $r = Frame; Point ([int]($r.l + 8 + $x)) ([int]($r.t + $y)) }
+function Press($x, $y) { Spot $x $y; Start-Sleep -Milliseconds 300; Click; Start-Sleep -Milliseconds 900 }
+# A line of the page, by its place without the picture of the island over the lines. With -End by its place in a window 656 high, once all is scrolled down.
+# How much lower they stand, page by page, is what the program writes into lower.txt beside its own pictures of the settings.
+$lower = 224, 0, 224, 224, 278, 294, 294, 190, 174, 184, 294, 280, 294, 294, 260, 286, 0, 292, 0, 162, 0
+$script:page = 0
+function Pref($x, $y, [switch]$End) { $r = Frame; Press $x $(if ($End) { $y + $r.b - $r.t - 8 - 656 } elseif ($y -gt 66) { $y + $lower[$script:page] } else { $y }) }
+# A page of the settings, by its line in the list. The parts of the island stand under it, and only while one of them is open.
+function Line($i, $open) { $r = Frame; $k = [Math]::Max(0.7, [Math]::Min(1.25, ($r.b - $r.t - 8 - 129) / 527)); $main = 28.5 * $k; $sub = 23 * $k; if ($open) { Press 640 (78 + 3 * $main + ($i - 3) * $sub + ($sub - 2) / 2) } else { Press 640 (78 + $(if ($i -gt 15) { $i - 13 } else { $i }) * $main + ($main - 3) / 2) } }
+function Page($name) {
+  $i = [array]::IndexOf(@('general', 'presets', 'island', 'pages', 'day', 'todo', 'music', 'alerts', 'messages', 'shots', 'files', 'tools', 'notes', 'search', 'used', 'tally', 'desktop', 'widgets', 'idle', 'game', 'about'), $name)
+  if ($i -ge 3 -and $i -le 15) { Line 2; Line $i $true } else { if ($i -gt 15) { Line 0 }; Line $i }
+  $script:page = $i
+}
 # The background editor is as large as the screen.
 function Large($x, $y) { Point $x $y; Start-Sleep -Milliseconds 300; Click; Start-Sleep -Milliseconds 1500 }
 function Wide($class) { $r = New-Object U+R; [U]::GetWindowRect([U]::FindWindow($class, 'Noon'), [ref]$r) | Out-Null; ($r.r - $r.l) -ge [U]::GetSystemMetrics(0) - 4 }

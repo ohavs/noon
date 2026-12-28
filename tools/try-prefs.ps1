@@ -1,6 +1,7 @@
 # The settings as a window of Windows: held by the top, large by two presses, at the side of the screen, away and back, wider by an edge. And how soon they answer to a press.
 param([string]$Exe, [string]$Out)
 . "$PSScriptRoot/hands.ps1"
+$tall = $false
 $Out = (Resolve-Path $Out).Path; $env:NOON_TIMES = '1'
 function Note($what, $value) { "${what}: $value" | Tee-Object "$Out/prefs.txt" -Append }
 $names = 'general', 'presets', 'island', 'pages', 'day', 'todo', 'music', 'alerts', 'messages', 'shots', 'files', 'tools', 'notes', 'search', 'used', 'tally', 'desktop', 'widgets', 'idle', 'game', 'about'
@@ -57,6 +58,12 @@ foreach ($n in $names) { Page $n }; Heard 'small'; Shot 'prefs-small'
 Page 'tools'; Pref 60 100; Pref 60 100; Heard 'small, a page of the island'
 Page 'alerts'; Pref 300 130; Pref 300 130; Heard 'small, an alert'
 Page 'desktop'; Pref 270 300; Start-Sleep 5; Heard 'small, a background'; Shot 'prefs-desk'
+# The picture of the island over the lines: a press on it changes what it shows, and a sign is dragged to another place.
+Page 'music'; Press 350 150; Shot 'prefs-cassette'; if (!(Select-String '^music-look cassette$' "$data\settings.txt" -Quiet)) { $bad += 'a press on the picture did not change the player' }; Press 350 150
+Page 'pages'; $was = Select-String '^pages ' "$data\settings.txt"; Press 399 86; if ("$(Select-String '^pages ' "$data\settings.txt")" -eq "$was") { $bad += 'a press on a sign did not put its page away' }; Press 399 86
+$r = Frame; Pull ($r.l + 8 + 449) ($r.t + 86) ($r.l + 8 + 335) ($r.t + 86) { Shot 'prefs-sign' }; $now = "$((Select-String '^pages ' "$data\settings.txt").Line)"; Note 'The order after dragging a sign' $now; if ($now -match '^pages home music') { $bad += 'a sign could not be dragged' }; Shot 'prefs-order'
+Heard 'small, on the picture'
+Page 'desktop'
 # The pencil: the editor, and back.
 Pref 215 237; Start-Sleep 2; Heard 'small, the editor'; Shot 'prefs-editor'; if (!(Wide 'NoonBackgrounds')) { $bad += 'the pencil opened no editor' }; Keys 0x1B; Start-Sleep 2
 if (![U]::IsWindowVisible([U]::FindWindow('NoonSettings', 'Noon'))) { $bad += 'the way back from the editor closed the settings' }

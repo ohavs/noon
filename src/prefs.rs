@@ -1740,6 +1740,8 @@ pub fn shots(dir: &str, s: f32) -> Result<()> {
     let dawn = g.dev.pics.decode(&picture::small("dawn"), (220.0 * s) as u32).and_then(|p| g.bitmap(&p)).ok();
     let list = easel::list(&scene::WINDOWS);
     let all: Vec<_> = list.iter().map(|k| picture::thumb(&g.dev.pics, k, (160.0 * s) as u32).and_then(|p| g.bitmap(&p).ok()).map_or(Small::Bad, |b| Small::Here(b, 160.0, 1.0))).collect();
+    // How far the lines of each page stand below their old place, for the checks that press on them.
+    let mut lower = String::new();
     for he in [true, false] {
         for page in 0..PAGES {
             let set = Settings { preset: 1, preset_desk: he, rtl: he, wall: he, prompt: he, pic: Pic::Scene("dune"), last: "dune", ..Default::default() };
@@ -1754,6 +1756,7 @@ pub fn shots(dir: &str, s: f32) -> Result<()> {
             let mut p = Pen { now: 0.0, going: None, he, l: 0.0, r: 0.0, hover: if page == DESK { Some(if he { Want::Pic(Pic::Scene("night")) } else { Want::Edit(Pic::Scene("night")) }) } else { (page == PRESETS).then_some(Want::Preset(3)) }, down: None, hits: vec![], knobs: vec![], k: 1.0, busy: false, first: true, city: Field::default(), typing: !he, line: Field { text: if he { "" } else { "NOON-7K3F-9Q" }.into(), at: if he { 0 } else { 12 }, from: 0, lines: false }, into: Some(if he { Want::Rename(2) } else { Want::CodeLine }), lifted: (page == 3 && !he).then_some(Want::Lift(4)), at: (430.0, 130.0), fixed: false, name: "" };
             let (l, r) = if he { (26.0, W - SIDE - 18.0) } else { (SIDE + 18.0, W - 26.0) };
             let room = stage::Room { x: l, y: UNDER + 2.0, w: r - l, h: if looks.is_empty() { 0.0 } else { stage::high(page, r - l, false, &looks) }, s, big: false };
+            if he && n == 0 { lower += &format!("{page} {}\n", if looks.is_empty() { 0.0 } else { room.h + stage::UNDER }) }
             if let Some(look) = looks.get(nth) { stage.turn(false); stage.ready(&mut g, &f, page, look, room, he, 1.0)?; for i in 0..60 { stage.ready(&mut g, &f, page, look, room, he, 1.0 + i as f64 / 30.0)?; } }
             unsafe {
                 g.dc.SetTarget(out);
@@ -1777,5 +1780,6 @@ pub fn shots(dir: &str, s: f32) -> Result<()> {
             }
         }
     }
+    let _ = std::fs::write(format!("{dir}/lower.txt"), lower);
     Ok(())
 }

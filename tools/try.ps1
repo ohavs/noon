@@ -32,12 +32,13 @@ if (!(Dark $mid 1)) { $bad += 'the line is gone beside an ordinary window' }
 $pad.Kill(); Start-Sleep 1
 Start-Process $noon; Start-Sleep 3; Shot '4-settings'
 if (!(Dark $mid 1)) { $bad += 'the line is gone while the settings are open' }
-Page 'island'; Shot '4-island'
+Page 'island'; Spot 275 250; Start-Sleep 1; Shot '4-island'; Spot 275 74; Start-Sleep 1; Shot '4-island-open'; Note 'Settings open, with the picture of the island' (Mem $run.Id)
 # Turning an alert off and on shows it on the island.
 Page 'alerts'; Pref 75 256; Pref 75 256; Shot '4-alerts'
 if (!(Dark $mid 6)) { $bad += 'turning an alert on did not show it' }
 Start-Sleep 3
 Page 'pages'; Shot '4-pages'; Page 'day'; Shot '4-day'; Page 'todo'; Shot '4-todo'; Page 'messages'; Shot '4-messages'; Page 'shots'; Shot '4-shots'
+foreach ($n in 'general', 'music', 'files', 'tools', 'notes', 'search', 'used', 'tally') { Page $n; Shot "4-$n" }; Note 'Settings open, after the pictures of all pages' (Mem $run.Id); $c = [U]::Busy($run, 4); Note 'Processor with the settings open' ('{0:N2}% of one core' -f $c); if ($c -gt 3) { $bad += "the settings take $c% while nobody does anything" }
 # Only backgrounds: Windows' own first, the place for a new one, then ours. One press puts it on the desktop.
 Page 'desktop'; Pref 445 162; Start-Sleep 2; Shot '4-own'; if (!(Chosen 'own')) { $bad += 'one press did not choose the picture of Windows' }
 Pref 105 162; Start-Sleep 2; Shot '4-ours'; if (!(Chosen 'dawn')) { $bad += 'one press did not choose a background' }
@@ -49,7 +50,7 @@ Point 700 700; foreach ($i in 0..24) { [U]::mouse_event(0x800, 0, 0, [uint32]429
 if (!(Wide 'NoonSettings')) { $bad += 'the settings did not get large' }
 Keys 0x7A; Start-Sleep 1
 if (Wide 'NoonSettings') { $bad += 'the settings did not get small again' }
-$w = [U]::FindWindow('NoonSettings', 'Noon'); Point ($mid - 331) ([int]([U]::GetSystemMetrics(1) / 2 - 294)); Start-Sleep -Milliseconds 300
+$w = [U]::FindWindow('NoonSettings', 'Noon'); Spot 34 34; Start-Sleep -Milliseconds 300
 $t = [Diagnostics.Stopwatch]::StartNew(); Click; while ([U]::IsWindowVisible($w) -and $t.ElapsedMilliseconds -lt 4000) { Start-Sleep -Milliseconds 5 }
 Note 'Settings close in' "$($t.ElapsedMilliseconds) ms"; if ($t.ElapsedMilliseconds -ge 4000) { $bad += 'the X did not close the settings' }
 Start-Sleep 1; Shot '4-closed'
