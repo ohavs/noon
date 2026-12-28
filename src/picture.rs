@@ -12,8 +12,8 @@ use std::borrow::Cow;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use windows::Win32::Graphics::Gdi::{COLOR_BACKGROUND, GetSysColor};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 
@@ -29,6 +29,34 @@ pub fn small(id: &str) -> Cow<'static, [u8]> { SMALL.iter().find(|s| s.0 == id).
 
 /// A background to choose from, about this wide. Of the user's own wallpaper there is only what Windows shows now.
 pub fn thumb(p: &Pics, s: &Scene, w: u32) -> Option<Pixels> { if s.is_windows() { p.decode_file(&wallpaper(), w).ok() } else { p.decode(&small(s.id), w).ok() } }
+
+/// Small pictures of backgrounds, made aside: who asks for one goes on, and gets it when it is there. They are at work only as long as somebody holds this.
+pub struct Smalls { ask: Sender<(&'static Scene, u32)>, got: Receiver<(&'static str, Option<Pixels>)> }
+impl Smalls {
+    pub fn new() -> Self {
+        let ((ask, jobs), (tx, got)) = (channel::<(&'static Scene, u32)>(), channel());
+        let jobs = Arc::new(Mutex::new(jobs));
+        for _ in 0..std::thread::available_parallelism().map_or(1, |n| n.get() - 1).clamp(1, 3) {
+            let (jobs, tx) = (jobs.clone(), tx.clone());
+            let _ = std::thread::Builder::new().name("small pictures".into()).spawn(move || {
+                let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+                if let Ok(p) = Pics::new() {
+                    loop {
+                        let next = jobs.lock().unwrap().recv();
+                        let Ok((s, w)) = next else { break };
+                        if tx.send((s.id, thumb(&p, s, w))).is_err() { break }
+                        crate::services::wake();
+                    }
+                }
+                if com.is_ok() { unsafe { CoUninitialize() } }
+            });
+        }
+        Self { ask, got }
+    }
+    pub fn ask(&self, s: &'static Scene, wide: f32) { let _ = self.ask.send((s, wide.ceil() as u32)); }
+    /// What is there by now.
+    pub fn got(&self) -> impl Iterator<Item = (&'static str, Option<Pixels>)> + '_ { self.got.try_iter() }
+}
 
 type Told<T> = std::result::Result<T, String>;
 fn said(e: impl std::fmt::Debug) -> String { format!("{e:?}") }

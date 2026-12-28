@@ -189,6 +189,24 @@ impl Canvas {
         self.to.set(Some((r.left, r.top)));
         Ok(())
     }
+    /// The window has another size already. What is kept of the old picture goes, so nothing is there twice.
+    pub fn resize(&mut self, g: &Gfx, w: u32, h: u32) -> Result<()> {
+        let (w, h) = (w.max(1), h.max(1));
+        if (w, h) == (self.w, self.h) { return Ok(()) }
+        match &mut self.screen {
+            Screen::Composed { swap, back, .. } => unsafe {
+                // Windows wants every hold on the old one gone before it makes the new one.
+                *back = g.dc.CreateBitmap(D2D_SIZE_U { width: 1, height: 1 }, None, 0, &props(D2D1_BITMAP_OPTIONS_TARGET))?;
+                g.dc.SetTarget(None);
+                g.dc.Flush(None, None)?;
+                swap.ResizeBuffers(2, w, h, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT)?;
+                *back = g.dc.CreateBitmapFromDxgiSurface(&swap.GetBuffer::<IDXGISurface>(0)?, Some(&props(D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW)))?;
+            },
+            old => *old = Self::layered(g, w, h)?,
+        }
+        (self.w, self.h) = (w, h);
+        Ok(())
+    }
     fn chain(g: &Gfx, w: u32, h: u32) -> Result<(IDXGISwapChain2, ID2D1Bitmap1, HANDLE)> {
         unsafe {
             let dxgi: IDXGIDevice = g.dev.gpu.d3d.cast()?;
@@ -203,7 +221,7 @@ impl Canvas {
     }
     fn composed(g: &Gfx, hwnd: HWND, w: u32, h: u32) -> Result<Screen> {
         unsafe {
-            SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)?;
+            if GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_LAYERED.0 != 0 { SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)? }
             let dxgi: IDXGIDevice = g.dev.gpu.d3d.cast()?;
             let dcomp: IDCompositionDevice = DCompositionCreateDevice(&dxgi)?;
             let (swap, back, ready) = Self::chain(g, w, h)?;
@@ -1024,7 +1042,7 @@ impl Notch {
     }
     /// A page is open and the mouse is elsewhere: a click there closes it. `click`: Windows says there was one.
     fn near(&mut self, now: f64, click: bool) {
-        let on = self.m.is_open() && !self.m.inside && !self.m.stays;
+        let on = self.m.is_open() && !self.m.inside && !self.m.stays && !self.m.came;
         if on != self.near.is_some() { unsafe { if on { SetTimer(Some(self.feel), NEAR, 30, None); } else { let _ = KillTimer(Some(self.feel), NEAR); } } self.near = on.then_some(true); return self.clicked() }
         let Some(was) = self.near else { return };
         let k = unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 };
@@ -1172,6 +1190,7 @@ impl Notch {
                 }
                 News::Music(None) => { self.d.media = None; (self.art, self.cover) = (None, 0); self.quiet = None; self.alive() }
                 News::Music(Some(t)) => {
+                    let (new, music) = (t.new && t.playing, !noon::players::film(&t.by) && self.m.pages().any(|p| p == Page::Music));
                     if t.new { (self.art, self.cover) = (None, 0) }
                     // The picture itself waits as the small file it came in, until there is something to draw it with.
                     if let Some(a) = t.art { self.tint = Pics::new().and_then(|p| p.decode(&a, 96)).map_or(self.tint, |a| a.accent()); self.cover = crate::board::mark(&a); self.art = Some(a) }
@@ -1183,7 +1202,8 @@ impl Notch {
                     // Paused: keep the cover on show for a while, then let it go.
                     self.quiet = if t.playing { None } else if was { Some(now + 12.0) } else { self.quiet };
                     self.alive();
-                    if t.new && t.playing && self.how.song && now > 5.0 { self.m.peek(3.2, now) }
+                    // Another song: its page comes by itself for a moment. For a film only the little picture.
+                    if new && self.how.song && now > 5.0 { if music { self.m.come(Page::Music, 3.8 * self.m.stay as f64, now) } else { self.m.peek(3.2, now) } }
                 }
             }
         }
@@ -1204,6 +1224,7 @@ impl Notch {
         let mut at = |n: f64| t = Some(t.map_or(n, |t| t.min(n)));
         // On the line only whole steps can be seen: a pixel of the song, a pixel of the timer.
         let step = |all: f32| (all as f64 / (LINE.0 * self.scale) as f64).max(1.0);
+        if self.m.view == View::Hud(Hud::Shot) && view::fresh(&self.d, self.last) > 0.0 && let Some(s) = self.d.shots.last() { at((s.at + view::FRESH.0 + if self.m.calm { view::FRESH.1 } else { 0.0 }).max(self.last) + 0.01) }
         if self.d.timer.run { at(if low { self.last + step(self.d.timer.total).min(self.d.timer.left.max(0.0) as f64 + 0.01) } else { now + 0.05f64.max((self.d.timer.left % 1.0) as f64 + 0.01) }) }
         if music && !low && self.m.view == View::Page(Page::Home) { at(self.last + 1.0) }
         if low && !self.m.hidden && self.m.tuck == Tuck::Line && music && !self.d.timer.active() { at(self.last + step(self.d.media.as_ref().map_or(0.0, |m| m.dur)).max(2.0)) }
@@ -1251,6 +1272,8 @@ impl Notch {
         if self.d.shown_volume.rest(0.002) { self.d.shown_volume.snap() } else { moving = true }
         if self.waits && matches!(self.m.view, View::Rest(_)) && !self.m.hidden { self.ring() }
         if let Some((.., last)) = self.d.turned { if now > last + view::TURNED { self.d.turned = None } moving = true }
+        // The white edge of the newest screenshot goes.
+        if self.m.view == View::Hud(Hud::Shot) && !self.m.calm { let k = view::fresh(&self.d, now); if k > 0.0 && k < 1.0 { moving = true } }
         self.d.light.step(step);
         if self.d.light.rest(0.002) { self.d.light.snap() } else { moving = true }
         self.d.kit.scroll.step(step);
@@ -1352,10 +1375,13 @@ fn calm() -> bool {
 }
 pub fn class_of(h: HWND) -> String { let mut b = [0u16; 128]; let n = unsafe { GetClassNameW(h, &mut b) }; String::from_utf16_lossy(&b[..n.max(0) as usize]) }
 /// The part of its screen a window of ours may fill: all but the taskbar.
-pub fn room(h: HWND) -> RECT {
+pub fn room(h: HWND) -> RECT { room_on(unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTOPRIMARY) }) }
+/// The corner of the screen it is on.
+pub fn home(h: HWND) -> POINT { unsafe { let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() }; let _ = GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTOPRIMARY), &mut i); POINT { x: i.rcMonitor.left, y: i.rcMonitor.top } } }
+pub fn room_on(m: HMONITOR) -> RECT {
     unsafe {
         let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-        if !GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTOPRIMARY), &mut i).as_bool() { return RECT { right: GetSystemMetrics(SM_CXSCREEN), bottom: GetSystemMetrics(SM_CYSCREEN) - 2, ..Default::default() } }
+        if !GetMonitorInfoW(m, &mut i).as_bool() { return RECT { right: GetSystemMetrics(SM_CXSCREEN), bottom: GetSystemMetrics(SM_CYSCREEN) - 2, ..Default::default() } }
         let mut r = i.rcWork;
         // A taskbar that hides itself needs a line to come back by, and a window that covers everything would be taken for a film.
         if r == i.rcMonitor { r.bottom -= 2 }
@@ -1395,10 +1421,63 @@ pub fn covers(h: HWND) -> bool {
     }
 }
 
+/// One round of the loop after another, wherever it is asked for.
+struct Rounds<'a> { n: &'a mut Notch, other: &'a mut dyn FnMut(&mut Notch, &[Ev]) -> Option<f64>, ready: bool, last: f64, over: Option<Result<()>> }
+impl Rounds<'_> {
+    /// Does what there is to do, and says in how many seconds there is more.
+    fn go(&mut self) -> f64 {
+        match self.round() { Ok(Some(w)) => w, Ok(None) => { self.over = Some(Ok(())); 0.0 } Err(e) => { self.over = Some(Err(e)); 0.0 } }
+    }
+    fn round(&mut self) -> Result<Option<f64>> {
+        let n = &mut *self.n;
+        let ev = noted();
+        // What opens by a key opens where the mouse is.
+        if ev.iter().any(|e| matches!(e, Ev::Hotkey(_))) { n.follow() }
+        for e in &ev { if matches!(e, Ev::Quit) { return Ok(None) } n.on(*e) }
+        n.hear();
+        // What the rest of the program made of it has to be seen too, right away and also when nothing on the way there moves.
+        let was = (n.m.view, n.m.hidden, n.m.low());
+        let again = (self.other)(n, &ev);
+        if was != (n.m.view, n.m.hidden, n.m.low()) { n.again() }
+        let now = n.now();
+        let pace = n.pace();
+        // Without the card there is nothing to wait for.
+        if n.stage.is_none() { self.ready = true }
+        let due = match pace { Pace::Full => true, Pace::Easy(e) => now - self.last >= e, Pace::Until(t) => now >= t, Pace::Sleep => false };
+        if due && self.ready {
+            self.last = now;
+            // Woken after a rest: do not count the sleep as motion.
+            if matches!(pace, Pace::Full) && now - n.last > 0.1 { n.last = now - 0.008; n.seen = false }
+            n.frame()?;
+            self.ready = false;
+        }
+        let now = n.now();
+        let mut wait = match n.pace() { Pace::Full => 0.1, Pace::Easy(e) => (self.last + e - now).max(0.0), Pace::Until(t) => (t - now).max(0.0), Pace::Sleep => 1e6 };
+        if let Some(a) = again { wait = wait.min(a) }
+        // Something was noted down while the last notes were read.
+        if EVENTS.with(|v| !v.borrow().is_empty()) { wait = 0.0 }
+        Ok(Some(wait))
+    }
+}
+thread_local! { static LIVE: std::cell::Cell<Option<*mut Rounds<'static>>> = const { std::cell::Cell::new(None) } }
+/// While a window is held by its top or its edge, Windows runs a loop of its own and ours stands still. From inside it this lets everything go on.
+pub fn live() {
+    // Nobody else may come in here on the way.
+    let Some(r) = LIVE.with(|l| l.take()) else { return };
+    // SAFETY: it is there only while `run` hands a message to a window, and touches nothing of it until that is done.
+    let s = unsafe { &mut *r };
+    if s.over.is_none() {
+        match s.n.stage.as_ref().map(|s| &s.c.screen) { Some(Screen::Composed { ready: h, .. }) => s.ready |= unsafe { windows::Win32::System::Threading::WaitForSingleObject(*h, 0) } == WAIT_OBJECT_0, _ => s.ready = true }
+        s.go();
+        // It ends here, so what holds the window has to let go.
+        if s.over.is_some() { unsafe { let _ = ReleaseCapture(); } }
+    }
+    LIVE.with(|l| l.set(Some(r)));
+}
+
 /// The loop. `other` gets every note first and may ask to be called again after so many seconds.
 pub fn run(n: &mut Notch, mut other: impl FnMut(&mut Notch, &[Ev]) -> Option<f64>) -> Result<()> {
-    let mut ready = false;
-    let mut last = -1.0f64;
+    let mut r = Rounds { n, other: &mut other, ready: false, last: -1.0, over: None };
     // Whether Windows said that there is something for us.
     let mut called = false;
     loop {
@@ -1409,43 +1488,22 @@ pub fn run(n: &mut Notch, mut other: impl FnMut(&mut Notch, &[Ev]) -> Option<f64
                 got = true;
                 if msg.message == WM_QUIT { return Ok(()) }
                 let _ = TranslateMessage(&msg);
+                LIVE.with(|l| l.set(Some((&raw mut r).cast())));
                 DispatchMessageW(&msg);
+                LIVE.with(|l| l.set(None));
+                if let Some(o) = r.over.take() { return o }
             }
         }
-        let ev = noted();
-        // What opens by a key opens where the mouse is.
-        if ev.iter().any(|e| matches!(e, Ev::Hotkey(_))) { n.follow() }
-        for e in &ev { if matches!(e, Ev::Quit) { return Ok(()) } n.on(*e) }
-        n.hear();
-        // What the rest of the program made of it has to be seen too, right away and also when nothing on the way there moves.
-        let was = (n.m.view, n.m.hidden, n.m.low());
-        let again = other(n, &ev);
-        if was != (n.m.view, n.m.hidden, n.m.low()) { n.again() }
-        let now = n.now();
-        let pace = n.pace();
-        // Without the card there is nothing to wait for.
-        if n.stage.is_none() { ready = true }
-        let due = match pace { Pace::Full => true, Pace::Easy(e) => now - last >= e, Pace::Until(t) => now >= t, Pace::Sleep => false };
-        if due && ready {
-            last = now;
-            // Woken after a rest: do not count the sleep as motion.
-            if matches!(pace, Pace::Full) && now - n.last > 0.1 { n.last = now - 0.008; n.seen = false }
-            n.frame()?;
-            ready = false;
-        }
-        let now = n.now();
-        let mut wait = match n.pace() { Pace::Full => 0.1, Pace::Easy(e) => (last + e - now).max(0.0), Pace::Until(t) => (t - now).max(0.0), Pace::Sleep => 1e6 };
-        if let Some(a) = again { wait = wait.min(a) }
-        // Something was noted down while the last notes were read.
-        if EVENTS.with(|v| !v.borrow().is_empty()) { wait = 0.0 }
+        let wait = r.go();
+        if let Some(o) = r.over.take() { return o }
         let ms = if wait > 1e5 { u32::MAX } else { (wait * 1000.0).ceil() as u32 };
         // It says so for the mouse of other windows too. Then only what comes from now on counts, or we would ask again and again without a pause.
         let how = if called && !got { MSG_WAIT_FOR_MULTIPLE_OBJECTS_EX_FLAGS(0) } else { MWMO_INPUTAVAILABLE };
         called = false;
         unsafe {
-            match (n.stage.as_ref().map(|s| &s.c.screen), ready) {
-                (Some(Screen::Composed { ready: h, .. }), false) => { match MsgWaitForMultipleObjectsEx(Some(&[*h]), ms.min(1000), QS_ALLINPUT, how) { WAIT_OBJECT_0 => ready = true, r => called = r.0 == 1 } }
-                (Some(Screen::Layered { .. }), false) => { if DwmFlush().is_err() { std::thread::sleep(std::time::Duration::from_millis(8)) } ready = true }
+            match (r.n.stage.as_ref().map(|s| &s.c.screen), r.ready) {
+                (Some(Screen::Composed { ready: h, .. }), false) => { match MsgWaitForMultipleObjectsEx(Some(&[*h]), ms.min(1000), QS_ALLINPUT, how) { WAIT_OBJECT_0 => r.ready = true, w => called = w.0 == 1 } }
+                (Some(Screen::Layered { .. }), false) => { if DwmFlush().is_err() { std::thread::sleep(std::time::Duration::from_millis(8)) } r.ready = true }
                 _ => if ms > 0 { called = MsgWaitForMultipleObjectsEx(None, ms, QS_ALLINPUT, how).0 == 0 }
             }
         }

@@ -14,6 +14,9 @@ pub fn name(id: &str) -> String {
     match c.next() { Some(f) => f.to_uppercase().chain(c).collect(), None => String::new() }
 }
 
+/// Whether what plays there is mostly to be looked at: a browser, a player of films.
+pub fn film(id: &str) -> bool { matches!(name(id).as_str(), "Edge" | "Chrome" | "Firefox" | "Brave" | "Opera" | "Vivaldi" | "VLC" | "Films" | "PotPlayer" | "MPC-HC") }
+
 /// How large the cassette is, and where its reels and the window over them are.
 pub const TAPE: (f32, f32) = (290.0, 184.0);
 pub const REELS: (f32, f32, f32) = (98.0, 192.0, 88.0);

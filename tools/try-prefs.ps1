@@ -1,4 +1,4 @@
-# How soon the settings answer: every page, and the presses that have the most to do, in the small window and in the large one.
+# The settings as a window of Windows: held by the top, large by two presses, at the side of the screen, away and back, wider by an edge. And how soon they answer to a press.
 param([string]$Exe, [string]$Out)
 . "$PSScriptRoot/hands.ps1"
 $Out = (Resolve-Path $Out).Path; $env:NOON_TIMES = '1'
@@ -16,12 +16,49 @@ $script:all = @()
 [U]::Animations($true)
 (Start-Process $Exe '--install', '--quiet' -PassThru -Wait).ExitCode | Out-Null
 $run = Start-Process $noon '--startup' -PassThru; Start-Sleep 6
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public class Z { [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h); [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h); [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint ms, out IntPtr r); }
+'@
 Start-Process $noon; Start-Sleep 3
+$win = [U]::FindWindow('NoonSettings', 'Noon')
+function Box { $r = New-Object U+R; [U]::GetWindowRect($win, [ref]$r) | Out-Null; $r }
+function Say2($r) { "$($r.l) $($r.t) $($r.r) $($r.b)" }
+# Holds something and pulls it there, step by step.
+function Pull($x, $y, $tx, $ty, [scriptblock]$held) {
+  Point $x $y; Start-Sleep -Milliseconds 300; [U]::mouse_event(2, 0, 0, 0, 0); Start-Sleep -Milliseconds 120
+  foreach ($i in 1..15) { [U]::mouse_event(0x8001, [int][Math]::Ceiling(($x + ($tx - $x) * $i / 15) * 65536 / [U]::GetSystemMetrics(0)), [int][Math]::Ceiling(($y + ($ty - $y) * $i / 15) * 65536 / [U]::GetSystemMetrics(1)), 0, 0); Start-Sleep -Milliseconds 25 }
+  if ($held) { & $held }; Start-Sleep -Milliseconds 200; [U]::mouse_event(4, 0, 0, 0, 0); Start-Sleep -Milliseconds 700
+}
+$w = [U]::GetSystemMetrics(0); $h = [U]::GetSystemMetrics(1)
+$a = Box; Note 'The window' (Say2 $a); Shot 'prefs-window'
+# By its top, and it is where the mouse went. Meanwhile all the rest goes on.
+$top = [int]($a.t + 40); Pull ($mid - 60) $top ($mid - 260) ($top + 90) { Shot 'prefs-held' }
+$b = Box; Note 'After pulling it by the top' (Say2 $b); if ([Math]::Abs($a.l - 200 - $b.l) -gt 4 -or [Math]::Abs($a.t + 90 - $b.t) -gt 4) { $bad += 'the top does not hold the window' }
+# Two presses there: large, and back to where it was.
+Point ($mid - 260) ($top + 90); Start-Sleep 1; Click; Start-Sleep -Milliseconds 60; Click; Start-Sleep 1; Shot 'prefs-double'; if (![Z]::IsZoomed($win) -or !(Wide 'NoonSettings')) { $bad += 'two presses on the top did not make it large' }
+if (!(Select-String '^large on$' "$data\settings.txt" -Quiet)) { $bad += 'that it is large is not kept' }
+Point ($mid - 260) 60; Start-Sleep 1; Click; Start-Sleep -Milliseconds 60; Click; Start-Sleep 1; $c = Box; if ([Z]::IsZoomed($win) -or (Say2 $c) -ne (Say2 $b)) { $bad += "two presses more did not bring it back: $(Say2 $c)" }
+# Large, and pulled down by its top: small again, under the mouse.
+Point ($mid - 260) ($top + 90); Start-Sleep 1; Click; Start-Sleep -Milliseconds 60; Click; Start-Sleep 1; Pull $mid 50 ($mid - 100) 330; $c = Box; Note 'Pulled out of large' (Say2 $c); if ([Z]::IsZoomed($win) -or ($c.r - $c.l) -ne ($a.r - $a.l) -or $c.l -gt $mid - 100 -or $c.r -lt $mid - 100) { $bad += 'pulling it down from large did not work' }
+# To the left side of the screen, as Windows does it.
+Keys 0x5B, 0x25; Start-Sleep 2; $c = Box; Note 'At the left side' (Say2 $c); Shot 'prefs-side'; Keys 0x1B; Start-Sleep 1; if (![U]::IsWindowVisible($win)) { Start-Process $noon; Start-Sleep 2; $win = [U]::FindWindow('NoonSettings', 'Noon') } elseif ([Math]::Abs(($c.r - $c.l) - $w / 2) -gt 40) { $bad += 'it does not go to the side' }
+Keys 0x1B; Start-Sleep 1; Start-Process $noon; Start-Sleep 2; $win = [U]::FindWindow('NoonSettings', 'Noon'); $a = Box
+# Wider by its right edge, and by the lower one.
+Pull ($a.r - 5) ($a.t + 300) ($a.r + 295) ($a.t + 300); $b = Box; Note 'Wider' (Say2 $b); if ([Math]::Abs($b.r - $a.r - 300) -gt 6) { $bad += 'its edge does not make it wider' }
+Pull ($a.l + 300) ($b.b - 4) ($a.l + 300) ($b.b + 96); Shot 'prefs-wider'; $b = Box; if ($b.b -le $a.b + 60) { $bad += 'its edge does not make it higher' }
+# Over the button for large: the ways of Windows to lay out windows.
+Point ($a.l + 8 + 18 + 34 + 16) ($a.t + 34); Start-Sleep 2; Shot 'prefs-layouts'
+# Away by its button, and back.
+Point ($a.l + 8 + 18 + 68 + 16) ($a.t + 34); Start-Sleep -Milliseconds 500; Click; Start-Sleep 1; if (![Z]::IsIconic($win)) { $bad += 'the button did not put it away' }; Start-Process $noon; Start-Sleep 2; if ([Z]::IsIconic($win)) { $bad += 'it did not come back' }; Shot 'prefs-back'
+Keys 0x1B; Start-Sleep 1; Start-Process $noon; Start-Sleep 2
 foreach ($n in $names) { Page $n }; Heard 'small'; Shot 'prefs-small'
 # A page of the island comes and goes, and with it the island itself.
 Page 'tools'; Pref 60 100; Pref 60 100; Heard 'small, a page of the island'
 Page 'alerts'; Pref 300 130; Pref 300 130; Heard 'small, an alert'
 Page 'desktop'; Pref 270 300; Start-Sleep 5; Heard 'small, a background'; Shot 'prefs-desk'
+# The pencil: the editor, and back.
+Pref 292 270; Start-Sleep 2; Heard 'small, the editor'; Shot 'prefs-editor'; Keys 0x1B; Start-Sleep 2
 Keys 0x7A; Start-Sleep 2; Shot 'prefs-large'
 # The large one: its list is spread over the height of the screen.
 $h = [U]::GetSystemMetrics(1)

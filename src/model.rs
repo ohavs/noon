@@ -181,6 +181,8 @@ pub struct Model {
     /// The page to come back to, after one that was opened for a moment.
     back: Option<Page>,
     up: Option<f64>,
+    /// The page that is open came by itself, and nobody touched it yet: a click elsewhere does not close it.
+    pub came: bool,
     pinned: bool, open_at: Option<f64>, close_at: Option<f64>, hud_until: Option<f64>,
 }
 
@@ -193,7 +195,7 @@ impl Model {
             w: Spring::new(184.0), h: Spring::new(0.0), r: Spring::new(10.0), e: Spring::new(10.0), y: Spring::new(0.0), b: Spring::new(0.0), o: Spring::new(0.0),
             view: View::Rest(Rest::Idle), born: -9.0, dir: 0.0, from_rest: false, old: None, fly: [None; 2],
             page: Page::Home, prev_page: None, rest: Rest::Idle, split: false, pill: false, rtl, hidden: false, calm: false,
-            inside: false, drag: false, turned: -9.0, last: None, tuck: Tuck::Full, by_click: false, stay: 1.0, shots: 470.0, toast: (470.0, 88.0), blue: (360.0, 82.0), using: 340.0, band: 0.0, tape: false, players: 0, dot: false, p: Spring::new(0.0), row: vec![Page::Home, Page::Music, Page::Focus], tiles: Tiles::default(), grown: [(620.0, 176.0); GROWS], held: false, stays: false, home: false, back: None, up: None, pinned: false, open_at: None, close_at: None, hud_until: None,
+            inside: false, came: false, drag: false, turned: -9.0, last: None, tuck: Tuck::Full, by_click: false, stay: 1.0, shots: 470.0, toast: (470.0, 88.0), blue: (360.0, 82.0), using: 340.0, band: 0.0, tape: false, players: 0, dot: false, p: Spring::new(0.0), row: vec![Page::Home, Page::Music, Page::Focus], tiles: Tiles::default(), grown: [(620.0, 176.0); GROWS], held: false, stays: false, home: false, back: None, up: None, pinned: false, open_at: None, close_at: None, hud_until: None,
         };
         m.aim();
         m
@@ -330,13 +332,22 @@ impl Model {
         self.aim();
     }
     pub fn open(&mut self, p: Page, pin: bool, now: f64) {
-        (self.pinned, self.back) = (pin, None);
+        (self.pinned, self.back, self.came) = (pin, None, false);
         (self.hud_until, self.open_at, self.close_at) = (None, None, None);
         self.show(View::Page(p), now);
     }
     /// Opens one for a moment. The next time the mouse comes, the one from before is there.
     pub fn visit(&mut self, p: Page, pin: bool, now: f64) { let was = self.back.unwrap_or(self.page); self.open(p, pin, now); self.back = Some(was) }
+    /// One comes by itself for a moment, unless something is there that somebody asked for or that waits for an answer.
+    pub fn come(&mut self, p: Page, secs: f64, now: f64) {
+        if self.came && self.view == View::Page(p) { return self.leave(now + secs) }
+        if self.hidden || self.is_open() || self.view.asks() { return }
+        self.visit(p, false, now);
+        self.came = true;
+        self.leave(now + secs);
+    }
     pub fn close(&mut self, now: f64) {
+        self.came = false;
         (self.hud_until, self.open_at, self.close_at) = (None, None, None);
         (self.pinned, self.held, self.stays) = (false, false, false);
         if let Some(p) = self.back.take() { self.page = p }
@@ -395,7 +406,7 @@ impl Model {
         let low = self.low();
         self.inside = over;
         if over {
-            self.close_at = None;
+            (self.close_at, self.came) = (None, false);
             // This one has a button of its own: it waits for the mouse instead of opening a page.
             if self.view.asks() { if self.view != View::Hud(Hud::Shot) { self.hud_until = None } return }
             if self.is_open() { self.pinned = false; return }
@@ -545,6 +556,36 @@ mod tests {
         assert_eq!((m.w.v, m.h.v), m.size(View::Rest(Rest::Music)));
         run(&mut m, &mut t, 4.0);
         assert!(m.low() && !m.moving(t));
+    }
+    #[test]
+    fn a_new_song_brings_its_page_for_a_moment() {
+        let (mut m, mut t) = (Model::new(true), 10.0);
+        m.activity(true, false, t);
+        m.come(Page::Music, 3.8, t);
+        assert!(m.view == View::Page(Page::Music) && m.came);
+        run(&mut m, &mut t, 3.0);
+        // The next one while it is there: it stays as long again.
+        m.come(Page::Music, 3.8, t);
+        run(&mut m, &mut t, 3.0);
+        assert!(m.is_open());
+        run(&mut m, &mut t, 1.5);
+        assert!(!m.is_open() && !m.came && m.page == Page::Home, "it goes, and the mouse finds the page from before");
+        // The mouse comes to it: it is like any other page.
+        m.come(Page::Music, 3.8, t);
+        m.pointer(Some((0.0, 20.0)), t);
+        run(&mut m, &mut t, 6.0);
+        assert!(m.is_open() && !m.came);
+        m.pointer(None, t);
+        run(&mut m, &mut t, 3.0);
+        assert!(!m.is_open());
+        // Another page is open, or something waits for an answer: neither is taken away.
+        m.open(Page::Cal, true, t);
+        m.come(Page::Music, 3.8, t);
+        assert_eq!(m.view, View::Page(Page::Cal));
+        m.close(t);
+        m.hud(Hud::Shot, t);
+        m.come(Page::Music, 3.8, t);
+        assert_eq!(m.view, View::Hud(Hud::Shot));
     }
     #[test]
     fn hides_completely_but_the_edge_still_answers() {

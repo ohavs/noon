@@ -717,15 +717,18 @@ impl Ctx<'_> {
                 c.g.icon("pencil", x + w / 2.0 - 10.0, 42.0, 20.0, WHITE, false);
             }
             c.g.frame(x + 0.5, 14.5, w - 1.0, h - 1.0, 11.5, 1.0, white(if over { 0.7 } else { 0.14 }));
+            // Among several, the one that just came has a white edge for a moment.
+            let new = if i + 1 == c.d.shots.len() { fresh(c.d, c.now) } else { 0.0 };
+            if new > 0.0 { c.g.frame(x - 1.0, 13.0, w + 2.0, h + 2.0, 13.0, 3.0, white(new)) }
             c.hit(x, 14.0, w, h, act);
         });
     }
     fn shots(&mut self) {
         let (n, rtl) = (self.d.shots.len(), self.m.rtl);
         if n > 1 {
-            // The newest first.
+            // The newest is always the leftmost, in both languages.
             let mut a = 14.0;
-            for i in (0..n).rev() { let w = self.d.shots[i].wide(crate::snap::TALL, EACH); let x = self.x(a, w); self.small(i, x, w); a += w + 8.0 }
+            for k in 0..n { let i = if rtl { k } else { n - 1 - k }; let w = self.d.shots[i].wide(crate::snap::TALL, EACH); let x = self.x(a, w); self.small(i, x, w); a += w + 8.0 }
             let x = self.x(self.w - 50.0, 36.0);
             return self.piece(How::Rise, x + 18.0, 52.0, |c| c.button("x", x + 18.0, 52.0, 38.0, 18.0, Act::Clear));
         }
@@ -795,6 +798,10 @@ fn nudge(s: shape::Seg, x: f32, y: f32) -> shape::Seg {
     match s { M(p) => M(f(p)), L(p) => L(f(p)), Q(a, p) => Q(f(a), f(p)), C(a, b, p) => C(f(a), f(b), f(p)), A(r, t, l, w, p) => A(r, t, l, w, f(p)), Z => Z }
 }
 
+/// How long the newest of several screenshots has a white edge, and how long that takes to go, in seconds.
+pub const FRESH: (f64, f64) = (3.0, 0.5);
+/// How much of that edge there is now.
+pub fn fresh(d: &Data, now: f64) -> f32 { if d.shots.len() < 2 { return 0.0 } d.shots.last().map_or(0.0, |s| (1.0 - (now - s.at - FRESH.0) / FRESH.1).clamp(0.0, 1.0) as f32) }
 /// How wide each is at most when there are a few.
 const EACH: f32 = 108.0;
 /// How wide the island has to be for the screenshots at hand.

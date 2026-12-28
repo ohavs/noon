@@ -123,7 +123,7 @@ pub struct Easel {
     hits: Vec<(Act, [f32; 4])>, hover: Option<Act>, down: Option<Act>, hold: Option<Hold>, at: (f32, f32), knobs: Vec<(Act, f32)>, view: [f32; 4], pressed: Option<(Instant, f32, f32)>,
     /// The letters on the picture: which is chosen, where each is now, what is under the mouse, whether words are being written and whether the first one written replaces them all, and whether anything was moved yet.
     ed: Editor, spots: Vec<Spot>, under: Option<Thing>, typing: bool, fresh: bool, moved: bool,
-    list: Vec<&'static Scene>, small: Vec<Option<ID2D1Bitmap1>>, dots: Vec<(&'static str, ID2D1Bitmap1)>, faces: Vec<(usize, IDWriteTextLayout, [f32; 4])>, faces_of: (Kind, usize, i32, i32), scroll: f32, goal: f32,
+    list: Vec<&'static Scene>, small: Vec<Option<ID2D1Bitmap1>>, smalls: Option<picture::Smalls>, soon: Vec<&'static str>, dots: Vec<(&'static str, ID2D1Bitmap1)>, faces: Vec<(usize, IDWriteTextLayout, [f32; 4])>, faces_of: (Kind, usize, i32, i32), scroll: f32, goal: f32,
     /// The background has to be drawn again; only the letters; drawn small for speed; how long the last full one took.
     bake: bool, write: bool, rough: bool, took: f32, busy: bool, dirty: bool, first: bool, shown: Shown, seed: u32, came: bool,
 }
@@ -147,7 +147,7 @@ impl Easel {
                 c, g, he, t0: Instant::now(), last: 0.0, room, screen, unit, seen: vec![st.clone()], aside: vec![], kept: st.scene.id, asks: vec![], asking: None, deep, step: None, way: None, errand: false, news: None, cutting: None, coarse: false, dye: false, hour: None, ride: false, real: (time, date), st, past: vec![], plan, cut: Cut::of(&frame), raw: None, half: vec![], load: None, failed: false,
                 all: vec![], over: vec![], out: vec![], shot: None, was: None, turned: -1.0, begun: 0.0, hits: vec![], hover: None, down: None, hold: None, at: (-1.0, -1.0), knobs: vec![], view: [0.0; 4], pressed: None,
                 ed, spots: vec![], under: None, typing: false, fresh: false, moved: false,
-                list, small: vec![], dots: vec![], faces: vec![], faces_of: (Kind::Clock, 0, 0, 0), scroll: 0.0, goal: 0.0, bake: false, write: false, rough: false, took: 0.0, busy: true, dirty: true, first: true, shown: Shown::Yes, seed: windows::Win32::System::SystemInformation::GetTickCount(), came: false,
+                list, small: vec![], smalls: None, soon: vec![], dots: vec![], faces: vec![], faces_of: (Kind::Clock, 0, 0, 0), scroll: 0.0, goal: 0.0, bake: false, write: false, rough: false, took: 0.0, busy: true, dirty: true, first: true, shown: Shown::Yes, seed: windows::Win32::System::SystemInformation::GetTickCount(), came: false,
             };
             e.settle()?;
             Ok(e)
@@ -183,6 +183,7 @@ impl Easel {
         let n = (size.0 * size.1) as usize * 4;
         (self.all, self.over, self.out) = (vec![0; n], vec![0; n], vec![0; n]);
         self.small = self.list.iter().map(|_| None).collect();
+        (self.smalls, self.soon) = (None, vec![]);
         self.faces.clear();
         self.turn();
         self.goal = self.aim(true);
@@ -480,7 +481,17 @@ impl Easel {
             let y = r.place(false, i, self.scroll).1;
             let far = r.tile.1 * 1.5;
             if y > r.wall[1] + r.wall[3] + far || y + r.tile.1 < r.wall[1] - far { self.small[i] = None }
-            else if self.small[i].is_none() && y < r.wall[1] + r.wall[3] && y + r.tile.1 > r.wall[1] { self.small[i] = picture::thumb(&self.g.dev.pics, s, (r.tile.0 * r.s).ceil() as u32).and_then(|p| self.g.bitmap(&p).ok()) }
+            else if self.small[i].is_none() && !self.soon.contains(&s.id) && y < r.wall[1] + r.wall[3] && y + r.tile.1 > r.wall[1] { self.soon.push(s.id); self.smalls.get_or_insert_with(picture::Smalls::new).ask(s, r.tile.0 * r.s) }
+        }
+        // They are read aside, so the window is there at once and they come into it.
+    }
+    /// Takes in those that are there by now.
+    fn come(&mut self) {
+        for (id, p) in self.smalls.iter().flat_map(|s| s.got()) {
+            // One that cannot be read is not asked for again.
+            let Some(b) = p.and_then(|p| self.g.bitmap(&p).ok()) else { continue };
+            self.soon.retain(|s| *s != id);
+            if let Some(i) = self.list.iter().position(|s| s.id == id) { self.small[i] = Some(b); self.dirty = true }
         }
     }
     fn can_save(&self) -> bool { self.raw.is_some() && (self.open_end() || self.shown == Shown::No) }
@@ -544,6 +555,7 @@ impl Easel {
         // A whole day in a quarter of a minute.
         if self.ride && self.raw.is_some() { let t = self.now(); let d = (t - self.last).clamp(0.0, 0.1) as f32; self.at(Some((self.moment() + d * 1.7) % 24.0)); self.busy = true }
         if self.raw.is_some() && (self.bake || self.write) { self.draw()? }
+        self.come();
         if self.dirty || self.busy { self.paint()? }
         Ok((std::mem::take(&mut self.asks), if self.busy { 0.0 } else if self.load.is_some() || self.hold.is_some() || self.cutting.is_some() { 0.02 } else if self.way.is_some() || self.step.is_some() { 0.1 } else { 0.5 }))
     }

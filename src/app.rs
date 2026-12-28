@@ -904,7 +904,8 @@ impl App {
             Want::Writer(i) => if let Some(w) = self.writers.get(i as usize) { n.choice.turn(&w.0); n.turned = true; keep("messages.txt", &n.choice.text()) },
             Want::Allow => launch(w!("ms-settings:privacy-notifications")),
             Want::Close => self.prefs = None,
-            Want::Large => s.large ^= true,
+            Want::Wide(v) => s.large = v,
+            Want::Large | Want::Least => {}
             Want::Size(v) => s.sight = v,
             Want::Lang(v) => s.rtl = v,
             Want::Tuck(v) => s.tuck = v,
