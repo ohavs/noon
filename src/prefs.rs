@@ -24,7 +24,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{Error, PCWSTR, Result, w};
 
 #[derive(Clone, Copy)]
-enum In { Move(f32, f32), Leave, Down(f32, f32), Up, Wheel(f32), Key(u16), Type(u16), Close, Paint }
+enum In { Move(f32, f32), Leave, Down(f32, f32), Up(u32), Wheel(f32), Key(u16), Type(u16), Close, Paint }
 thread_local! { static IN: RefCell<Vec<In>> = const { RefCell::new(Vec::new()) } }
 unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let note = |i| IN.with(|v| v.borrow_mut().push(i));
@@ -37,7 +37,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
         }
         windows::Win32::UI::Controls::WM_MOUSELEAVE => note(In::Leave),
         WM_LBUTTONDOWN => note(In::Down(x, y)),
-        WM_LBUTTONUP => note(In::Up),
+        WM_LBUTTONUP => note(In::Up(unsafe { GetMessageTime() } as u32)),
         WM_MOUSEWHEEL => note(In::Wheel((wp.0 >> 16) as i16 as f32 / 120.0)),
         WM_KEYDOWN => note(In::Key(wp.0 as u16)),
         WM_CHAR => note(In::Type(wp.0 as u16)),
@@ -162,7 +162,20 @@ pub struct Prefs {
     big: bool, stale: bool, w: f32, h: f32, tall: [f32; PAGES], scroll: f32, goal: f32, all: Vec<Small>, list: Vec<&'static scene::Scene>, tile: f32, begun: f64, pressed: Option<(Instant, f32, f32)>, seek: bool,
     /// The city that is being written, and whether it is; where a page of the island was taken, and that it moves now.
     city: Field, typing: bool, /// The name of a preset or a code that is being written, which of them, and how it was when it was done.
-    line: Field, into: Option<Want>, said: String, held: Option<(f32, f32)>, lifted: bool,
+    line: Field, into: Option<Want>, said: String, held: Option<(f32, f32)>, lifted: bool, pace: Option<Pace>,
+}
+/// How long after a press its result is seen, and the longest time that nothing moved then, in milliseconds.
+struct Pace { what: Want, at: u32, first: u32, skip: bool, last: Instant, worst: u32 }
+/// The slowest presses since the start, for the report: what, until it was seen, and the longest standstill after that.
+pub static SLOW: std::sync::Mutex<Vec<(String, u32, u32)>> = std::sync::Mutex::new(vec![]);
+/// Notes one that was slow; a check on a real Windows hears of all of them.
+pub fn slow(what: String, first: u32, worst: u32) {
+    if std::env::var_os("NOON_TIMES").is_some() { crate::app::log(&format!("press: {what}, seen after {first} ms, then still for {worst} ms at most")) }
+    if first.max(worst) < 90 { return }
+    let mut s = SLOW.lock().unwrap();
+    s.push((what, first, worst));
+    s.sort_by_key(|s| std::cmp::Reverse(s.1.max(s.2)));
+    s.truncate(8);
 }
 
 impl Facts {
@@ -194,7 +207,7 @@ impl Prefs {
             IN.with(|v| v.borrow_mut().clear());
             Ok(Self {
                 c, g, s, page, turned: 0.0, tab: page as f32, t0: Instant::now(), last: 0.0, hits: vec![], hover: None, down: None, at: (-1.0, -1.0), knobs: vec![], word: None, dawn: None, own: String::new(), busy: true, dirty: true, shown: None,
-                big, stale: false, w: w as f32 / s, h: h as f32 / s, tall: [212.0, 500.0, 314.0, 330.0, 900.0, 760.0, 440.0, 340.0, 420.0, 290.0, 430.0, 450.0, 430.0, 430.0, 400.0, 480.0, 960.0, 420.0, 470.0, 280.0, 400.0], scroll: 0.0, goal: 0.0, all: vec![], list: vec![], tile: 0.0, begun: 0.0, pressed: None, seek: true, city: Field::default(), typing: false, line: Field::default(), into: None, said: String::new(), held: None, lifted: false,
+                big, stale: false, w: w as f32 / s, h: h as f32 / s, tall: [212.0, 500.0, 314.0, 330.0, 900.0, 760.0, 440.0, 340.0, 420.0, 290.0, 430.0, 450.0, 430.0, 430.0, 400.0, 480.0, 960.0, 420.0, 470.0, 280.0, 400.0], scroll: 0.0, goal: 0.0, all: vec![], list: vec![], tile: 0.0, begun: 0.0, pressed: None, seek: true, city: Field::default(), typing: false, line: Field::default(), into: None, said: String::new(), held: None, lifted: false, pace: None,
             })
         }
     }
@@ -268,8 +281,8 @@ impl Prefs {
                         if !self.big { unsafe { SendMessageW(self.c.hwnd, WM_NCLBUTTONDOWN, Some(WPARAM(HTCAPTION as usize)), None); } }
                     }
                 }
-                In::Up if self.held.take().is_some() => { unsafe { let _ = ReleaseCapture(); } (self.down, self.lifted, self.dirty) = (None, false, true); self.hover = self.find(self.at.0, self.at.1) }
-                In::Up => { if let Some(d) = self.down.take() && self.hover == Some(d) { out.push(d) } self.dirty = true }
+                In::Up(_) if self.held.take().is_some() => { unsafe { let _ = ReleaseCapture(); } (self.down, self.lifted, self.dirty) = (None, false, true); self.hover = self.find(self.at.0, self.at.1) }
+                In::Up(at) => { if let Some(d) = self.down.take() && self.hover == Some(d) { out.push(d); self.pace = Some(Pace { what: d, at, first: 0, skip: !matches!(d, Want::Page(_) | Want::City | Want::Rename(_) | Want::CodeLine), last: Instant::now(), worst: 0 }) } self.dirty = true }
                 In::Wheel(n) => { self.goal = (self.goal - n * 150.0).clamp(0.0, self.limit()); self.dirty = true }
                 In::Type(c) => if self.typing || self.into.is_some() {
                     let most = match self.into { None => 60, Some(Want::CodeLine) => Field::MOST, _ => noon::preset::NAME };
@@ -292,7 +305,7 @@ impl Prefs {
                     VK_ESCAPE => out.push(Want::Close),
                     VK_F11 => out.push(Want::Large),
                     k @ (VK_PRIOR | VK_NEXT) => { let by = self.h * 0.7; self.goal = (self.goal + if k == VK_NEXT { by } else { -by }).clamp(0.0, self.limit()); self.dirty = true }
-                    VK_UP | VK_DOWN => out.push(Want::Page((self.page + if VIRTUAL_KEY(k) == VK_DOWN { 1 } else { PAGES - 1 }) % PAGES)),
+                    VK_UP | VK_DOWN => { let what = Want::Page((self.page + if VIRTUAL_KEY(k) == VK_DOWN { 1 } else { PAGES - 1 }) % PAGES); out.push(what); self.pace = Some(Pace { what, at: unsafe { windows::Win32::System::SystemInformation::GetTickCount() }, first: 0, skip: false, last: Instant::now(), worst: 0 }) }
                     _ => {}
                 },
                 In::Close => out.push(Want::Close),
@@ -311,7 +324,16 @@ impl Prefs {
             _ => true,
         });
         if self.shown.as_ref() != Some(f) { self.dirty = true }
-        if self.dirty || self.busy { self.paint(f)? }
+        if self.dirty || self.busy {
+            self.paint(f)?;
+            if let Some(p) = &mut self.pace {
+                let since = p.last.elapsed().as_millis() as u32;
+                if std::mem::take(&mut p.skip) {} else if p.first == 0 { p.first = unsafe { windows::Win32::System::SystemInformation::GetTickCount() }.wrapping_sub(p.at).max(1) } else { p.worst = p.worst.max(since) }
+                p.last = Instant::now();
+            }
+        }
+        // Whatever it started has come to rest.
+        if !self.busy && let Some(p) = self.pace.take_if(|p| p.first > 0) { slow(format!("{:?}", p.what), p.first, p.worst) }
         Ok((out, if self.busy { 0.0 } else { 0.5 }))
     }
 

@@ -520,6 +520,7 @@ impl App {
             let at = |p: f32| f[((f.len() - 1) as f32 * p) as usize];
             if !f.is_empty() { s += &format!("{what}: {} frames, usual {:.1} ms, slowest tenth {:.1} ms, slowest 1% {:.1} ms\n", f.len(), at(0.5), at(0.9), at(0.99)) }
         }
+        for (what, first, worst) in prefs::SLOW.lock().unwrap().iter() { s += &format!("Slow in the settings: {what}, seen after {first} ms, then still for {worst} ms\n") }
         match &self.layer {
             Some(l) => {
                 s += &format!("Desktop layer: {:?}, raised {}, seen on screen: {}\n", l.way, l.place.raised, l.verdict.map_or("not known yet (a window covers the desktop)".into(), |v| format!("{:.0}%", v * 100.0)));
@@ -811,7 +812,11 @@ impl App {
         if self.prefs.as_ref()?.page() == prefs::PRESETS { self.look_at_sets(n) } else if self.shown != Default::default() { self.shown = Default::default() }
         let f = self.facts(n);
         let (wants, again) = match self.prefs.as_mut()?.run(&f) { Ok(r) => r, Err(e) => { log(&format!("settings: {e:?}")); self.prefs = None; return None } };
-        for w in wants { self.want(w, n) }
+        for w in wants {
+            let t = std::time::Instant::now();
+            self.want(w, n);
+            if self.prefs.is_none() && w != Want::Close { prefs::slow(format!("{w:?}"), t.elapsed().as_millis() as u32, 0) }
+        }
         if self.prefs.is_none() { self.sets.rest(); self.shown = Default::default(); n.tidy() }
         self.prefs.as_ref().map(|_| again)
     }
