@@ -509,7 +509,9 @@ impl Prefs {
         // Whatever it started has come to rest.
         if !self.busy && let Some(p) = self.pace.take_if(|p| p.first > 0) { slow(format!("{:?}", p.what), p.first, p.worst) }
         if !self.busy { self.aside(20.0) }
-        Ok((out, if self.busy { 0.0 } else { 0.5 }))
+        // What was pressed is done right after this, and then seen at once, not only when it is time to look around again.
+        let soon = self.busy || self.going.is_some() || !out.is_empty();
+        Ok((out, if soon { 0.0 } else { 0.5 }))
     }
     /// Put away, or not touched for a while: it takes no more than at rest, until somebody comes back to it.
     fn aside(&mut self, after: f64) { if self.touched.is_some_and(|t| self.t0.elapsed().as_secs_f64() > t + after) { self.touched = None; crate::services::trim() } }

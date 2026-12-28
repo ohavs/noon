@@ -60,8 +60,8 @@ Page 'alerts'; Pref 300 130; Pref 300 130; Heard 'small, an alert'
 Page 'desktop'; Pref 270 300; Start-Sleep 5; Heard 'small, a background'; Shot 'prefs-desk'
 # The picture of the island over the lines: a press on it changes what it shows, and a sign is dragged to another place.
 Page 'music'; Press 350 150; Shot 'prefs-cassette'; if (!(Select-String '^music-look cassette$' "$data\settings.txt" -Quiet)) { $bad += 'a press on the picture did not change the player' }; Press 350 150
-# Once more without a picture of the screen just before it, which holds everything up for a moment.
-Press 350 150; Press 350 150
+# A few times more: nothing else moves then, so a window that waits for its next look around would be found out.
+foreach ($i in 1..6) { Press 350 150 }
 Page 'pages'; $was = Select-String '^pages ' "$data\settings.txt"; Press 399 86; if ("$(Select-String '^pages ' "$data\settings.txt")" -eq "$was") { $bad += 'a press on a sign did not put its page away' }; Press 399 86
 $r = Frame; Pull ($r.l + 8 + 449) ($r.t + 86) ($r.l + 8 + 335) ($r.t + 86) { Shot 'prefs-sign' }; $now = "$((Select-String '^pages ' "$data\settings.txt").Line)"; Note 'The order after dragging a sign' $now; if ($now -match '^pages home music') { $bad += 'a sign could not be dragged' }; Shot 'prefs-order'
 Heard 'small, on the picture'
