@@ -119,6 +119,8 @@ fn listen(rx: &Receiver<Say>, bell: Bell, post: &Post, window: isize) {
     let (mut told, mut asked): (Option<Watch>, Option<Watch>) = (None, None);
     let mut hears: Option<Listener> = None;
     let (mut pile, mut again) = (Pile::default(), Vec::<Instant>::new());
+    // In how many seconds to ask for the messages again after nobody answered.
+    let mut late = 1u64;
     let mut uses: Vec<Use> = vec![];
     let mut air = Air::default();
     let (mut tells, mut asks) = (Often::new(Instant::now()), Often::new(Instant::now()));
@@ -173,7 +175,13 @@ fn listen(rx: &Receiver<Say>, bell: Bell, post: &Post, window: isize) {
         }
         look |= again.iter().any(|t| now >= *t);
         again.retain(|t| now < *t);
-        if look && let Some(l) = &hears && let Err(e) = fresh(l, &mut pile, post) { crate::app::log(&format!("messages: {e:?}")) }
+        if look && let Some(l) = &hears {
+            match fresh(l, &mut pile, post) {
+                Ok(()) => late = 1,
+                // Just after Windows started nobody may answer yet. Until somebody does, what is there already cannot be told from what is new, and the first message would be taken for an old one.
+                Err(e) => { if late == 1 { crate::app::log(&format!("messages: {e:?}")) } again.push(now + Duration::from_secs(late)); late = (late * 2).min(300) }
+            }
+        }
         air.tick(now, window, post);
     }
 }
