@@ -806,7 +806,7 @@ impl Pen {
         let list = Rail::of(high, big, fold);
         // The parts of the island stand under it, beside a thin line, and only while one of them is open.
         let deep = list.main + (ISLAND.end - ISLAND.start) as f32 * list.sub * fold;
-        let inn = |l: f32, r: f32| if self.he { (l, r - 17.0) } else { (l + 17.0, r) };
+        let inn = |l: f32, r: f32| if self.he { (l, r - 27.0) } else { (l + 27.0, r) };
         if fold > 0.02 { let x = if self.he { r - 22.0 } else { l + 21.0 }; g.bar(x - 0.5, list.at(ISLAND.start - 1).0 + list.main, 1.0, (deep - list.main - 5.0).max(0.0), 0.0, white(0.13 * fold)) }
         // The mark goes from one line to the next, also between long and short ones.
         let (a, b, k) = (list.at(tab.floor() as usize), list.at(tab.ceil() as usize), tab.fract());
@@ -822,13 +822,13 @@ impl Pen {
             let (l, r) = if small { inn(l, r) } else { (l, r) };
             if self.hover == Some(want) && !on { g.tile(l, y, r - l, tall, 13.0f32.min(tall / 2.0), white(0.05)) }
             let (c, mid) = (if on || i == ISLAND.start - 1 && ISLAND.contains(&page) { INK } else { MUTE }, y + tall / 2.0);
-            let (size, a, text) = if small { (15.0, 13.0, 13.5) } else { (18.0, 13.0, 14.5) };
+            let (size, a, gap, text) = if small { (15.0, 9.0, 8.0, 13.5) } else { (18.0, 13.0, 10.0, 14.5) };
             let x = if self.he { r - a - size } else { l + a };
             match i {
                 2 => { let y = mid - 20.0; g.frame(x + 1.0, y + 12.5, 16.0, 14.5, 4.0, 1.5, c); g.fill(&shape::notch(x + 9.0, 8.0, 4.0, 2.0, 1.0, y + 12.5), c) }
                 _ => g.icon(["sliders-horizontal", "bookmark", "", "layout-grid", "calendar-days", "list-todo", "music", "bell", "message-circle", "crop", "archive", "clipboard-list", "sticky-note", "search", "gauge", "droplets", "image", "layout-dashboard", "monitor", "gamepad-2", "info"][i], x, mid - size / 2.0, size, c, false),
             }
-            g.text(self.t(he, en), if self.he { x - 10.0 } else { x + size + 10.0 }, mid, text, 600, c, if self.he { At::Right } else { At::Left }, 126.0);
+            g.text(self.t(he, en), if self.he { x - gap } else { x + size + gap }, mid, text, 600, c, if self.he { At::Right } else { At::Left }, 126.0);
             // Whether there is more under it, and whether that is seen.
             if i == ISLAND.start - 1 {
                 let (cx, (sin, cos)) = (if self.he { l + 17.0 } else { r - 17.0 }, ((1.0 - fold) * if self.he { 1.0 } else { -1.0 } * std::f32::consts::FRAC_PI_2).sin_cos());
