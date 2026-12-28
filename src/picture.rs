@@ -27,6 +27,8 @@ const SMALL: &[(&str, &[u8])] = small!("dawn" "hours" "day" "night" "dolomites" 
 /// A small picture of a background, clock and all.
 pub fn small(id: &str) -> Cow<'static, [u8]> { SMALL.iter().find(|s| s.0 == id).map(|s| s.1.into()).or_else(|| crate::own::small(id).map(Cow::from)).unwrap_or(SMALL[0].1.into()) }
 
+/// The picture that is always there, without a clock in it.
+pub fn bare() -> &'static [u8] { first(HERE[0].1).unwrap_or(SMALL[0].1) }
 /// A background to choose from, about this wide. Of the user's own wallpaper there is only what Windows shows now.
 pub fn thumb(p: &Pics, s: &Scene, w: u32) -> Option<Pixels> { if s.is_windows() { p.decode_file(&wallpaper(), w).ok() } else { p.decode(&small(s.id), w).ok() } }
 

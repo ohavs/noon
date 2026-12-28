@@ -891,6 +891,7 @@ impl App {
             Want::Seek(i) => s.seeks[i as usize] ^= true,
             Want::Home => s.home ^= true,
             Want::Tile(i) => s.tiles.turn(TILES[i as usize]),
+            Want::Swap(i) => s.tiles.swap(i as usize),
             Want::Put(p, to) => s.order.put(PAGES[p as usize], to as usize),
             // A page that is not there at all comes with everything it does.
             Want::Eye(i) => { let p = PAGES[i as usize]; let off = if p == Page::Tally && !s.there(p) { (s.water, s.money) = (true, true); true } else { s.page(p).is_some_and(|on| !std::mem::replace(on, true)) }; if off { if s.order.hides(p) { s.order.turn(p) } } else { s.order.turn(p) } }
@@ -899,7 +900,7 @@ impl App {
             Want::Site(i) => { launch([w!("https://calendar.google.com/calendar/r/settings"), w!("https://outlook.live.com/calendar/0/options/calendar/SharedCalendars"), w!("https://www.icloud.com/calendar"), w!("https://open-meteo.com")][i.min(3) as usize]) },
             Want::Search => if let Some(p) = &self.prefs { let (words, set) = (p.city().to_string(), self.set); self.day.search(n, &set, &words) },
             Want::Place(i) => { let set = self.set; self.day.settle(n, &set, i as usize) }
-            Want::Lift(_) | Want::City => {}
+            Want::Lift(_) | Want::City | Want::Sign(_) | Want::Look(_) | Want::Step(_) | Want::Touch => {}
             Want::Wheel(i, v) => s.wheels[i as usize] = v,
             Want::Writer(i) => if let Some(w) = self.writers.get(i as usize) { n.choice.turn(&w.0); n.turned = true; keep("messages.txt", &n.choice.text()) },
             Want::Allow => launch(w!("ms-settings:privacy-notifications")),

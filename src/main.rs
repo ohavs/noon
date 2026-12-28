@@ -75,6 +75,7 @@ mod shots;
 #[cfg(windows)]
 mod snap;
 #[cfg(windows)]
+mod stage;
 #[cfg(windows)]
 mod tools;
 #[cfg(windows)]

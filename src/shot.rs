@@ -225,6 +225,52 @@ fn shots(g: &Gfx, view: &str) -> Vec<crate::snap::Shot> {
     of.iter().enumerate().filter_map(|(i, id)| { let thumb = g.dev.pics.decode(&crate::picture::small(id), 260).ok()?; Some(crate::snap::Shot { id: i as u32, file: Default::default(), made: None, size: (1920, 1080), art: g.bitmap(&thumb).ok(), thumb, sheet: None, k: 1.0, at: 0.0, ready: true }) }).collect()
 }
 
+/// Lets it go on for so many seconds.
+pub fn go(m: &mut Model, t: &mut f64, secs: f64) -> f64 { let end = *t + secs; while *t < end { *t += 1.0 / 120.0; m.tick(*t, 1.0 / 120.0); } *t }
+/// The island on its way to what `name` stands for, with things to show there. Returns its time too.
+pub fn pose(g: &Gfx, name: &str, he: bool) -> (Data, Model, f64) { let d = sample(g, name, he); let (m, t) = stand(&d, name, he); (d, m, t) }
+/// The same with things that are there already.
+pub fn stand(d: &Data, name: &str, he: bool) -> (Model, f64) {
+    let mut m = Model::new(he);
+    (m.band, m.dot, m.tape, m.players) = (62.0, !d.uses.is_empty(), d.tape, d.bands.len());
+    (m.toast, m.using) = (view::toast(d), view::using(d, he));
+    if let Some(b) = &d.blue { m.blue = match b.told { Told::Off => (300.0, 58.0), _ if b.battery.is_none() => (310.0, 74.0), _ => (360.0, 82.0) } }
+    if name == "g_cam" { m.tuck = Tuck::Gone; m.settle() }
+    if name.starts_with('l') { m.tuck = Tuck::Line; m.pill = name == "l_pill"; m.settle() }
+    if name.starts_with("n_") || name.starts_with("y_") || name.starts_with("z_") || name.starts_with("p_") || name.starts_with("k_") || name.starts_with("d_") || name.starts_with("f_") || name.starts_with("home") { m.row = noon::model::PAGES.to_vec(); m.grown = d.kit.sizes() }
+    if name == "k_clip_few" { m.row = vec![Page::Home, Page::Music, Page::Focus, Page::Shelf, Page::Clips] }
+    m.tiles = Tiles::read(match name { "home" => "song meeting tasks", "home_two" => "date weather", "home_one" => "tasks", _ => "song meeting weather" });
+    let mut t = 0.0;
+    m.activity(d.media.is_some(), matches!(name, "r_timer" | "r_both" | "focus" | "l_timer" | "l_cam"), 0.0);
+    let now = go(&mut m, &mut t, 2.0);
+    match name {
+        "k_drop" | "k_over" => m.hud(Hud::Drop, now), "k_music" => m.open(Page::Music, true, now),
+        n if n.starts_with("k_clip") => m.open(Page::Clips, true, now),
+        n if n.starts_with("k_mix") => m.open(Page::Sound, true, now),
+        "u_aim" => m.hud(Hud::Aim, now),
+        n if n.starts_with("u_") => m.open(Page::Hue, true, now),
+        n if n.starts_with("v_") => m.open(Page::Peek, true, now),
+        n if n.starts_with("n_") => m.open(Page::Notes, true, now),
+        n if n.starts_with("y_") => m.open(Page::Used, true, now),
+        n if n.starts_with("z_") => m.open(Page::Tally, true, now),
+        n if n.starts_with("p_") => m.open(Page::Read, true, now),
+        n if n.starts_with("f_") => m.open(Page::Find, true, now),
+        n if n.starts_with("k_") => m.open(Page::Shelf, true, now),
+        "home" | "home_sky" | "home_none" | "home_two" | "home_one" | "quiet" | "w_light" => m.open(Page::Home, true, now),
+        n if n.starts_with("d_cal") || n.starts_with("d_heb") || n == "d_week" => m.open(Page::Cal, true, now),
+        n if n.starts_with("d_todo") => m.open(Page::Todo, true, now),
+        n if n.starts_with("d_sky") => m.open(Page::Sky, true, now),
+        "h_meet" => m.hud(Hud::Meet, now), "h_mind" => m.hud(Hud::Mind, now), "h_wet" => m.hud(Hud::Wet, now), "h_eve" => m.hud(Hud::Eve, now), "h_tired" => m.hud(Hud::Tired, now), "h_drink" => m.hud(Hud::Drink, now),
+        "t_long" | "t_mixed" | "t_short" | "t_many" | "t_veil" | "t_code" | "t_copied" => m.hud(Hud::Toast, now), "b_on" | "b_low" | "b_off" | "b_plain" => m.hud(Hud::Blue, now),
+        "h_light" => m.hud(Hud::Light, now), "h_mic" | "h_hushed" => m.hud(Hud::Mic, now), "h_cam" | "h_using" => m.hud(Hud::Using, now),
+        "music" | "music_wave" | "music_dots" | "c_tape" | "c_row" | "c_two" | "c_four" | "c_long" | "c_stop" | "c_none" | "w_volume" => m.open(Page::Music, true, now),
+        "focus" => { m.open(Page::Music, true, now); let n = go(&mut m, &mut t, 2.0); m.open(Page::Focus, true, n) }
+        "h_vol" => m.hud(Hud::Volume, now), "h_chg" => m.hud(Hud::Charge, now), "h_low" => m.hud(Hud::LowBattery, now), "h_lang" => m.hud(Hud::Lang, now), "h_caps" => m.hud(Hud::Caps, now), "h_num" => m.hud(Hud::Num, now), "h_game" => m.hud(Hud::Game, now), "h_done" => m.hud(Hud::TimerDone, now), "h_update" => m.hud(Hud::Update, now), "h_note" => m.hud(Hud::Note, now), "h_shot" | "h_shots" => { m.shots = view::shots(d); m.hud(Hud::Shot, now) } "h_pick" => m.hud(Hud::Pick, now), "h_count" => m.hud(Hud::Count, now),
+        _ => {}
+    }
+    (m, t)
+}
+
 /// `--shot DIR [scale] [milliseconds after the change]`
 /// `only`: the pictures whose names begin like this, or all.
 pub fn run(dir: &str, scale: f32, after: Option<f64>, only: &str) -> Result<()> {
@@ -242,46 +288,8 @@ pub fn run(dir: &str, scale: f32, after: Option<f64>, only: &str) -> Result<()> 
         if !only.split(',').any(|o| file.starts_with(o)) { continue }
         let he = file == name;
         g.rtl = he;
-        let d = sample(&g, name, he);
-        let mut m = Model::new(he);
-        (m.band, m.dot, m.tape, m.players) = (62.0, !d.uses.is_empty(), d.tape, d.bands.len());
-        (m.toast, m.using) = (view::toast(&d), view::using(&d, he));
-        if let Some(b) = &d.blue { m.blue = match b.told { Told::Off => (300.0, 58.0), _ if b.battery.is_none() => (310.0, 74.0), _ => (360.0, 82.0) } }
-        if name == "g_cam" { m.tuck = Tuck::Gone; m.settle() }
-        if name.starts_with('l') { m.tuck = Tuck::Line; m.pill = name == "l_pill"; m.settle() }
-        if name.starts_with("n_") || name.starts_with("y_") || name.starts_with("z_") || name.starts_with("p_") || name.starts_with("k_") || name.starts_with("d_") || name.starts_with("f_") || name.starts_with("home") { m.row = noon::model::PAGES.to_vec(); m.grown = d.kit.sizes() }
-        if name == "k_clip_few" { m.row = vec![Page::Home, Page::Music, Page::Focus, Page::Shelf, Page::Clips] }
-        m.tiles = Tiles::read(match name { "home" => "song meeting tasks", "home_two" => "date weather", "home_one" => "tasks", _ => "song meeting weather" });
-        let mut t = 0.0;
-        let mut go = |m: &mut Model, secs: f64| { let end = t + secs; while t < end { t += 1.0 / 120.0; m.tick(t, 1.0 / 120.0); } t };
-        m.activity(d.media.is_some(), matches!(name, "r_timer" | "r_both" | "focus" | "l_timer" | "l_cam"), 0.0);
-        let now = go(&mut m, 2.0);
-        match name {
-            "k_drop" | "k_over" => m.hud(Hud::Drop, now), "k_music" => m.open(Page::Music, true, now),
-            n if n.starts_with("k_clip") => m.open(Page::Clips, true, now),
-            n if n.starts_with("k_mix") => m.open(Page::Sound, true, now),
-            "u_aim" => m.hud(Hud::Aim, now),
-            n if n.starts_with("u_") => m.open(Page::Hue, true, now),
-            n if n.starts_with("v_") => m.open(Page::Peek, true, now),
-            n if n.starts_with("n_") => m.open(Page::Notes, true, now),
-            n if n.starts_with("y_") => m.open(Page::Used, true, now),
-            n if n.starts_with("z_") => m.open(Page::Tally, true, now),
-            n if n.starts_with("p_") => m.open(Page::Read, true, now),
-            n if n.starts_with("f_") => m.open(Page::Find, true, now),
-            n if n.starts_with("k_") => m.open(Page::Shelf, true, now),
-            "home" | "home_sky" | "home_none" | "home_two" | "home_one" | "quiet" | "w_light" => m.open(Page::Home, true, now),
-            n if n.starts_with("d_cal") || n.starts_with("d_heb") || n == "d_week" => m.open(Page::Cal, true, now),
-            n if n.starts_with("d_todo") => m.open(Page::Todo, true, now),
-            n if n.starts_with("d_sky") => m.open(Page::Sky, true, now),
-            "h_meet" => m.hud(Hud::Meet, now), "h_mind" => m.hud(Hud::Mind, now), "h_wet" => m.hud(Hud::Wet, now), "h_eve" => m.hud(Hud::Eve, now), "h_tired" => m.hud(Hud::Tired, now), "h_drink" => m.hud(Hud::Drink, now),
-            "t_long" | "t_mixed" | "t_short" | "t_many" | "t_veil" | "t_code" | "t_copied" => m.hud(Hud::Toast, now), "b_on" | "b_low" | "b_off" | "b_plain" => m.hud(Hud::Blue, now),
-            "h_light" => m.hud(Hud::Light, now), "h_mic" | "h_hushed" => m.hud(Hud::Mic, now), "h_cam" | "h_using" => m.hud(Hud::Using, now),
-            "music" | "music_wave" | "music_dots" | "c_tape" | "c_row" | "c_two" | "c_four" | "c_long" | "c_stop" | "c_none" | "w_volume" => m.open(Page::Music, true, now),
-            "focus" => { m.open(Page::Music, true, now); let n = go(&mut m, 2.0); m.open(Page::Focus, true, n) }
-            "h_vol" => m.hud(Hud::Volume, now), "h_chg" => m.hud(Hud::Charge, now), "h_low" => m.hud(Hud::LowBattery, now), "h_lang" => m.hud(Hud::Lang, now), "h_caps" => m.hud(Hud::Caps, now), "h_num" => m.hud(Hud::Num, now), "h_game" => m.hud(Hud::Game, now), "h_done" => m.hud(Hud::TimerDone, now), "h_update" => m.hud(Hud::Update, now), "h_note" => m.hud(Hud::Note, now), "h_shot" | "h_shots" => { m.shots = view::shots(&d); m.hud(Hud::Shot, now) } "h_pick" => m.hud(Hud::Pick, now), "h_count" => m.hud(Hud::Count, now),
-            _ => {}
-        }
-        let now = go(&mut m, after.map_or(1.2, |a| a / 1000.0));
+        let (d, mut m, mut t) = pose(&g, name, he);
+        let now = go(&mut m, &mut t, after.map_or(1.2, |a| a / 1000.0));
         let mut hits = Vec::new();
         unsafe {
             g.dc.SetTarget(&inner);

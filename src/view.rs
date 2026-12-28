@@ -926,7 +926,7 @@ pub fn over(g: &mut Gfx, m: &Model, d: &Data, now: f64, scale: f32) -> windows::
 }
 /// Cuts the body out of `content` and adds the shadow and the drop. The target must be cleared already.
 pub fn compose(g: &mut Gfx, m: &Model, d: &Data, inner: &ID2D1Bitmap1, scale: f32, origin: (f32, f32), part: Option<[i32; 4]>) {
-    let zoom = scale_at(scale, 0.0, 0.0) * shift(origin.0, origin.1);
+    let zoom = shift(origin.0, origin.1) * scale_at(scale, 0.0, 0.0);
     g.set(zoom);
     let (w, h, y, o) = (m.w.v, m.h.v, m.y.v, m.o.v.clamp(0.0, 1.0));
     if h < 1.0 && m.p.v < 0.01 { return }

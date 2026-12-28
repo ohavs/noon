@@ -52,6 +52,11 @@ impl Tiles {
             None => { if self.n == 3 { self.all.rotate_left(1); self.n = 2 } self.all[self.n] = t; self.n += 1 }
         }
     }
+    /// Another one in the place of this one: the next that is not there yet.
+    pub fn swap(&mut self, i: usize) {
+        let Some(at) = self.all().get(i).and_then(|t| TILES.iter().position(|o| o == t)) else { return };
+        if let Some(t) = (1..TILES.len()).map(|k| TILES[(at + k) % TILES.len()]).find(|t| !self.all().contains(t)) { self.all[i] = t }
+    }
     /// How wide the home page is.
     pub fn wide(&self) -> f32 { [500.0, 560.0, 650.0][self.n.clamp(1, 3) - 1] }
     /// Where a tile begins, from the reading start, and how wide it is.

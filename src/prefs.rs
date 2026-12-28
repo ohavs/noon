@@ -4,6 +4,7 @@ use crate::easel;
 use crate::desk::{Pic, wallpaper};
 use crate::picture;
 use crate::sets::Told;
+use crate::stage::{self, Stage};
 use crate::gfx::*;
 use crate::win::{self, Canvas};
 use std::cell::RefCell;
@@ -166,6 +167,8 @@ pub enum Want { Wall, Cell(u8), Tidy, Hue(u8), HueClock, Page(usize), Lang(bool)
     Water, Goal(u8), Drink, Money, Table, Empty, Search, Place(u8),
     /// The pages of the island by their number: one that is held, put somewhere else, shown or hidden. What the first one shows, and beginning there.
     Lift(u8), Put(u8, u8), Eye(u8), Tile(u8), Home,
+    /// On the picture of the island: a sign of a page, a tile that becomes another one; another picture, by its number or beside this one; the island itself.
+    Sign(u8), Swap(u8), Look(u8), Step(i8), Touch,
     /// The search, and one of the things it looks for.
     Find, Seek(u8),
     /// A colour from the screen.
@@ -264,6 +267,8 @@ pub struct Prefs {
     /// The city that is being written, and whether it is; where a page of the island was taken, and that it moves now.
     city: Field, typing: bool, /// The name of a preset or a code that is being written, which of them, and how it was when it was done.
     line: Field, into: Option<Want>, said: String, held: Option<(f32, f32)>, lifted: bool, pace: Option<Pace>,
+    /// The picture of the island above the page, which of the page's pictures it is, and how much it and its line take.
+    stage: Stage, nth: usize, extra: f32,
 }
 /// How long after a press its result is seen, and the longest time that nothing moved then, in milliseconds.
 struct Pace { what: Want, at: u32, first: u32, skip: bool, last: Instant, worst: u32 }
@@ -320,7 +325,7 @@ impl Prefs {
             IN.with(|v| v.borrow_mut().clear());
             Ok(Self {
                 c, g, s, page, turned: 0.0, tab: page as f32, t0: Instant::now(), last: 0.0, hits: vec![], hover: None, down: None, at: (-1.0, -1.0), knobs: vec![], word: None, dawn: None, own: String::new(), busy: true, dirty: true, shown: None,
-                big: false, wide: big, low: false, w: w as f32 / s, h: h as f32 / s, tall: [212.0, 500.0, 314.0, 330.0, 900.0, 760.0, 440.0, 340.0, 420.0, 290.0, 430.0, 450.0, 430.0, 430.0, 400.0, 480.0, 960.0, 420.0, 470.0, 280.0, 400.0], scroll: 0.0, goal: 0.0, all: vec![], smalls: None, going: None, list: vec![], tile: 0.0, begun: 0.0, seek: true, city: Field::default(), typing: false, line: Field::default(), into: None, said: String::new(), held: None, lifted: false, pace: None,
+                big: false, wide: big, low: false, w: w as f32 / s, h: h as f32 / s, tall: [212.0, 500.0, 314.0, 330.0, 900.0, 760.0, 440.0, 340.0, 420.0, 290.0, 430.0, 450.0, 430.0, 430.0, 400.0, 480.0, 960.0, 420.0, 470.0, 280.0, 400.0], scroll: 0.0, goal: 0.0, all: vec![], smalls: None, going: None, list: vec![], tile: 0.0, begun: 0.0, seek: true, city: Field::default(), typing: false, line: Field::default(), into: None, said: String::new(), held: None, lifted: false, pace: None, stage: Stage::default(), nth: 0, extra: 0.0,
             })
         }
     }
@@ -372,7 +377,7 @@ impl Prefs {
         let l = (free - one) / 2.0 + if he { 0.0 } else { RAIL };
         Plan { wide: self.wide, w: self.w, h: self.h, rail: RAIL, l, r: l + one, down: DOWN, low: self.h }
     }
-    fn limit(&self) -> f32 { (self.tall[self.page] + 28.0 + if self.big { DOWN + 44.0 - self.h } else { 22.0 - self.h }).max(0.0) }
+    fn limit(&self) -> f32 { (self.tall[self.page] + self.extra + 28.0 + if self.big { DOWN + 44.0 - self.h } else { 22.0 - self.h }).max(0.0) }
     pub fn city(&self) -> &str { &self.city.text }
     pub fn page(&self) -> usize { self.page }
     /// What was written last.
@@ -384,7 +389,7 @@ impl Prefs {
     /// The line that is being written in.
     fn pen(&mut self) -> &mut Field { if self.into.is_some() { &mut self.line } else { &mut self.city } }
     /// Shows one of the pages.
-    pub fn go(&mut self, page: usize) { if page != self.page { (self.page, self.turned, self.scroll, self.goal, self.typing, self.into) = (page, self.t0.elapsed().as_secs_f64(), 0.0, 0.0, false, None); self.line.clear() } self.dirty = true }
+    pub fn go(&mut self, page: usize) { if page != self.page { (self.page, self.turned, self.scroll, self.goal, self.typing, self.into) = (page, self.t0.elapsed().as_secs_f64(), 0.0, 0.0, false, None); self.line.clear(); self.nth = 0; self.stage.turn(true) } self.dirty = true }
     pub fn front(&self) { unsafe { let h = self.c.hwnd; let _ = ShowWindow(h, if IsIconic(h).as_bool() { SW_RESTORE } else if self.wide && !IsWindowVisible(h).as_bool() { SW_MAXIMIZE } else { SW_SHOW }); let _ = SetForegroundWindow(h); } }
     fn find(&self, x: f32, y: f32) -> Option<Want> { let (x, y) = (x / self.s, y / self.s); self.hits.iter().rev().find(|h| inside(&h.1, x, y)).map(|h| h.0) }
 
@@ -398,11 +403,11 @@ impl Prefs {
         while let Some(e) = IN.with(|v| { let mut v = v.borrow_mut(); (!v.is_empty()).then(|| v.remove(0)) }) {
             match e {
                 In::Move(x, y) if self.held.is_some() => {
-                    let (Some(Want::Lift(p)), Some((a, b))) = (self.down, self.held) else { continue };
+                    let (Some(d @ (Want::Lift(p) | Want::Sign(p))), Some((a, b))) = (self.down, self.held) else { continue };
                     if (x - a).hypot(y - b) > 6.0 * self.s { self.lifted = true }
                     self.at = (x, y);
                     // The others make way as it passes over them.
-                    if self.lifted { self.dirty = true; let (x, y) = (x / self.s, y / self.s); let cells: Vec<_> = self.hits.iter().filter(|h| matches!(h.0, Want::Lift(_))).collect(); if let Some(i) = cells.iter().position(|h| x >= h.1[0] && x < h.1[0] + h.1[2] && y >= h.1[1] && y < h.1[1] + h.1[3]) && cells[i].0 != Want::Lift(p) { out.push(Want::Put(p, i as u8)) } }
+                    if self.lifted { self.dirty = true; let (x, y) = (x / self.s, y / self.s); let cells: Vec<_> = self.hits.iter().filter(|h| std::mem::discriminant(&h.0) == std::mem::discriminant(&d)).collect(); if let Some(i) = cells.iter().position(|h| x >= h.1[0] && x < h.1[0] + h.1[2] && y >= h.1[1] && y < h.1[1] + h.1[3]) && cells[i].0 != d { out.push(Want::Put(p, i as u8)) } }
                 }
                 In::Move(x, y) => { self.at = (x, y); let n = self.find(x, y); self.dirty |= n != self.hover; self.hover = n }
                 In::Size(..) | In::Low => self.sized(e, &mut out)?,
@@ -418,9 +423,12 @@ impl Prefs {
                         Some(Want::CodeLine) if !matches!(self.down, Some(Want::CodeLine | Want::CodeAdd)) => self.into = None,
                         _ => {}
                     }
-                    if let Some(Want::Lift(_)) = self.down { (self.held, self.lifted) = (Some((x, y)), false); unsafe { SetCapture(self.c.hwnd); } }
+                    if let Some(Want::Lift(_) | Want::Sign(_)) = self.down { (self.held, self.lifted) = (Some((x, y)), false); unsafe { SetCapture(self.c.hwnd); } }
                 }
-                In::Up(_) if self.held.take().is_some() => { unsafe { let _ = ReleaseCapture(); } (self.down, self.lifted, self.dirty) = (None, false, true); self.hover = self.find(self.at.0, self.at.1) }
+                In::Up(_) if self.held.take().is_some() => { unsafe { let _ = ReleaseCapture(); }
+                    // A sign that was only pressed hides its page or brings it back.
+                    if let (Some(Want::Sign(n)), false) = (self.down, self.lifted) { out.push(if model::PAGES[n as usize] == Page::Home { Want::Home } else { Want::Eye(n) }) }
+                    (self.down, self.lifted, self.dirty) = (None, false, true); self.hover = self.find(self.at.0, self.at.1) }
                 In::Up(at) => { if let Some(d) = self.down.take() && self.hover == Some(d) { out.push(d); self.going = Some(d); self.pace = Some(Pace { what: d, at, first: 0, skip: !matches!(d, Want::Page(_) | Want::City | Want::Rename(_) | Want::CodeLine), last: Instant::now(), worst: 0 }) } self.dirty = true }
                 In::Wheel(n) => { self.goal = (self.goal - n * 150.0).clamp(0.0, self.limit()); self.dirty = true }
                 In::Type(c) => if self.typing || self.into.is_some() {
@@ -456,6 +464,9 @@ impl Prefs {
             Want::Large => { self.turn(); false }
             // Nothing of it is seen until the window is back, so there is nothing to time.
             Want::Least => { self.pace = None; unsafe { let _ = ShowWindow(self.c.hwnd, SW_MINIMIZE); } false }
+            Want::Look(n) => { if self.nth != *n as usize { self.nth = *n as usize; self.stage.turn(false) } self.dirty = true; false }
+            Want::Step(d) => { let n = stage::ALERTS.len() as i32; self.nth = (self.nth as i32 + *d as i32).rem_euclid(n) as usize; self.stage.turn(false); self.dirty = true; false }
+            Want::Touch => { if f.set.click { self.stage.opens() } self.dirty = true; false }
             Want::City => { (self.typing, self.into, self.dirty) = (true, None, true); false }
             Want::Rename(id) => { if self.into != Some(*w) { self.rename(*id); if let Some(c) = f.sets.all.iter().find(|c| c.id == *id) { self.line.put(&c.name) } } false }
             Want::CodeLine => { if self.into != Some(*w) { if matches!(self.into, Some(Want::Rename(_))) { self.line.clear() } (self.into, self.typing, self.dirty) = (Some(*w), false, true) } false }
@@ -507,6 +518,10 @@ impl Prefs {
                 self.scroll = self.goal;
             }
         } else if self.tile > 0.0 { (self.tile, self.all, self.seek, self.smalls) = (0.0, vec![], true, None) }
+        let looks = stage::looks(self.page, f, self.nth);
+        let nth = if self.page == 7 { 0 } else { self.nth.min(looks.len().saturating_sub(1)) };
+        let high = if looks.is_empty() { 0.0 } else { stage::high(self.page, at.r - at.l, self.big, &looks) };
+        self.extra = if looks.is_empty() { 0.0 } else { high + stage::UNDER };
         let t = self.t0.elapsed().as_secs_f64();
         let dt = (t - self.last).min(0.05) as f32;
         self.last = t;
@@ -539,10 +554,15 @@ impl Prefs {
                 }
             }
         }
-        let mut p = Pen { now: t, going: self.going, he: f.set.rtl, l: 0.0, r: 0.0, hover: self.hover, down: self.down, hits: vec![], knobs: std::mem::take(&mut self.knobs), k, busy: false, first, city: self.city.clone(), typing: self.typing, line: self.line.clone(), into: self.into, lifted: self.down.filter(|_| self.lifted), at: (self.at.0 / self.s, self.at.1 / self.s - at.down + self.scroll), fixed: false, name: "" };
+        let extra = self.extra;
+        let room = stage::Room { x: at.l, y: at.down + UNDER + 2.0, w: at.r - at.l, h: high, s: self.s, big: self.big };
+        if let Some(look) = looks.get(nth) { self.busy |= self.stage.ready(&mut self.g, f, self.page, look, room, self.hover == Some(Want::Touch), t)? }
+        let mut p = Pen { now: t, going: self.going, he: f.set.rtl, l: 0.0, r: 0.0, hover: self.hover, down: self.down, hits: vec![], knobs: std::mem::take(&mut self.knobs), k, busy: false, first, city: self.city.clone(), typing: self.typing, line: self.line.clone(), into: self.into, lifted: self.down.filter(|_| self.lifted), at: (self.at.0 / self.s, self.at.1 / self.s - at.down - extra + self.scroll), fixed: false, name: "" };
         let (s, page, tab, word, dawn, turned) = (self.s, self.page, self.tab, self.word.as_ref(), self.dawn.as_ref(), self.turned);
         let (big, all, list, begun, mut tall, limit) = (self.big, &self.all, &self.list, self.begun, self.tall, self.limit());
         let scroll = (self.scroll * s).round() / s;
+        let (stage, alert) = (&self.stage, self.nth);
+        let mouse = stage::Mouse { over: self.hover, at: (self.at.0 / s, self.at.1 / s), held: p.lifted };
         self.c.show(&mut self.g, |g| {
             let (he, Plan { w, h, l, r, down, low, .. }) = (p.he, at);
             g.set(scale_at(s, 0.0, 0.0));
@@ -552,15 +572,15 @@ impl Prefs {
             p.side(g, page, tab, word, f, &at, big);
             (p.l, p.r) = (l, r);
             let turn = SOFT.at(progress(t, turned, 0.0, 0.3)).min(1.0);
-            let (keep, mine, top) = (g.xf, p.hits.len(), UNDER + down);
+            let (keep, mine, top) = (g.xf, p.hits.len(), UNDER + down + extra);
             g.alpha = a * turn;
             let mut open = |p: &mut Pen, g: &mut Gfx| {
-                g.set(shift(0.0, down + 8.0 * (1.0 - turn) - scroll) * keep);
+                g.set(shift(0.0, down + extra + 8.0 * (1.0 - turn) - scroll) * keep);
                 tall[page] = p.page(g, page, f, dawn, (all, list, size)) - 28.0;
                 g.set(keep);
             };
             // A page higher than the window moves under its name, and under the lower edge.
-            if limit > 0.0 {
+            if limit > 0.0 || extra > 0.0 {
                 p.fixed = true;
                 g.clip(l - 10.0, top, r - l + 20.0, low - top, |g| open(&mut p, g));
                 p.fixed = false;
@@ -568,13 +588,16 @@ impl Prefs {
                 g.set(shift(0.0, down) * keep);
                 p.title(g, name);
                 g.set(keep);
-                if scroll > 0.5 { g.bar(l, top - 1.0, r - l, 1.0, 0.0, white(0.07 * (scroll / 20.0).min(1.0))) }
+                if scroll > 0.5 && extra == 0.0 { g.bar(l, top - 1.0, r - l, 1.0, 0.0, white(0.07 * (scroll / 20.0).min(1.0))) }
                 let view = low - top - 16.0;
+                if limit > 0.0 {
                 let long = view * view / (view + limit);
                 g.bar(if he { 9.0 } else { w - 13.0 }, top + (view - long) * scroll / limit, 4.0, long, 2.0, white(0.22));
+                }
             } else { open(&mut p, g) }
             // What moved out of sight cannot be pressed.
-            for q in &mut p.hits[mine..] { q.1[1] += down - scroll; if limit > 0.0 { let (t, b) = (q.1[1].max(top), (q.1[1] + q.1[3]).min(low)); (q.1[1], q.1[3]) = (t, (b - t).max(0.0)) } }
+            for q in &mut p.hits[mine..] { q.1[1] += down + extra - scroll; if limit > 0.0 { let (t, b) = (q.1[1].max(top), (q.1[1] + q.1[3]).min(low)); (q.1[1], q.1[3]) = (t, (b - t).max(0.0)) } }
+            if !looks.is_empty() { p.stage(g, stage, f, page, (&looks, nth, alert), room, &mouse, t) }
             g.alpha = 1.0;
         })?;
         // A page that got higher can be moved further, with the next picture.
@@ -616,6 +639,37 @@ impl Pen {
         *v += (goal - *v) * if self.first { 1.0 } else { self.k };
         if (goal - *v).abs() < 0.004 { *v = goal } else { self.busy = true }
         *v
+    }
+    /// The picture of the island, and the line below it.
+    #[allow(clippy::too_many_arguments)]
+    fn stage(&mut self, g: &mut Gfx, stage: &Stage, f: &Facts, page: usize, (looks, nth, alert): (&[stage::Look], usize, usize), room: stage::Room, mouse: &stage::Mouse, t: f64) {
+        let (hits, tip) = stage.draw(g, f, page, &looks[nth], room, mouse, t);
+        self.hits.extend(hits);
+        let y = room.y + room.h + 7.0;
+        // Buttons for the other pictures, at the reading end, and what to do in what is left.
+        let mut a = 0.0;
+        if looks.len() > 1 {
+            let ws: Vec<f32> = looks.iter().map(|l| g.width(l.title, 12.5, 600) + 22.0).collect();
+            let all = ws.iter().sum::<f32>() + 6.0;
+            let x0 = self.end(0.0, all);
+            g.bar(x0, y, all, 28.0, 14.0, white(0.07));
+            let mut b = 3.0;
+            for (i, (l, w)) in looks.iter().zip(&ws).enumerate() {
+                let (x, want) = (if self.he { x0 + all - b - w } else { x0 + b }, Want::Look(i as u8));
+                let v = self.knob(want, i == nth);
+                if self.hover == Some(want) && i != nth { g.bar(x, y + 3.0, *w, 22.0, 11.0, white(0.08)) }
+                g.bar(x, y + 3.0, *w, 22.0, 11.0, white(0.2 * v));
+                g.text(l.title, x + w / 2.0, y + 14.0, 12.5, 600, blend(MUTE, INK, v), At::Mid, *w);
+                self.hits.push((want, [x, y, *w, 28.0]));
+                b += w;
+            }
+            a = all + 12.0;
+        }
+        let say = stage::hint(page, f, alert);
+        let (x, at) = self.start();
+        let left = self.r - self.l - a - 8.0;
+        if g.width(&say, 12.5, 400) <= left { g.text(&say, x + if self.he { -4.0 } else { 4.0 }, y + 14.0, 12.5, 400, MUTE, at, left); }
+        if let Some(t) = tip { stage::tip(g, t, room) }
     }
     fn title(&mut self, g: &Gfx, s: &'static str) { if self.fixed { self.name = s; return } let (x, at) = self.start(); g.text(s, x, 43.0, 21.0, 700, INK, at, 300.0); }
     fn head(&self, g: &Gfx, y: f32, s: &str) { let (x, at) = self.start(); g.text(s, x + if self.he { -4.0 } else { 4.0 }, y, 13.0, 600, MUTE, at, 400.0); }
@@ -1181,7 +1235,7 @@ impl Pen {
             let n = model::PAGES.iter().position(|q| q == p).unwrap_or(0) as u8;
             let (x, y, lift, eye) = (self.x((i % 3) as f32 * (w + 10.0), w), y + (i / 3) as f32 * (h + 9.0), Want::Lift(n), Want::Eye(n));
             let on = there(*p) && !s.order.hides(*p);
-            if self.lifted == Some(lift) { g.dashed(x + 1.0, y + 1.0, w - 2.0, h - 2.0, 15.0, 1.5, white(0.2)); last = Some((*p, on)) } else { self.cell(g, x, y, w, h, *p, on, matches!(self.hover, Some(o) if o == lift || o == eye), false) }
+            if self.lifted == Some(lift) { g.dashed(x + 1.0, y + 1.0, w - 2.0, h - 2.0, 15.0, 1.5, white(0.2)); last = Some((*p, on)) } else { self.cell(g, x, y, w, h, *p, on, matches!(self.hover, Some(o) if o == lift || o == eye || o == Want::Sign(n)), false) }
             self.hits.push((lift, [x, y, w, h]));
             if *p != Page::Home {
                 let ex = if self.he { x + 5.0 } else { x + w - 41.0 };
@@ -1198,7 +1252,7 @@ impl Pen {
             let (x, y, want) = (self.x((i % 3) as f32 * (w + 10.0), w), y + (i / 3) as f32 * (h + 1.0), Want::Tile(i as u8));
             let (h, on) = (h - 8.0, s.tiles.all().iter().position(|o| o == t));
             let v = self.knob(want, on.is_some());
-            g.tile(x, y, w, h, 15.0, white(if self.hover == Some(want) { 0.10 } else { 0.055 }));
+            g.tile(x, y, w, h, 15.0, white(if self.hover == Some(want) || on.is_some_and(|n| self.hover == Some(Want::Swap(n as u8))) { 0.10 } else { 0.055 }));
             g.tile(x, y, w, h, 15.0, fade(WHITE, v));
             let ink = blend(hex(0xc3c6cf, 1.0), DARK, v);
             g.icon(icon, if self.he { x + w - 13.0 - 17.0 } else { x + 13.0 }, y + h / 2.0 - 8.5, 17.0, ink, false);
@@ -1624,7 +1678,7 @@ fn sample(he: bool) -> Sets {
 pub fn shots(dir: &str, s: f32) -> Result<()> {
     let mut g = Gfx::new(Device::new(Need::Ui)?, true)?;
     // Those that are higher than the window show whole.
-    let sizes = [H, 1020.0].map(|h| (((W + 2.0 * M) * s) as u32, ((h + 2.0 * M) * s) as u32));
+    let sizes = [H, 1260.0].map(|h| (((W + 2.0 * M) * s) as u32, ((h + 2.0 * M) * s) as u32));
     let outs = [g.target(sizes[0].0, sizes[0].1)?, g.target(sizes[1].0, sizes[1].1)?];
     let word = g.bitmap(&g.dev.pics.decode(include_bytes!("../assets/word.png"), 400)?)?;
     let dawn = g.dev.pics.decode(&picture::small("dawn"), (220.0 * s) as u32).and_then(|p| g.bitmap(&p)).ok();
@@ -1634,9 +1688,17 @@ pub fn shots(dir: &str, s: f32) -> Result<()> {
         for page in 0..PAGES {
             let set = Settings { preset: 1, preset_desk: he, rtl: he, wall: he, prompt: he, pic: Pic::Scene("dune"), last: "dune", ..Default::default() };
             let f = Facts { screens: if he { vec![(0, "המסך הראשי".into(), "Main screen".into()), (7, "המסך משמאל".into(), "Left screen".into())] } else { vec![] }, aimed: 0, there: Some(Pic::Scene("dune")), coming: false, counted: he, spent: true, sure: !he, saved: false, cells: [false, true, true, true, true, true, false, false], deep: None, set, soon: 0, startup: Some(true), updates: true, ready: None, rest: Some(9_437_184), games: noon::games::Notes { last: Some(("hades2".into(), true)), took: Some(1_300_000), ..Default::default() }, now: 52 << 20, free: true, mic_free: true, clips_free: true, access: 1, task_free: true, keys_free: [true; 4], sets: sample(he), cals: vec![("עבודה".into(), 0x6aa8ff, 29_698_242, false), ("Family".into(), 0xff9a62, 29_698_100, true)], why: None, place: (page != DAY || he).then(|| "חיפה".into()), dim: false, places: (!he).then(|| vec![("Haifa".into(), "Haifa District, Israel".into()), ("Haifa".into(), "Tyre, Lebanon".into())]), searching: false, writers: ["WhatsApp", "Outlook", "Chrome", "Discord", "Telegram Desktop", "Microsoft Teams", "Slack", "Spotify"].iter().enumerate().map(|(i, n)| (n.to_string(), i != 7)).collect() };
-            let (high, (w, h), out) = if page == DAY || page == TODO { (1020.0, sizes[1], &outs[1]) } else { (H, sizes[0], &outs[0]) };
+            let (high, (w, h), out) = if stage::has(page) { (1260.0, sizes[1], &outs[1]) } else { (H, sizes[0], &outs[0]) };
             g.rtl = he;
+            let mut stage = Stage::default();
+            // Every picture of the island that belongs to it.
+            for n in 0..if page == 7 { stage::ALERTS.len() } else { stage::looks(page, &f, 0).len().max(1) } {
+            let looks = stage::looks(page, &f, n);
+            let nth = n.min(looks.len().saturating_sub(1));
             let mut p = Pen { now: 0.0, going: None, he, l: 0.0, r: 0.0, hover: if page == DESK { Some(if he { Want::Pic(Pic::Scene("night")) } else { Want::Edit(Pic::Scene("night")) }) } else { (page == PRESETS).then_some(Want::Preset(3)) }, down: None, hits: vec![], knobs: vec![], k: 1.0, busy: false, first: true, city: Field::default(), typing: !he, line: Field { text: if he { "" } else { "NOON-7K3F-9Q" }.into(), at: if he { 0 } else { 12 }, from: 0, lines: false }, into: Some(if he { Want::Rename(2) } else { Want::CodeLine }), lifted: (page == 3 && !he).then_some(Want::Lift(4)), at: (430.0, 130.0), fixed: false, name: "" };
+            let (l, r) = if he { (26.0, W - SIDE - 18.0) } else { (SIDE + 18.0, W - 26.0) };
+            let room = stage::Room { x: l, y: UNDER + 2.0, w: r - l, h: if looks.is_empty() { 0.0 } else { stage::high(page, r - l, false, &looks) }, s, big: false };
+            if let Some(look) = looks.get(nth) { stage.turn(false); stage.ready(&mut g, &f, page, look, room, he, 1.0)?; for i in 0..60 { stage.ready(&mut g, &f, page, look, room, he, 1.0 + i as f64 / 30.0)?; } }
             unsafe {
                 g.dc.SetTarget(out);
                 g.dc.BeginDraw();
@@ -1644,11 +1706,19 @@ pub fn shots(dir: &str, s: f32) -> Result<()> {
                 g.set(shift(M, M) * scale_at(s, 0.0, 0.0));
                 g.clip(0.0, 0.0, W, high, |g| full(g, W, high, if he { W - 150.0 } else { 150.0 }));
                 p.side(&mut g, page, page as f32, Some(&word), &f, &Plan { wide: false, w: W, h: high, rail: SIDE, l: 0.0, r: 0.0, down: 0.0, low: high }, false);
-                (p.l, p.r) = if he { (26.0, W - SIDE - 18.0) } else { (SIDE + 18.0, W - 26.0) };
-                g.clip(0.0, 0.0, W, high, |g| { p.page(g, page, &f, dawn.as_ref(), (&all, &list, None)); });
+                (p.l, p.r) = (l, r);
+                if let Some(look) = looks.get(nth) {
+                    g.clip(0.0, 0.0, W, UNDER, |g| { p.page(g, page, &f, dawn.as_ref(), (&all, &list, None)); });
+                    // One of its parts as it is under the mouse.
+                    let over = look.at(if he { 0 } else { usize::MAX });
+                    p.stage(&mut g, &stage, &f, page, (&looks, nth, n), room, &stage::Mouse { over, at: (-1.0, -1.0), held: None }, 99.0);
+                    let keep = g.xf;
+                    g.clip(0.0, UNDER + room.h + stage::UNDER, W, high, |g| { g.set(shift(0.0, room.h + stage::UNDER) * keep); p.page(g, page, &f, dawn.as_ref(), (&all, &list, None)); });
+                } else { g.clip(0.0, 0.0, W, high, |g| { p.page(g, page, &f, dawn.as_ref(), (&all, &list, None)); }); }
                 g.dc.EndDraw(None, None)?;
             }
-            crate::shot::save(&g, out, w, h, &format!("{dir}/set-{}-{page}.bmp", if he { "he" } else { "en" }))?;
+            crate::shot::save(&g, out, w, h, &format!("{dir}/set-{}-{page}{}.bmp", if he { "he" } else { "en" }, if n > 0 { format!("-{n}") } else { String::new() }))?;
+            }
         }
     }
     Ok(())
