@@ -6,6 +6,7 @@ use crate::win;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Instant;
 use noon::dates::Date;
 use noon::editor::Spot;
 use noon::layout::{self, Desk, Element, Frame, Kind, Rect};
@@ -169,6 +170,7 @@ impl Painter {
             if let Some(f) = &self.front { self.picture(f) }
             self.text(true);
             self.g.dc.EndDraw(None, None)?;
+            self.g.dev.gpu.drew.set(Some(Instant::now()));
             self.g.dc.SetTarget(None);
         }
         Ok((t, w, h))
@@ -611,6 +613,7 @@ impl Moving {
             self.p.g.set(shift(o.x as f32, o.y as f32));
             f(&mut self.p);
             self.p.g.dc = keep;
+            self.p.g.dev.gpu.drew.set(Some(Instant::now()));
             s.EndDraw()
         }
     }

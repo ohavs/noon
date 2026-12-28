@@ -278,7 +278,7 @@ pub struct Prefs {
     big: bool, wide: bool, low: bool, w: f32, h: f32, tall: [f32; PAGES], scroll: f32, goal: f32, all: Vec<Small>, smalls: Option<picture::Smalls>, going: Option<Want>, list: Vec<&'static scene::Scene>, tile: f32, begun: f64, seek: bool,
     /// The city that is being written, and whether it is; where a page of the island was taken, and that it moves now.
     city: Field, typing: bool, /// The name of a preset or a code that is being written, which of them, and how it was when it was done.
-    line: Field, into: Option<Want>, said: String, held: Option<(f32, f32)>, lifted: bool, pace: Option<Pace>, calm: Option<f64>,
+    line: Field, into: Option<Want>, said: String, held: Option<(f32, f32)>, lifted: bool, pace: Option<Pace>,
     /// The picture of the island above the page, which of the page's pictures it is, and how much it and its line take.
     stage: Stage, nth: usize, extra: f32,
     /// How much of the parts of the island is seen in the list.
@@ -339,7 +339,7 @@ impl Prefs {
             IN.with(|v| v.borrow_mut().clear());
             Ok(Self {
                 c, g, s, page, turned: 0.0, tab: page as f32, t0: Instant::now(), last: 0.0, hits: vec![], hover: None, down: None, at: (-1.0, -1.0), knobs: vec![], word: None, dawn: None, own: String::new(), busy: true, dirty: true, shown: None,
-                big: false, wide: big, low: false, w: w as f32 / s, h: h as f32 / s, tall: [212.0, 500.0, 314.0, 330.0, 900.0, 760.0, 440.0, 340.0, 420.0, 290.0, 430.0, 450.0, 430.0, 430.0, 400.0, 480.0, 960.0, 420.0, 470.0, 280.0, 400.0], scroll: 0.0, goal: 0.0, all: vec![], smalls: None, going: None, list: vec![], tile: 0.0, begun: 0.0, seek: true, city: Field::default(), typing: false, line: Field::default(), into: None, said: String::new(), held: None, lifted: false, pace: None, calm: None, stage: Stage::default(), nth: 0, extra: 0.0, fold: 0.0,
+                big: false, wide: big, low: false, w: w as f32 / s, h: h as f32 / s, tall: [212.0, 500.0, 314.0, 330.0, 900.0, 760.0, 440.0, 340.0, 420.0, 290.0, 430.0, 450.0, 430.0, 430.0, 400.0, 480.0, 960.0, 420.0, 470.0, 280.0, 400.0], scroll: 0.0, goal: 0.0, all: vec![], smalls: None, going: None, list: vec![], tile: 0.0, begun: 0.0, seek: true, city: Field::default(), typing: false, line: Field::default(), into: None, said: String::new(), held: None, lifted: false, pace: None, stage: Stage::default(), nth: 0, extra: 0.0, fold: 0.0,
             })
         }
     }
@@ -499,7 +499,6 @@ impl Prefs {
         if self.low { return Ok((out, 0.5)) }
         if self.dirty || self.busy {
             self.paint(f)?;
-            self.calm = Some(self.t0.elapsed().as_secs_f64() + 1.5);
             if let Some(p) = &mut self.pace {
                 let since = p.last.elapsed().as_millis() as u32;
                 if std::mem::take(&mut p.skip) {} else if p.first == 0 { p.first = unsafe { windows::Win32::System::SystemInformation::GetTickCount() }.wrapping_sub(p.at).max(1) } else { p.worst = p.worst.max(since) }
@@ -508,7 +507,6 @@ impl Prefs {
         }
         // Whatever it started has come to rest.
         if !self.busy && let Some(p) = self.pace.take_if(|p| p.first > 0) { slow(format!("{:?}", p.what), p.first, p.worst) }
-        if !self.busy && self.calm.is_some_and(|t| self.t0.elapsed().as_secs_f64() >= t) { self.calm = None; crate::app::log(&format!("page {}", self.page)); self.g.rest() }
         Ok((out, if self.busy { 0.0 } else { 0.5 }))
     }
 

@@ -1238,6 +1238,7 @@ pub fn start() -> Result<()> {
                     again = Some(again.unwrap_or(1.0).min(0.08));
                 }
             }
+            if let Some(a) = crate::gfx::rest() { again = Some(again.unwrap_or(1.0).min(a)) }
             if let Some(ms) = n.took() { if app.frames.len() < 4000 { app.frames.push(ms) } }
             again
         });

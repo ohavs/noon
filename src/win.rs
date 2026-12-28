@@ -254,6 +254,7 @@ impl Canvas {
             paint(g);
             let done = g.dc.EndDraw(None, None);
             g.dc.SetTarget(None);
+            g.dev.gpu.drew.set(Some(Instant::now()));
             done?;
         }
         self.out(&[])
@@ -272,6 +273,7 @@ impl Canvas {
                 done?;
             }
         }
+        g.dev.gpu.drew.set(Some(Instant::now()));
         let all: Vec<RECT> = inside.iter().chain(&edge).map(|b| RECT { left: b[0], top: b[1], right: b[2], bottom: b[3] }).collect();
         self.out(&all)
     }

@@ -1,7 +1,8 @@
 //! Drawing: a thin, immediate layer over Direct2D and DirectWrite. All colour alpha goes through `alpha`, so fading needs no layers.
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
+use std::time::Instant;
 use noon::icons::ICONS;
 use noon::shape::{self, Seg};
 use windows::Win32::Foundation::GENERIC_READ;
@@ -35,10 +36,20 @@ pub fn fade(c: Rgba, a: f32) -> Rgba { [c[0], c[1], c[2], c[3] * a] }
 /// Whether to draw with the graphics card. Its driver brings along a few hundred megabytes of its own into our process, so by default Windows draws for us on the processor.
 pub static CARD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// What draws. Everyone who draws shares one, and it is let go together with the last of them.
-pub struct Gpu { card: bool, pub d3d: ID3D11Device, pub d2d: ID2D1Device, pub factory: ID2D1Factory1, pub name: String }
+pub struct Gpu { card: bool, pub d3d: ID3D11Device, pub d2d: ID2D1Device, pub factory: ID2D1Factory1, pub name: String, /// When something was drawn that nothing was given back for yet.
+    pub drew: Cell<Option<Instant>> }
+thread_local! { static LAST: RefCell<Weak<Gpu>> = const { RefCell::new(Weak::new()) } }
+/// Nothing moved for a moment: the memory that the graphics keep only so that the next picture comes a little sooner goes back to Windows. Returns in how many seconds to ask again.
+pub fn rest() -> Option<f64> {
+    let g = LAST.with(|l| l.borrow().upgrade())?;
+    let left = 1.5 - g.drew.get()?.elapsed().as_secs_f64();
+    if left > 0.0 { return Some(left) }
+    g.drew.set(None);
+    unsafe { if let Ok(d) = g.d3d.cast::<IDXGIDevice3>() { d.Trim() } }
+    None
+}
 impl Gpu {
     pub fn get() -> Result<Rc<Self>> {
-        thread_local! { static LAST: RefCell<Weak<Gpu>> = const { RefCell::new(Weak::new()) } }
         LAST.with(|l| {
             let card = CARD.load(std::sync::atomic::Ordering::Relaxed);
             if let Some(g) = l.borrow().upgrade().filter(|g| g.alive() && g.card == card) { return Ok(g) }
@@ -67,7 +78,7 @@ impl Gpu {
             }
             let factory: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
             let d2d = factory.CreateDevice(&dxgi)?;
-            Ok(Self { card, d3d, d2d, factory, name })
+            Ok(Self { card, d3d, d2d, factory, name, drew: Cell::new(None) })
         }
     }
     pub fn alive(&self) -> bool { unsafe { self.d3d.GetDeviceRemovedReason().is_ok() } }
@@ -453,25 +464,6 @@ impl Gfx {
             if g.blur.is_some() && !g.try_blur().unwrap_or(false) { g.blur = None }
             Ok(g)
         }
-    }
-    /// Nothing moves any more: what is kept only so that the next picture comes a little sooner goes back to Windows. The next one makes it again.
-    pub fn rest(&self) {
-        let say = |what: &str| { let m = crate::services::memory(); crate::app::log(&format!("weigh {what}: {:.1} MB in sight, {:.1} MB in all", m.0 as f32 / 1048576.0, m.1 as f32 / 1048576.0)) };
-        say("before");
-        self.texts.borrow_mut().clear();
-        say("texts");
-        self.icons.borrow_mut().clear();
-        say("icons");
-        unsafe {
-            self.dev.gpu.d2d.ClearResources(0);
-            say("clear");
-            if let Ok(c) = self.dev.gpu.d3d.GetImmediateContext() { c.Flush() }
-            say("flush");
-            if let Ok(d) = self.dev.gpu.d3d.cast::<IDXGIDevice3>() { d.Trim() }
-            say("trim");
-        }
-        crate::services::trim();
-        say("heap");
     }
     /// Blurs one dot off screen and looks at it, so a driver that cannot do it is found out before anything is shown.
     fn try_blur(&mut self) -> Result<bool> {

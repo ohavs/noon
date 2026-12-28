@@ -240,7 +240,7 @@ pub struct Stage {
     /// What was made up for the pictures of this category.
     made: Vec<(&'static str, Data)>,
     key: Option<Key>, now: Option<Cast>, was: Option<Cast>, since: f64, falls: bool,
-    live: Option<Live>, open: bool, last: f64,
+    live: Option<Live>, open: bool, last: f64, soon: bool,
     wids: Vec<ID2D1Bitmap1>, wid: (bool, u32),
     ground: Option<(ID2D1Bitmap1, u32)>,
 }
@@ -252,7 +252,7 @@ pub struct Mouse { pub over: Option<Want>, pub at: (f32, f32), pub held: Option<
 
 impl Stage {
     /// Another category, or another picture of it.
-    pub fn turn(&mut self, whole: bool) { self.key = None; self.falls = true; self.was = None; self.now = None; if whole { self.made.clear(); self.live = None; self.open = false; self.wids.clear() } }
+    pub fn turn(&mut self, whole: bool) { self.key = None; self.falls = true; self.was = None; self.now = None; self.soon = false; if whole { self.made.clear(); self.live = None; self.open = false; self.wids.clear() } }
     pub fn opens(&mut self) { self.open ^= true }
 
     /// Draws what is needed before the window is drawn. Returns whether it goes on by itself.
@@ -267,6 +267,9 @@ impl Stage {
         let k = if song { 134.0 / 298.0 * r.s } else { k };
         let key = Key { name: look.name, he, k, tape: f.set.tape && (page == 6 || song), bars: if page == 6 || song { f.set.bars } else { 0 }, many: f.set.many && page == 6, tiles: if page == 3 { f.set.tiles } else { Default::default() }, order: if page == 3 { f.set.order } else { Default::default() }, writer: if page == 8 { f.writers.first().map(|w| w.0.clone()).unwrap_or_default() } else { String::new() } };
         if self.key.as_ref() != Some(&key) {
+            // The switch that was pressed answers first, and its picture comes right after it.
+            if self.now.is_some() && self.key.as_ref().is_some_and(|o| o.k == key.k) && !std::mem::replace(&mut self.soon, true) { return Ok(true) }
+            self.soon = false;
             let name = if song { "music" } else { look.name };
             if !self.made.iter().any(|m| m.0 == name) { self.made.push((name, shot::sample(g, name, he))) }
             let d = &mut self.made.iter_mut().find(|m| m.0 == name).unwrap().1;
