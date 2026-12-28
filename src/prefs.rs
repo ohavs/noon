@@ -19,7 +19,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::Graphics::Dwm::{DWMWA_BORDER_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
-use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromRect, ScreenToClient};
+use windows::Win32::Graphics::Gdi::{ClientToScreen, MONITOR_DEFAULTTONEAREST, MonitorFromRect, ScreenToClient};
 use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForSystem, GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -108,6 +108,22 @@ unsafe fn edge(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 let (x, y) = here();
                 note(In::Move(x, y));
                 LRESULT(0)
+            }
+            // It asks where that button is, to put them below it and not over the other buttons.
+            WM_GETTITLEBARINFOEX if !plain => {
+                let r = usual();
+                let p = lp.0 as *mut TITLEBARINFOEX;
+                if !p.is_null() {
+                    let mut at = POINT::default();
+                    let _ = ClientToScreen(h, &mut at);
+                    LAY.with(|l| {
+                        let [x, y, w, tall] = l.borrow().large.map(|v| v.round() as i32);
+                        (*p).rgrect[3] = RECT { left: at.x + x, top: at.y + y, right: at.x + x + w, bottom: at.y + y + tall };
+                        (*p).rgstate[3] = 0;
+                        (*p).rcTitleBar.bottom = at.y + l.borrow().strip as i32;
+                    });
+                }
+                r
             }
             WM_NCMOUSELEAVE => { note(In::Leave); usual() }
             WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK if large => { let (x, y) = here(); note(In::Down(x, y)); LRESULT(0) }
