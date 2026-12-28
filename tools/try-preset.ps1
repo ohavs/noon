@@ -23,7 +23,7 @@ Settings 'presets'; Shot 'k-empty'; if (Test-Path "$data\presets.txt") { $bad +=
 Pref 444 168; Say 'home'; Shot 'k-name'; Keys 0x0D; Start-Sleep -Milliseconds 500; Shot 'k-one'
 if ((Kept 'home').Count -lt 60 -or !(Has 'preset 1')) { $bad += 'the first one was not kept' }
 # Other settings: the page says so, and they become a second one.
-Page 'island'; Pref 275 150; Page 'tally'; Pref 63 122; if (!(Has 'rest hidden' 'water on')) { $bad += 'the settings did not change' }
+Page 'island'; Pref 275 150; Page 'tally'; Pref 63 122; Point $mid 700; Start-Sleep 4; if (!(Has 'rest hidden' 'water on')) { $bad += 'the settings did not change' }
 Page 'presets'; Shot 'k-changed'; Pref 275 206; Say 'work'; Keys 0x0D; Start-Sleep -Milliseconds 500; Shot 'k-two'
 if ((Kept 'work') -notcontains 'rest hidden' -or (Kept 'home') -notcontains 'rest line' -or !(Has 'preset 2')) { $bad += 'the second one is wrong' }
 # A press moves.

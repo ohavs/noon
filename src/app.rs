@@ -25,6 +25,7 @@ use crate::game::{self, Watch};
 use crate::picture::{self, Cut, Ready};
 use crate::{services, setup, shot, update};
 use std::path::PathBuf;
+use std::sync::{Condvar, Mutex};
 use noon::tone::Tone;
 use noon::dates::Date;
 use noon::layout::Desk;
@@ -61,6 +62,23 @@ fn tell(s: &str) { unsafe { MessageBoxW(None, &HSTRING::from(s), w!("Noon"), MB_
 /// While another program has the file open Windows does not let it be replaced, only written to.
 pub fn put(p: &std::path::Path, b: &[u8]) { let t = p.with_extension("new"); if std::fs::write(&t, b).is_ok() && std::fs::rename(&t, p).is_err() && std::fs::write(p, b).is_ok() { let _ = std::fs::remove_file(&t); } }
 pub fn keep(name: &str, text: &str) { put(&folder().join(name), text.as_bytes()) }
+/// The settings that wait to be written, and whether somebody is writing: a press is not to wait for a disk that is busy.
+static LATER: (Mutex<(Option<String>, bool)>, Condvar) = (Mutex::new((None, false)), Condvar::new());
+fn later(text: String) {
+    let Ok(mut l) = LATER.0.lock() else { return };
+    l.0 = Some(text);
+    if std::mem::replace(&mut l.1, true) { return }
+    drop(l);
+    let write = || loop {
+        let Ok(mut l) = LATER.0.lock() else { return };
+        let Some(text) = l.0.take() else { l.1 = false; LATER.1.notify_all(); return };
+        drop(l);
+        keep("settings.txt", &text);
+    };
+    if std::thread::Builder::new().name("settings".into()).stack_size(128 << 10).spawn(write).is_err() { write() }
+}
+/// Until all of it is on the disk, before somebody else reads it or this ends.
+fn written() { if let Ok(l) = LATER.0.lock() { let _ = LATER.1.wait_timeout_while(l, std::time::Duration::from_secs(3), |l| l.1); } }
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct Settings { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub click: bool, pub volume: bool, pub lang: bool, pub caps: bool, pub num: bool, pub power: bool, pub song: bool, pub stay: u8, pub game: bool, pub desk: bool, pub pic: Pic, pub last: &'static str, pub follow: bool, pub motion: bool, pub auto: bool, pub card: bool, pub large: bool, pub sight: u8,
@@ -228,7 +246,7 @@ impl Settings {
             ("preset", &preset), ("preset-desk", on(self.preset_desk)), ("preset-key", on(self.preset_key)),
         ].iter().map(|(k, v)| format!("{k} {v}\n")).collect()
     }
-    fn write(&self) { keep("settings.txt", &self.text()) }
+    fn write(&self) { later(self.text()) }
     fn manner(&self) -> Manner { Manner { rtl: self.rtl, pill: self.pill, tuck: self.tuck, by_click: self.click, volume: self.volume, lang: self.lang, caps: self.caps, num: self.num, power: self.power, song: self.song, stay: [0.65, 1.0, 1.9][self.stay as usize], toasts: self.toasts, veil: self.veil, blue: self.blue, light: self.light, mic: self.mic, uses: self.uses, look: self.bars, tape: self.tape, many: self.many, alone: self.alone, wheels: self.wheels, pages: PAGES.iter().chain([&Page::Find]).filter(|p| self.there(**p)).fold(0, |n, p| n | 1 << *p as u32), tools: [self.shelf, self.clips, self.mixer], list: self.list, phone: self.shelf && self.phone, task_key: self.todo_key, keys: [self.hue_key, self.notes && self.note_key, self.prompt && self.prompt_key, false], order: self.order, tiles: self.tiles, home: self.home, screens: self.screens, around: false } }
     /// The switch of a page that can be left out.
     /// Whether a page is wanted at all.
@@ -584,7 +602,7 @@ impl App {
         let round = |b: usize| b / 104_857 * 104_857;
         Facts { sets: self.shown.clone(), screens: self.seen.iter().map(|s| (s.id, s.name.0.clone(), s.name.1.clone())).collect(), there: if self.aimed == 0 { Some(self.set.pic).filter(|_| self.set.desk) } else { self.sides.pic(self.aimed) }, aimed: self.aimed, coming: self.sides.busy(), every: self.set.desk && self.seen.iter().all(|s| s.id == 0 || self.sides.pic(s.id) == Some(self.set.pic)), spent: tally::any(), sure: n.now() < self.sure, saved: n.now() < self.saved, counted: !n.d.kit.used.usage.days.is_empty(), cells: std::array::from_fn(|i| self.wall.board.get(noon::widget::KINDS[i]).on), deep: if self.set.follow { self.deep() } else { None }, set: self.set, soon: if self.set.pic == Pic::Own { (self.making.is_some() || self.job.is_some()) as u8 } else if self.retry.is_some() { 2 } else { self.job.is_some() as u8 }, startup: self.here.as_ref().map(|_| setup::starts_with_windows()), updates: self.ask.is_some(), ready: n.d.update.clone(), rest: self.rest.map(|r| round(r.1)), free: n.free, mic_free: n.mic_free, clips_free: n.clips_free, task_free: n.task_free, keys_free: n.keys_free, why: self.why,
             cals: { let d = &n.d.kit.diary; d.keys.iter().enumerate().map(|(i, k)| { let c = d.book.cals.iter().find(|c| c.key == *k); (c.map_or(String::new(), |c| c.name.clone()), crate::view::day::COLOURS[i % 6], c.map_or(0, |c| c.ok), c.is_some_and(|c| c.failed)) }).collect() },
-            place: n.d.kit.diary.place.as_ref().map(|p| p.name.clone()), dim: self.day.dim(), places: self.day.places.as_ref().map(|l| l.iter().map(|p| (p.name.clone(), p.area.clone())).collect()), searching: self.day.searching(), access: crate::ears::ACCESS.load(std::sync::atomic::Ordering::Relaxed), writers: self.writers.iter().map(|w| (w.1.clone(), n.choice.lets(&w.0))).collect(), games: self.games.clone(), now: round(services::memory().1) }
+            place: n.d.kit.diary.place.as_ref().map(|p| p.name.clone()), dim: self.day.dim(), places: self.day.places.as_ref().map(|l| l.iter().map(|p| (p.name.clone(), p.area.clone())).collect()), searching: self.day.searching(), access: crate::ears::ACCESS.load(std::sync::atomic::Ordering::Relaxed), writers: self.writers.iter().map(|w| (w.1.clone(), n.choice.lets(&w.0))).collect(), games: self.games.clone(), now: if self.prefs.as_ref().is_some_and(|p| p.page() == 20) { round(services::memory().1) } else { 0 } }
     }
     /// Asks aside which programs send messages: Windows takes a while to tell their names.
     fn writers(&mut self) {
@@ -1041,6 +1059,7 @@ pub fn start() -> Result<()> {
     if a.get(1).is_some_and(|k| k == "--find") { crate::scout::work(); return Ok(()) }
     // The user's own pictures are backgrounds like all others, so they have to be known before anything else is read.
     own::gather();
+    written();
     let set = Settings::read(&std::fs::read_to_string(folder().join("settings.txt")).unwrap_or_default());
     let timer = has("--timer").and_then(|i| game::timer_read(get(i + 1)));
     // Game mode needs nothing of what follows.
@@ -1249,6 +1268,7 @@ pub fn start() -> Result<()> {
     app.shots.rescue(&mut n);
     (app.prefs, app.easel, app.layer, app.sides) = (None, None, None, Sides::default());
     if r.is_ok() && !app.leaving && let Some(h) = &app.here { h.settled() }
+    written();
     log("stop");
     r
 }

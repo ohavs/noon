@@ -44,6 +44,8 @@ Start-Sleep 26; Note 'Resting afterwards' (Mem $run.Id)
 $cpu = (Get-Process -Id $run.Id).CPU; Start-Sleep 30; Note 'Processor at rest' ('{0:N2}% of one core' -f (((Get-Process -Id $run.Id).CPU - $cpu) / 30 * 100))
 
 # In the settings: a word about a rest shows what it looks like; then all of it goes.
+# The other window is always in front, so it goes aside.
+[U]::MoveWindow([U]::FindWindow([NullString]::Value, 'Board'), -90, 460, 656, 399, $true) | Out-Null
 Start-Process $noon; Start-Sleep 3; Page 'used'; Shot 'q-page'; Pref 170 178; Start-Sleep 1; Shot 'q-tired'
 if (!(Select-String '^rest-after \d+$' "$data\settings.txt" -Quiet)) { $bad += 'the word about a rest was not chosen' }
 Start-Sleep 6; Pref 90 234; Start-Sleep 1; Shot 'q-gone'; if ((Seconds) -gt 20) { $bad += 'what was counted is still there' }
