@@ -29,22 +29,22 @@ pub fn sample(g: &Gfx, view: &str, he: bool) -> Data {
     Data {
         clock: "10:42".into(), date: "ד׳ 23.12".into(), weekday: "יום רביעי".into(), day: "23".into(), month: "דצמבר 2026".into(), hebrew: "י״ג בטבת".into(),
         battery: Some((82, view == "h_chg")), volume: 0.64, shown_volume: Spring::new(0.64), muted: false, lang: ("English".into(), "עברית".into()), caps: view == "h_caps", num: false, game: true,
-        media: music.then(|| Media { by: String::new(), title: if view == "c_long" { "שם של שיר ארוך במיוחד שממשיך וממשיך ולא נגמר בכלל".into() } else { "אור ראשון".into() }, artist: "להקת הבוקר".into(), pos: if view == "c_stop" { 199.0 } else { 74.0 }, dur: 214.0, playing: view != "c_stop", art: cover.as_ref().and_then(|c| g.bitmap(c).ok()), tint }),
+        media: music.then(|| Media { by: String::new(), title: if view == "c_long" { "שם של שיר ארוך במיוחד שממשיך וממשיך ולא נגמר בכלל".into() } else { if he { "אור ראשון" } else { "First Light" }.into() }, artist: if he { "להקת הבוקר" } else { "The Morning Band" }.into(), pos: if view == "c_stop" { 199.0 } else { 74.0 }, dur: 214.0, playing: view != "c_stop", art: cover.as_ref().and_then(|c| g.bitmap(c).ok()), tint }),
         timer: Timer { total: 1500.0, left: if matches!(view, "line" | "l_music") { 1500.0 } else { 1104.0 }, run: !matches!(view, "line" | "l_music"), mode: 0 }, odo: [Spring::new(1.0), Spring::new(8.0), Spring::new(2.0), Spring::new(4.0)],
         eq: [0.5, 0.9, 0.6, 1.0, 0.4],
         update: matches!(view, "h_update" | "focus").then(|| "0.2.0".into()), note: ("check", "עודכן לגרסה 0.2.0".into()), shots: shots(g, view), way: 0, count: 2.4, done: (true, view == "h_shots"), hover: match view { "y_hour" => Some(Act::Hour(14)), "z_last" => Some(Act::Kind(3)), "y_load_past" => Some(Act::Gauge(3, 27)), _ => None }, down: None, hot: Default::default(),
         // A song in the middle of a loud moment.
         bars: std::array::from_fn(|i| { let p = i as f32 / 33.0; (0.95 - 0.55 * p) * (0.45 + 0.55 * (i as f32 * 1.9).sin().abs()) * if i < 5 { 1.0 } else { 0.8 } }),
         // Those that play, one beside the other. The first has a picture of its own.
-        bands: { let n = match view { "c_two" => 2, "c_row" => 3, "c_four" | "c_long" => 4, _ => 0 }; let some = [("Spotify.exe", "Spotify", "אור ראשון", true), ("Chrome", "Chrome", "איך בונים שולחן מעץ", true), ("Podcasts", "פודקאסט", "פרק 12: לילה בעיר", false), ("vlc.exe", "VLC", "הסרט של החופשה בגליל", false)];
+        bands: { let n = match view { "c_two" => 2, "c_row" => 3, "c_four" | "c_long" => 4, _ => 0 }; let some = [("Spotify.exe", "Spotify", if he { "אור ראשון" } else { "First Light" }, true), ("Chrome", "Chrome", if he { "איך בונים שולחן מעץ" } else { "How to build a table" }, true), ("Podcasts", "פודקאסט", "פרק 12: לילה בעיר", false), ("vlc.exe", "VLC", "הסרט של החופשה בגליל", false)];
             some.iter().take(n).enumerate().map(|(i, b)| view::deck::Band { id: b.0.into(), name: b.1.into(), title: b.2.into(), on: b.3, art: (i == 1).then(|| g.dev.pics.decode(&crate::picture::small("lake"), 64).ok().and_then(|p| g.bitmap(&p).ok())).flatten(), ..Default::default() }).collect() },
         who: 0, tape: matches!(view, "c_tape" | "c_row" | "c_long" | "c_stop" | "c_none"),
-        look: match view { "music_wave" | "r_wave" => 1, "music_dots" | "r_dots" => 2, _ => 0 }, pile: pile(view), sign: None, copied: view == "t_copied", veil: view == "t_veil",
+        look: match view { "music_wave" | "r_wave" => 1, "music_dots" | "r_dots" => 2, _ => 0 }, pile: pile(view, he), sign: None, copied: view == "t_copied", veil: view == "t_veil",
         code: matches!(view, "t_code" | "t_copied").then(|| "482913".into()),
         around: vec![("WH-1000XM5".into(), Kind::Ears, 64), ("MX Master 3S".into(), Kind::Mouse, 91), ("Keys".into(), Kind::Keys, 38)], blue: match view {
-            "b_on" => Some(("האוזניות שלי", Kind::Ears, Some(86), Told::On)), "b_low" => Some(("MX Master 3S", Kind::Mouse, Some(12), Told::Low)), "b_off" => Some(("האוזניות שלי", Kind::Ears, None, Told::Off)), "b_plain" => Some(("Galaxy S24 Ultra של הבית", Kind::Phone, None, Told::On)), _ => None,
+            "b_on" => Some((if he { "האוזניות שלי" } else { "My headphones" }, Kind::Ears, Some(86), Told::On)), "b_low" => Some(("MX Master 3S", Kind::Mouse, Some(12), Told::Low)), "b_off" => Some(("האוזניות שלי", Kind::Ears, None, Told::Off)), "b_plain" => Some(("Galaxy S24 Ultra של הבית", Kind::Phone, None, Told::On)), _ => None,
         }.map(|(name, kind, battery, told)| Blue { name: name.into(), kind, battery, told }),
-        kit: { let mut k = kit(g, view); k.diary = diary(view, he); k.tally = tally(view, he); if view.starts_with("y_") { k.used = used(view, he) } k.mixer = true; k.ask = ask(g, view, he); if view.starts_with("n_") { k.pad = pad(view, he); k.aloud = true } if view.starts_with("p_") { k.read = read(view, he) } if view.starts_with("v_") { k.peek = peek(g, view) } if view.starts_with("u_") { k.tone = view::ask::Tone { now: 0xff9a62, was: noon::hue::Hues(vec![0xff9a62, 0x1d2a36, 0x5fd08a, 0x07080b, 0x8fc3ff, 0xf4e9d8, 0xc2571d]), copied: (view == "u_copied").then_some((0, 99.0)) } } k }, light: Spring::new(0.7), turned: match view { "w_volume" => Some((false, 0.0, 1e6)), "w_light" => Some((true, 0.0, 1e6)), _ => None }, hushed: view == "h_hushed", sample: false,
+        kit: { let mut k = kit(g, view, he); k.diary = diary(view, he); k.tally = tally(view, he); if view.starts_with("y_") { k.used = used(view, he) } k.mixer = true; k.ask = ask(g, view, he); if view.starts_with("n_") { k.pad = pad(view, he); k.aloud = true } if view.starts_with("p_") { k.read = read(view, he) } if view.starts_with("v_") { k.peek = peek(g, view, he) } if view.starts_with("u_") { k.tone = view::ask::Tone { now: 0xff9a62, was: noon::hue::Hues(vec![0xff9a62, 0x1d2a36, 0x5fd08a, 0x07080b, 0x8fc3ff, 0xf4e9d8, 0xc2571d]), copied: (view == "u_copied").then_some((0, 99.0)) } } k }, light: Spring::new(0.7), turned: match view { "w_volume" => Some((false, 0.0, 1e6)), "w_light" => Some((true, 0.0, 1e6)), _ => None }, hushed: view == "h_hushed", sample: false,
         uses: match view { "h_cam" | "l_cam" | "r_cam" | "g_cam" => noon::gear::uses(vec!["Zoom".into()], vec!["Zoom".into()]), "h_using" | "l_using" => noon::gear::uses(vec![], vec!["Discord".into()]), _ => vec![] },
     }
 }
@@ -62,7 +62,7 @@ fn ask(g: &Gfx, view: &str, he: bool) -> view::ask::Ask {
     let app = |i: u16, sub: &str| Row { sign: Sign::Program(i), name: names[i as usize].into(), sub: sub.into(), large: false };
     let file = |p: &str, sub: &str| Row { sign: Sign::File(p.into(), false), name: p.rsplit('\\').next().unwrap().into(), sub: sub.into(), large: false };
     let (q, rows) = match view {
-        "f_word" => (t("מסך", "ch"), vec![app(1, t("תוכנה", "Program")), icon("camera", ORANGE, t("צילום מסך", "Screenshot"), "Noon"), icon("monitor", GREY, t("תצוגה", "Display"), t("הגדרות Windows", "Windows settings")), icon("bluetooth", GREY, t("Bluetooth ומכשירים", "Bluetooth and devices"), t("הגדרות Windows", "Windows settings")), file("D:\\תקציב 2027.xlsx", t("מסמכים", "Documents"))]),
+        "f_word" => (t("מסך", "ch"), vec![app(1, t("תוכנה", "Program")), icon("camera", ORANGE, t("צילום מסך", "Screenshot"), "Noon"), icon("monitor", GREY, t("תצוגה", "Display"), t("הגדרות Windows", "Windows settings")), icon("bluetooth", GREY, t("Bluetooth ומכשירים", "Bluetooth and devices"), t("הגדרות Windows", "Windows settings")), file(t("D:\\תקציב 2027.xlsx", "D:\\Checklist 2027.xlsx"), t("מסמכים", "Documents"))]),
         "f_sum" => (t("15% מ-240", "15% of 240"), vec![Row { large: true, ..icon("calculator", ORANGE, "36", t("Enter מעתיק את התוצאה", "Enter copies it")) }]),
         "f_timer" => ("טיימר 5", vec![icon("timer", ORANGE, "טיימר ל-5 דקות", "Noon"), app(8, "תוכנה")]),
         "f_file" => ("תקציב", vec![file("D:\\תקציב 2027.xlsx", "מסמכים"), file("D:\\תקציב משפחתי.pdf", "הורדות"), Row { sign: Sign::File("D:\\תקציב".into(), true), name: "תקציב".into(), sub: "שולחן העבודה".into(), large: false }]),
@@ -75,17 +75,17 @@ fn ask(g: &Gfx, view: &str, he: bool) -> view::ask::Ask {
     a
 }
 /// The pages that can be left out, with something on them.
-fn kit(g: &Gfx, view: &str) -> view::kit::Kit {
+fn kit(g: &Gfx, view: &str, he: bool) -> view::kit::Kit {
     use noon::copies::{Copies, Kind::*};
     use view::kit::*;
     let mut k = Kit { phone: true, ready: [true; 3], list: view.starts_with("k_list"), time: 100_000, over: view == "k_over", ..Default::default() };
     let small = |id| g.dev.pics.decode(&crate::picture::small(id), 320).ok().and_then(|p| g.bitmap(&p).ok());
-    let files: &[(&str, &str)] = &[("D:\\לוגו סופי.psd", "24 MB"), ("D:\\תקציב 2027.xlsx", "88 KB"), ("D:\\גופנים.zip", "6.2 MB"), ("D:\\שקיעה.jpg", "3.4 MB"), ("D:\\חוזה חתום של הדירה ברחוב האלון.pdf", "1.8 MB"), ("D:\\טיול", "-"), ("E:\\Summer mix.mp3", "8.1 MB"), ("E:\\old.docx", "?"), ("D:\\x.torrent", "12 KB"), ("D:\\setup.exe", "90 MB")];
+    let files: &[(&str, &str)] = &[(if he { "D:\\לוגו סופי.psd" } else { "D:\\Final logo.psd" }, "24 MB"), (if he { "D:\\תקציב 2027.xlsx" } else { "D:\\Budget 2027.xlsx" }, "88 KB"), (if he { "D:\\גופנים.zip" } else { "D:\\Fonts.zip" }, "6.2 MB"), (if he { "D:\\שקיעה.jpg" } else { "D:\\Sunset.jpg" }, "3.4 MB"), ("D:\\חוזה חתום של הדירה ברחוב האלון.pdf", "1.8 MB"), ("D:\\טיול", "-"), ("E:\\Summer mix.mp3", "8.1 MB"), ("E:\\old.docx", "?"), ("D:\\x.torrent", "12 KB"), ("D:\\setup.exe", "90 MB")];
     let n = match view { "k_shelf" | "k_drag" => 3, "k_list" => 4, "k_many" | "k_list_many" => 10, _ => 0 };
     for (p, s) in &files[..n] { k.files.push(Filed { path: p.to_string(), size: Some(s.to_string()), there: *s != "?", dir: *s == "-", art: if p.ends_with("jpg") { small("dune") } else { None } }) }
     if view.starts_with("k_clip") {
         let mut c = Copies::default();
-        let words = ["נפגשים ב-10:30 בלובי, קומה 2", "example.com/plan", "#FF9A62", "", "רחוב האלון 14, דירה 6", "#1D2A36", "https://example.org/trip/2027/long-way-round?from=here&to=there", "תודה על המהירות! אחזור עם תשובה עד מחר בצהריים, ואם יהיה צורך נקבע שיחה קצרה עם כולם בשבוע הבא.", "D:\\תקציב 2027.xlsx\nD:\\a.pdf", "Meeting notes: ship on Tuesday"];
+        let words = [if he { "נפגשים ב-10:30 בלובי, קומה 2" } else { "We meet at 10:30 in the lobby" }, "example.com/plan", "#FF9A62", "", if he { "רחוב האלון 14, דירה 6" } else { "14 Oak Street, flat 6" }, "#1D2A36", "https://example.org/trip/2027/long-way-round?from=here&to=there", if he { "תודה על המהירות! אחזור עם תשובה עד מחר בצהריים, ואם יהיה צורך נקבע שיחה קצרה עם כולם בשבוע הבא." } else { "Thank you for being so quick! I will answer by noon tomorrow, and if need be we talk next week." }, "D:\\תקציב 2027.xlsx\nD:\\a.pdf", "Meeting notes: ship on Tuesday"];
         for (i, w) in words.iter().enumerate().rev() { c.add(match i { 3 => Picture, 8 => Files, _ => noon::copies::kind(w) }, w.to_string(), (0, 0), 100_000 - [40, 250, 730, 1300, 3700, 4000, 7300, 9000, 30_000, 90_000][i]); }
         let id = c.all[4].id;
         c.pin(id);
@@ -97,7 +97,7 @@ fn kit(g: &Gfx, view: &str) -> view::kit::Kit {
     if view.starts_with("k_mix") {
         k.voices = [("Spotify", 0.8, false), ("Google Chrome", 0.45, false), ("Discord", 0.65, true), ("Hades II", 0.3, false)].map(|(n, level, mute)| Voice { key: n.into(), name: n.into(), level, mute }).into();
         if view == "k_mix_none" { k.voices.clear() }
-        k.outs = [("speaker", "רמקולים"), ("headphones", "אוזניות"), ("monitor", "מסך")].iter().enumerate().map(|(i, (icon, n))| Out { id: String::new(), icon, name: n.to_string(), on: i == 1 }).collect();
+        k.outs = [("speaker", if he { "רמקולים" } else { "Speakers" }), ("headphones", if he { "אוזניות" } else { "Headphones" }), ("monitor", if he { "מסך" } else { "Screen" })].iter().enumerate().map(|(i, (icon, n))| Out { id: String::new(), icon, name: n.to_string(), on: i == 1 }).collect();
         if view == "k_mix_long" { for (o, n) in k.outs.iter_mut().zip(["Realtek High Definition Audio", "WH-1000XM4", "NVIDIA HDMI Output"]) { o.name = n.into() } }
     }
     k.many = [k.files.len(), k.clips.len(), k.voices.len()];
@@ -105,11 +105,11 @@ fn kit(g: &Gfx, view: &str) -> view::kit::Kit {
     k
 }
 /// A look into a file of each kind.
-fn peek(g: &Gfx, view: &str) -> view::peek::Peek {
+fn peek(g: &Gfx, view: &str, he: bool) -> view::peek::Peek {
     use noon::peek::{Form, Kind::*};
     use view::peek::{Link, Peek, Side};
     let art = |id: &str| g.dev.pics.decode(&crate::picture::small(id), 1000).ok().and_then(|p| g.bitmap(&p).ok());
-    let name = match view { "v_tall" => "D:\\צילום.png", "v_pdf" => "D:\\חוזה חתום של הדירה ברחוב האלון.pdf", "v_text" => "D:\\סיכום.txt", "v_sound" | "v_play" | "v_fault" => "D:\\הקלטת ראיון.wav", "v_film" => "D:\\Holiday in the north.mp4", "v_zip" => "D:\\גופנים.zip", "v_none" => "D:\\old thing.xyz", "v_there" | "v_net" => "", _ => "D:\\שקיעה בנמל.jpg" };
+    let name = match view { "v_tall" => "D:\\צילום.png", "v_pdf" => "D:\\חוזה חתום של הדירה ברחוב האלון.pdf", "v_text" => "D:\\סיכום.txt", "v_sound" | "v_play" | "v_fault" => "D:\\הקלטת ראיון.wav", "v_film" => "D:\\Holiday in the north.mp4", "v_zip" => "D:\\גופנים.zip", "v_none" => "D:\\old thing.xyz", "v_there" | "v_net" => "", _ => if he { "D:\\שקיעה בנמל.jpg" } else { "D:\\Sunset in the harbour.jpg" } };
     let mut p = Peek { path: name.into(), kind: noon::peek::Kind::of(name, false), known: true, size: 3_565_000, wide: 4032, high: 3024, good: 80, turns: true, phone: true, more: view != "v_tall", ..Default::default() };
     match p.kind {
         Picture => { p.art = art("dune"); p.form = Some(Form::Jpg); p.heavy = Some(1_240_000) }
@@ -205,15 +205,17 @@ fn diary(view: &str, he: bool) -> view::day::Diary {
     d
 }
 /// Messages to show.
-fn pile(view: &str) -> noon::toast::Pile {
+fn pile(view: &str, he: bool) -> noon::toast::Pile {
     let mut p = noon::toast::Pile::default();
     let of: &[(&str, &str, &str)] = match view {
-        "t_long" => &[("WhatsApp", "נועה לוי", "הגעתי מוקדם, אני בבית הקפה למטה. לקחת לך משהו או לחכות שתרד?")],
+        "t_long" if he => &[("WhatsApp", "נועה לוי", "הגעתי מוקדם, אני בבית הקפה למטה. לקחת לך משהו או לחכות שתרד?")],
+        "t_long" => &[("WhatsApp", "Noa Levi", "I am early, in the coffee place downstairs. Shall I take something for you or wait until you come down?")],
         "t_mixed" => &[("Microsoft Teams", "Design review", "Can we move the meeting to 15:30? The room is taken until then and I want everyone there")],
         "t_short" => &[("Telegram", "עומר", "בסדר גמור")],
         "t_many" => &[("WhatsApp", "קבוצת הבניין", "a"), ("WhatsApp", "עומר", "b"), ("WhatsApp", "נועה", "c"), ("WhatsApp", "נועה", "d")],
         "t_veil" => &[("WhatsApp", "נועה", "סוד")],
-        "t_code" | "t_copied" => &[("Outlook", "הבנק שלך", "קוד הכניסה: 482 913")],
+        "t_code" | "t_copied" if he => &[("Outlook", "הבנק שלך", "קוד הכניסה: 482 913")],
+        "t_code" | "t_copied" => &[("Outlook", "Your bank", "Your code: 482 913")],
         _ => &[],
     };
     for (i, (app, title, body)) in of.iter().enumerate() { p.add(noon::toast::Toast { id: i as u32 + 1, app: app.to_string(), key: app.to_string(), title: title.to_string(), body: body.to_string() }, i > 0) }
