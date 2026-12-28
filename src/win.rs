@@ -423,7 +423,8 @@ pub struct Notch {
     feel: HWND, felt: RECT, cut: bool, plain: bool, sharp: bool, how: Manner,
     pub m: Model, pub d: Data, hits: Vec<Hit>, at: (f32, f32), last_move: Option<(f32, f32)>,
     scale: f32, mid: i32, top: i32, t0: Instant, last: f64, minute: (u16, u16), art: Option<Vec<u8>>, pub cover: u64, tint: Rgba, tag: f32, looks: u32, shown: bool,
-    audio: Option<Audio>, orders: Sender<Order>, pub post: Post, news: Receiver<News>, lang: u16, plugged: Option<(u8, bool)>, dirty: bool, front: isize, seen: bool, beat: f64, level: f32, quiet: Option<f64>, gap: Option<f32>,
+    audio: Option<Audio>, orders: Sender<Order>, pub post: Post, news: Receiver<News>, lang: u16, plugged: Option<(u8, bool)>, dirty: bool, front: isize, seen: bool, beat: f64, level: f32, /// Another song was named that did not play yet.
+    newly: bool, quiet: Option<f64>, gap: Option<f32>,
     /// When it came to rest, when to give memory back, and what is known about the card.
     /// The body is another window's for now; the clipboard is listened to; the shortcut for screenshots, and whether it is free; what came back about them.
     /// What listens to Windows, to the music and to the screens, and only when there is a reason to; whose messages stay away; and the programs that wrote just now.
@@ -476,7 +477,7 @@ impl Notch {
         };
         let mut n = Self {
             stage: None, line, line_on: false, on, film: None, dark: false, others: vec![], feel, felt: RECT::default(), cut: false, plain, sharp: false, how, m, d, hits: vec![], at: (0.0, -99.0), last_move: None, scale, mid, top, t0: Instant::now(), last: 0.0, minute: (99, 99), art: None, cover: 0, tint: hex(0x8fb4ff, 1.0), tag: 0.0, looks: 0, shown: true,
-            audio, orders: services::music(post.clone()), post, news, lang: services::keyboard().unwrap_or(0), plugged: battery, dirty: true, front: 0, seen: false, beat: 0.0, level: 0.0, quiet: None, gap: None,
+            audio, orders: services::music(post.clone()), post, news, lang: services::keyboard().unwrap_or(0), plugged: battery, dirty: true, front: 0, seen: false, beat: 0.0, level: 0.0, newly: false, quiet: None, gap: None,
             hears: Ears::default(), sound: None, deaf: 0.0, unseen: 0.0, lights: Light::default(), choice: Default::default(), wrote: vec![], turned: false, pressed: None, waits: false, copied_at: None, songs: 0.0, told: None, bright: None, calm_until: 0.0, key_mic: false, mic_free: true,
             lent: false, ears: false, key: false, free: true, mail: vec![],
             kits: vec![], days: vec![], loads: vec![], finds: vec![], peers: vec![], near: None, again: None, takes: false, strip: false, key_clips: false, clips_free: true, key_task: false, task_free: true, keys: [false; KEYS.len()], secret: false, keys_free: [true; KEYS.len()], esc: false, before: 0,
@@ -1191,7 +1192,10 @@ impl Notch {
                 }
                 News::Music(None) => { self.d.media = None; (self.art, self.cover) = (None, 0); self.quiet = None; self.alive() }
                 News::Music(Some(t)) => {
-                    let (new, music) = (t.new && t.playing, !noon::players::film(&t.by) && self.m.pages().any(|p| p == Page::Music));
+                    // Many players name a song a moment before it plays. It counts as new until it does.
+                    if t.new { self.newly = now > 5.0 }
+                    let (new, music) = (self.newly && t.playing, !noon::players::film(&t.by) && self.m.pages().any(|p| p == Page::Music));
+                    if new { self.newly = false }
                     if t.new { (self.art, self.cover) = (None, 0) }
                     // The picture itself waits as the small file it came in, until there is something to draw it with.
                     if let Some(a) = t.art { self.tint = Pics::new().and_then(|p| p.decode(&a, 96)).map_or(self.tint, |a| a.accent()); self.cover = crate::board::mark(&a); self.art = Some(a) }
@@ -1204,7 +1208,7 @@ impl Notch {
                     self.quiet = if t.playing { None } else if was { Some(now + 12.0) } else { self.quiet };
                     self.alive();
                     // Another song: its page comes by itself for a moment. For a film only the little picture.
-                    if new && self.how.song && now > 5.0 { if music { self.m.come(Page::Music, 3.8 * self.m.stay as f64, now) } else { self.m.peek(3.2, now) } }
+                    if new && self.how.song { if music { self.m.come(Page::Music, 3.8 * self.m.stay as f64, now) } else { self.m.peek(3.2, now) } }
                 }
             }
         }
