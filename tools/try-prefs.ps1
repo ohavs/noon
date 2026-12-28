@@ -58,7 +58,7 @@ Page 'tools'; Pref 60 100; Pref 60 100; Heard 'small, a page of the island'
 Page 'alerts'; Pref 300 130; Pref 300 130; Heard 'small, an alert'
 Page 'desktop'; Pref 270 300; Start-Sleep 5; Heard 'small, a background'; Shot 'prefs-desk'
 # The pencil: the editor, and back.
-Pref 215 237; Start-Sleep 2; Heard 'small, the editor'; Shot 'prefs-editor'; if (!(Wide 'NoonSettings')) { $bad += 'the pencil opened no editor' }; Keys 0x1B; Start-Sleep 2
+Pref 215 237; Start-Sleep 2; Heard 'small, the editor'; Shot 'prefs-editor'; if (!(Wide 'NoonBackgrounds')) { $bad += 'the pencil opened no editor' }; Keys 0x1B; Start-Sleep 2
 if (![U]::IsWindowVisible([U]::FindWindow('NoonSettings', 'Noon'))) { $bad += 'the way back from the editor closed the settings' }
 Keys 0x7A; Start-Sleep 2; Shot 'prefs-large'; if (!(Wide 'NoonSettings')) { $bad += 'F11 did not make it large' }
 # The large one: its list is spread over the height of the screen.

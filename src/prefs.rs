@@ -454,7 +454,8 @@ impl Prefs {
         out.retain(|w| match w {
             Want::Page(p) => { self.go(*p); false }
             Want::Large => { self.turn(); false }
-            Want::Least => { unsafe { let _ = ShowWindow(self.c.hwnd, SW_MINIMIZE); } false }
+            // Nothing of it is seen until the window is back, so there is nothing to time.
+            Want::Least => { self.pace = None; unsafe { let _ = ShowWindow(self.c.hwnd, SW_MINIMIZE); } false }
             Want::City => { (self.typing, self.into, self.dirty) = (true, None, true); false }
             Want::Rename(id) => { if self.into != Some(*w) { self.rename(*id); if let Some(c) = f.sets.all.iter().find(|c| c.id == *id) { self.line.put(&c.name) } } false }
             Want::CodeLine => { if self.into != Some(*w) { if matches!(self.into, Some(Want::Rename(_))) { self.line.clear() } (self.into, self.typing, self.dirty) = (Some(*w), false, true) } false }
