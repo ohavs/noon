@@ -197,8 +197,9 @@ impl Canvas {
             Screen::Composed { swap, back, .. } => unsafe {
                 // Windows wants every hold on the old one gone before it makes the new one.
                 *back = g.dc.CreateBitmap(D2D_SIZE_U { width: 1, height: 1 }, None, 0, &props(D2D1_BITMAP_OPTIONS_TARGET))?;
+                // The picture itself lets go of it only when the graphics have done all they were asked for.
                 g.dc.SetTarget(None);
-                g.dc.Flush(None, None)?;
+                g.dev.gpu.d3d.GetImmediateContext()?.Flush();
                 swap.ResizeBuffers(2, w, h, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT)?;
                 *back = g.dc.CreateBitmapFromDxgiSurface(&swap.GetBuffer::<IDXGISurface>(0)?, Some(&props(D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW)))?;
             },

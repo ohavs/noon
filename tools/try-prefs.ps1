@@ -37,7 +37,7 @@ $top = [int]($a.t + 40); Pull ($mid - 60) $top ($mid - 260) ($top + 90) { Shot '
 $b = Box; Note 'After pulling it by the top' (Say2 $b); if ([Math]::Abs($a.l - 200 - $b.l) -gt 4 -or [Math]::Abs($a.t + 90 - $b.t) -gt 4) { $bad += 'the top does not hold the window' }
 # Two presses there: large, and back to where it was.
 Point ($mid - 260) ($top + 90); Start-Sleep 1; Click; Start-Sleep -Milliseconds 60; Click; Start-Sleep 1; Shot 'prefs-double'; if (![Z]::IsZoomed($win) -or !(Wide 'NoonSettings')) { $bad += 'two presses on the top did not make it large' }
-if (!(Select-String '^large on$' "$data\settings.txt" -Quiet)) { $bad += 'that it is large is not kept' }
+if (!(Select-String '^large on$' "$data\settings.txt" -Quiet -ErrorAction SilentlyContinue)) { $bad += 'that it is large is not kept' }
 Point ($mid - 260) 60; Start-Sleep 1; Click; Start-Sleep -Milliseconds 60; Click; Start-Sleep 1; $c = Box; if ([Z]::IsZoomed($win) -or (Say2 $c) -ne (Say2 $b)) { $bad += "two presses more did not bring it back: $(Say2 $c)" }
 # Large, and pulled down by its top: small again, under the mouse.
 Point ($mid - 260) ($top + 90); Start-Sleep 1; Click; Start-Sleep -Milliseconds 60; Click; Start-Sleep 1; Pull $mid 50 ($mid - 100) 330; $c = Box; Note 'Pulled out of large' (Say2 $c); if ([Z]::IsZoomed($win) -or ($c.r - $c.l) -ne ($a.r - $a.l) -or $c.l -gt $mid - 100 -or $c.r -lt $mid - 100) { $bad += 'pulling it down from large did not work' }

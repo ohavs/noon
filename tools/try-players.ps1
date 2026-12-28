@@ -52,6 +52,13 @@ foreach ($p in $play.Values) { if (!$p.HasExited) { $p.Kill() } }; Start-Sleep 1
 Point $mid 900; Start-Sleep 28; Note 'Resting afterwards' (Mem $run.Id)
 $run.Refresh(); $c = $run.TotalProcessorTime; Start-Sleep 5; $run.Refresh(); Note 'Processor at rest' ('{0:N2}% of one core' -f (($run.TotalProcessorTime - $c).TotalSeconds / 5 * 100))
 if ($run.HasExited) { $bad += "it ended by itself, code $($run.ExitCode)" } else { [U]::PostMessage([U]::FindWindow('Noon', 'Noon input'), 0x10, 0, 0) | Out-Null; if (!$run.WaitForExit(5000)) { $bad += 'it did not close' } }
+# A new song brings its page by itself for a moment. A click elsewhere does not send it away, and it goes by itself.
+(Get-Content "$data\settings.txt") -replace '^song off$', 'song on' | Set-Content "$data\settings.txt"
+Point 300 900; $run = Start-Process $noon '--startup' -PassThru; Start-Sleep 9
+Begin 'Third' 'A new song' "$Out\cold.png"; Await 'The page of a new song after' 25 { Dark $mid 200 }; $t = [Diagnostics.Stopwatch]::StartNew(); Start-Sleep -Milliseconds 900; Shot 'm-song'
+Click; Start-Sleep -Milliseconds 700; if (!(Dark $mid 200)) { $bad += 'a click elsewhere sent the new song away' }
+while ((Dark $mid 200) -and $t.ElapsedMilliseconds -lt 9000) { Start-Sleep -Milliseconds 25 }; Note 'It stayed for' "$($t.ElapsedMilliseconds) ms"; if ($t.ElapsedMilliseconds -gt 6500) { $bad += 'the page of the new song stayed too long' }; if ($t.ElapsedMilliseconds -lt 2800) { $bad += 'the page of the new song was gone too soon' }
+$play['Third'].Kill(); [U]::PostMessage([U]::FindWindow('Noon', 'Noon input'), 0x10, 0, 0) | Out-Null; if (!$run.WaitForExit(5000)) { $bad += 'it did not close after the song' }
 Get-Content "$data\log.txt" -Encoding UTF8 -ErrorAction SilentlyContinue | Tee-Object "$Out/players-log.txt"
 Remove-Item "$Out\warm.png", "$Out\cold.png", "$Out\play-*.txt" -ErrorAction SilentlyContinue
 if ($bad) { "FAILED: $($bad -join '; ')"; exit 1 } else { 'All good.' }
