@@ -35,6 +35,16 @@ struct Lay { hits: Vec<[f32; 4]>, strip: f32, large: [f32; 4], least: (i32, i32)
 thread_local! { static IN: RefCell<Vec<In>> = const { RefCell::new(Vec::new()) }; static LAY: RefCell<Lay> = RefCell::new(Lay::default()) }
 fn inside(b: &[f32; 4], x: f32, y: f32) -> bool { x >= b[0] && x < b[0] + b[2] && y >= b[1] && y < b[1] + b[3] }
 const HELD: usize = 9;
+/// The mouse left what is an edge to Windows, or what is not. That may be told only after it is on a button on the other side already.
+fn gone(h: HWND) -> In {
+    let mut p = POINT::default();
+    unsafe {
+        if GetCursorPos(&mut p).is_err() || WindowFromPoint(p) != h { return In::Leave }
+        let _ = ScreenToClient(h, &mut p);
+    }
+    let (x, y) = (p.x as f32, p.y as f32);
+    if LAY.with(|l| { let l = l.borrow(); inside(&l.large, x, y) || l.hits.iter().any(|b| inside(b, x, y)) }) { In::Move(x, y) } else { In::Leave }
+}
 unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let note = |i| IN.with(|v| v.borrow_mut().push(i));
     let (x, y) = ((lp.0 & 0xffff) as i16 as f32, ((lp.0 >> 16) & 0xffff) as i16 as f32);
@@ -44,7 +54,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             unsafe { let _ = TrackMouseEvent(&mut t); }
             note(In::Move(x, y))
         }
-        windows::Win32::UI::Controls::WM_MOUSELEAVE => note(In::Leave),
+        windows::Win32::UI::Controls::WM_MOUSELEAVE => note(gone(h)),
         WM_LBUTTONDOWN => note(In::Down(x, y)),
         WM_LBUTTONUP => note(In::Up(unsafe { GetMessageTime() } as u32)),
         WM_MOUSEWHEEL => note(In::Wheel((wp.0 >> 16) as i16 as f32 / 120.0)),
@@ -126,7 +136,7 @@ unsafe fn edge(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 }
                 r
             }
-            WM_NCMOUSELEAVE => { note(In::Leave); usual() }
+            WM_NCMOUSELEAVE => { note(gone(h)); usual() }
             WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK if large => { let (x, y) = here(); note(In::Down(x, y)); LRESULT(0) }
             WM_NCLBUTTONUP if large => { note(In::Up(GetMessageTime() as u32)); LRESULT(0) }
             // A press where there is nothing: what was being written ends.

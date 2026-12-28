@@ -32,7 +32,7 @@ if (!(Dark $mid 1)) { $bad += 'the line is gone beside an ordinary window' }
 $pad.Kill(); Start-Sleep 1
 Start-Process $noon; Start-Sleep 3; Shot '4-settings'
 if (!(Dark $mid 1)) { $bad += 'the line is gone while the settings are open' }
-Page 'island'; Spot 275 250; Start-Sleep 1; Shot '4-island'; Spot 275 74; Start-Sleep 1; Shot '4-island-open'; Note 'Settings open, with the picture of the island' (Mem $run.Id)
+Page 'island'; Spot 275 250; Start-Sleep 1; Shot '4-island'; Spot 275 74; Start-Sleep 1; Shot '4-island-open'; $r = Frame; if (!(Dark ($r.l + 283) ($r.t + 229))) { $bad += 'the island in the settings did not open when it was pointed at' }; Note 'Settings open, with the picture of the island' (Mem $run.Id)
 # Turning an alert off and on shows it on the island.
 Page 'alerts'; Pref 75 256; Pref 75 256; Shot '4-alerts'
 if (!(Dark $mid 6)) { $bad += 'turning an alert on did not show it' }
