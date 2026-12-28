@@ -408,6 +408,7 @@ impl App {
     fn easel(&mut self, n: &mut Notch, now: f64) -> Option<f64> {
         let e = self.easel.as_mut()?;
         let (asks, again) = match e.run() { Ok(r) => r, Err(e) => { log(&format!("backgrounds: {e:?}")); if self.easel.as_ref().is_some_and(Easel::edited) { self.commit(now) } self.easel = None; return None } };
+        let asked = !asks.is_empty();
         // The desktop may still be waiting for the same photo.
         if e.came() && self.retry.is_some() { self.layer(now) }
         for a in asks {
@@ -441,7 +442,8 @@ impl App {
         let there = side.map_or(self.set.desk, |p| p.is_some());
         let e = self.easel.as_mut()?;
         e.tell(if there && now.any().id == e.state().scene.id { if self.job.is_some() || self.retry.is_some() { Shown::Soon } else { Shown::Yes } } else { Shown::No });
-        Some(again)
+        // What was asked for is seen at once.
+        Some(if asked { 0.0 } else { again })
     }
     /// Puts the clock into Windows' own wallpaper, when that is wanted, and again whenever Windows shows another one.
     fn into(&mut self, now: f64) {
