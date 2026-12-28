@@ -32,18 +32,19 @@ if (!(Dark $mid 1)) { $bad += 'the line is gone beside an ordinary window' }
 $pad.Kill(); Start-Sleep 1
 Start-Process $noon; Start-Sleep 3; Shot '4-settings'
 if (!(Dark $mid 1)) { $bad += 'the line is gone while the settings are open' }
-Page 'island'; Spot 275 250; Start-Sleep 1; Shot '4-island'; Spot 275 74; Start-Sleep 1; Shot '4-island-open'; $r = Frame; if (!(Dark ($r.l + 283) ($r.t + 229))) { $bad += 'the island in the settings did not open when it was pointed at' }; Note 'Settings open, with the picture of the island' (Mem $run.Id)
+Page 'island'; Spot 275 250; Start-Sleep 1; Shot '4-island'; Spot 275 74; Start-Sleep 1; Shot '4-island-open'; $r = Frame; if (!(Dark ($r.l + 283) ($r.t + 229))) { $bad += 'the island in the settings did not open when it was pointed at' }; Note 'Settings open, with the picture of the island' (Mem $run.Id); Start-Sleep 3; Note 'The same, once still' (Mem $run.Id)
 # Turning an alert off and on shows it on the island.
 Page 'alerts'; Pref 75 256; Pref 75 256; Shot '4-alerts'
 if (!(Dark $mid 6)) { $bad += 'turning an alert on did not show it' }
 Start-Sleep 3
 Page 'pages'; Shot '4-pages'; Page 'day'; Shot '4-day'; Page 'todo'; Shot '4-todo'; Page 'messages'; Shot '4-messages'; Page 'shots'; Shot '4-shots'
-foreach ($n in 'general', 'music', 'files', 'tools', 'notes', 'search', 'used', 'tally') { Page $n; Shot "4-$n" }; Note 'Settings open, after the pictures of all pages' (Mem $run.Id); $c = [U]::Busy($run, 4); Note 'Processor with the settings open' ('{0:N2}% of one core' -f $c); if ($c -gt 3) { $bad += "the settings take $c% while nobody does anything" }
+foreach ($n in 'general', 'music', 'files', 'tools', 'notes', 'search', 'used', 'tally') { Page $n; Shot "4-$n" }; Note 'Settings open, after the pictures of all pages' (Mem $run.Id); Start-Sleep 3; Note 'The same, once still' (Mem $run.Id); $c = [U]::Busy($run, 4); Note 'Processor with the settings open' ('{0:N2}% of one core' -f $c); if ($c -gt 3) { $bad += "the settings take $c% while nobody does anything" }
 # Only backgrounds: Windows' own first, the place for a new one, then ours. One press puts it on the desktop.
 Page 'desktop'; Pref 445 162; Start-Sleep 2; Shot '4-own'; if (!(Chosen 'own')) { $bad += 'one press did not choose the picture of Windows' }
 Pref 105 162; Start-Sleep 2; Shot '4-ours'; if (!(Chosen 'dawn')) { $bad += 'one press did not choose a background' }
 Page 'widgets'; Shot '4-widgets'; Page 'game'; Shot '4-game'; Page 'about'; Shot '4-about'
 Note 'Settings open' (Mem $run.Id)
+Start-Sleep 3; Note 'The same, once still' (Mem $run.Id); Select-String 'weigh|page ' "$env:LOCALAPPDATA\Noon\log.txt" | ForEach-Object Line
 # As large as the screen.
 Page 'desktop'; Keys 0x7A; Start-Sleep 2; Shot '4-large'; Note 'Settings, as large as the screen' (Mem $run.Id)
 Point 700 700; foreach ($i in 0..24) { [U]::mouse_event(0x800, 0, 0, [uint32]4294967056, 0); Start-Sleep -Milliseconds 60 }; Start-Sleep 1; Shot '4-last'; Note 'Settings, after all backgrounds went by' (Mem $run.Id)

@@ -454,6 +454,25 @@ impl Gfx {
             Ok(g)
         }
     }
+    /// Nothing moves any more: what is kept only so that the next picture comes a little sooner goes back to Windows. The next one makes it again.
+    pub fn rest(&self) {
+        let say = |what: &str| { let m = crate::services::memory(); crate::app::log(&format!("weigh {what}: {:.1} MB in sight, {:.1} MB in all", m.0 as f32 / 1048576.0, m.1 as f32 / 1048576.0)) };
+        say("before");
+        self.texts.borrow_mut().clear();
+        say("texts");
+        self.icons.borrow_mut().clear();
+        say("icons");
+        unsafe {
+            self.dev.gpu.d2d.ClearResources(0);
+            say("clear");
+            if let Ok(c) = self.dev.gpu.d3d.GetImmediateContext() { c.Flush() }
+            say("flush");
+            if let Ok(d) = self.dev.gpu.d3d.cast::<IDXGIDevice3>() { d.Trim() }
+            say("trim");
+        }
+        crate::services::trim();
+        say("heap");
+    }
     /// Blurs one dot off screen and looks at it, so a driver that cannot do it is found out before anything is shown.
     fn try_blur(&mut self) -> Result<bool> {
         let t = self.target(64, 64)?;
