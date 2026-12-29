@@ -26,7 +26,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, Result, w};
 
 #[derive(Clone, Copy)]
-enum In { Move(f32, f32), Leave, Down(f32, f32), Up, Wheel(f32), Key(u16), Char(u16), Close, Paint }
+enum In { Move(f32, f32), Leave, Down(f32, f32), Up, Wheel(f32), /// With Ctrl, with Shift: as they were when it was pressed.
+    Key(u16, bool, bool), Char(u16), Close, Paint }
 thread_local! { static IN: RefCell<Vec<In>> = const { RefCell::new(Vec::new()) } }
 unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let note = |i| IN.with(|v| v.borrow_mut().push(i));
@@ -42,7 +43,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             WM_LBUTTONDOWN => { SetCapture(h); note(In::Down(x, y)) }
             WM_LBUTTONUP => { let _ = ReleaseCapture(); note(In::Up) }
             WM_MOUSEWHEEL => note(In::Wheel((wp.0 >> 16) as i16 as f32 / 120.0)),
-            WM_KEYDOWN => note(In::Key(wp.0 as u16)),
+            WM_KEYDOWN => note(In::Key(wp.0 as u16, GetKeyState(VK_CONTROL.0 as i32) < 0, GetKeyState(VK_SHIFT.0 as i32) < 0)),
             WM_CHAR => note(In::Char(wp.0 as u16)),
             WM_CLOSE => note(In::Close),
             WM_SETFOCUS | WM_KILLFOCUS | WM_DISPLAYCHANGE => note(In::Paint),
@@ -530,7 +531,7 @@ impl Easel {
                     if let Some(e) = self.st.doc.get_mut(id) { if fresh { e.text.clear() } if e.text.chars().count() < LONG { e.text.push(ch) } }
                     self.moved(false);
                 },
-                In::Key(k) => self.key(VIRTUAL_KEY(k)),
+                In::Key(k, ctrl, shift) => self.key(VIRTUAL_KEY(k), ctrl, shift),
                 In::Close => self.leave(),
                 In::Paint => self.dirty = true,
             }
@@ -676,16 +677,15 @@ impl Easel {
             _ => {}
         }
     }
-    fn key(&mut self, k: VIRTUAL_KEY) {
-        let held = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) } < 0;
+    fn key(&mut self, k: VIRTUAL_KEY, ctrl: bool, shift: bool) {
         match k {
             VK_ESCAPE if self.typing => (self.typing, self.dirty) = (false, true),
             VK_ESCAPE => self.act(if self.asking.is_some() { Act::Stay } else { Act::Back }),
             VK_RETURN if self.asking.is_some() => self.act(Act::Yes),
             _ if self.asking.is_some() => {}
             VK_RETURN if self.typing => (self.typing, self.dirty) = (false, true),
-            VK_S if held(VK_CONTROL) => self.act(Act::Save),
-            VK_Z if held(VK_CONTROL) => { self.typing = false; self.act(Act::Undo) }
+            VK_S if ctrl => self.act(Act::Save),
+            VK_Z if ctrl => { self.typing = false; self.act(Act::Undo) }
             VK_BACK if self.typing => {
                 if self.past.last() != Some(&self.st) { self.mark() }
                 let (id, fresh) = (self.ed.sel, std::mem::take(&mut self.fresh));
@@ -696,7 +696,7 @@ impl Easel {
             VK_DELETE if !self.typing && self.raw.is_some() => { self.mark(); self.ed.remove(&mut self.st.doc); self.moved(false) }
             VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN if !self.typing && self.raw.is_some() => {
                 self.mark();
-                let step = if held(VK_SHIFT) { 10.0 } else { 1.0 };
+                let step = if shift { 10.0 } else { 1.0 };
                 let (dx, dy) = match k { VK_LEFT => (-step, 0.0), VK_RIGHT => (step, 0.0), VK_UP => (0.0, -step), _ => (0.0, step) };
                 self.ed.nudge(&mut self.st.doc, &self.plan.frame, &self.spots, dx, dy);
                 self.after();

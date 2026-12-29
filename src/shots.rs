@@ -70,7 +70,8 @@ impl Shots {
         if !s.ready { self.asked = Some(s.id); return }
         match Retouch::open(s, set.rtl, plain, set.pill, n.m.calm, n.body(), n.stand()) {
             // From the page of the copies as well: when it is done the island shows the picture.
-            Ok(mut e) => { if n.m.view != View::Hud(Hud::Shot) { let now = n.now(); n.m.hud(Hud::Shot, now); e.back(n.body()) } self.edit = Some(e); n.lend(true) } Err(e) => log(&format!("drawing on a screenshot: {e:?}")),
+            Ok(mut e) => { if n.m.view != View::Hud(Hud::Shot) { let now = n.now(); n.m.hud(Hud::Shot, now); e.back(n.body()) } self.edit = Some(e); n.lend(true) }
+            Err(e) => log(&format!("drawing on a screenshot: {e:?}")),
         }
     }
     /// Lets the windows work and takes in what came back from the side. Returns when to ask again.
@@ -105,7 +106,9 @@ impl Shots {
                     n.lend(false);
                     // It is among the copies anyway.
                     if let Some((id, true)) = self.guest.take() { n.d.shots.retain(|s| { if s.id == id { let _ = std::fs::remove_file(&s.file); } s.id != id }); n.lay(); n.m.close(now) }
-                    if let Err(e) = n.at_once() { log(&format!("island: {e:?}")) } self.edit = None; n.tidy()
+                    if let Err(e) = n.at_once() { log(&format!("island: {e:?}")) }
+                    self.edit = None;
+                    n.tidy()
                 }
                 Err(e) => { log(&format!("drawing on a screenshot: {e:?}")); self.rescue(n) }
             }

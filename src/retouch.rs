@@ -17,7 +17,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, Result, w};
 
 #[derive(Clone, Copy)]
-enum In { Move(f32, f32), Leave, Down(f32, f32), Up, Key(u16), Char(u16), Front(bool), Close, Paint }
+enum In { Move(f32, f32), Leave, Down(f32, f32), Up, /// With Ctrl, with Shift: as they were when it was pressed. A moment later a quick hand has let them go.
+    Key(u16, bool, bool), Char(u16), Front(bool), Close, Paint }
 thread_local! { static IN: RefCell<Vec<In>> = const { RefCell::new(Vec::new()) } }
 unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let note = |i| IN.with(|v| v.borrow_mut().push(i));
@@ -32,7 +33,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             windows::Win32::UI::Controls::WM_MOUSELEAVE => note(In::Leave),
             WM_LBUTTONDOWN => { SetCapture(h); note(In::Down(x, y)) }
             WM_LBUTTONUP => { let _ = ReleaseCapture(); note(In::Up) }
-            WM_KEYDOWN => note(In::Key(wp.0 as u16)),
+            WM_KEYDOWN => note(In::Key(wp.0 as u16, GetKeyState(VK_CONTROL.0 as i32) < 0, GetKeyState(VK_SHIFT.0 as i32) < 0)),
             WM_CHAR => note(In::Char(wp.0 as u16)),
             WM_ACTIVATE => { note(In::Front(wp.0 & 0xffff != 0)); return DefWindowProcW(h, m, wp, lp) }
             WM_CLOSE => note(In::Close),
@@ -224,7 +225,7 @@ impl Retouch {
                 if let (Some(s), Some((_, m))) = (s.filter(|s| !s.is_control()), &mut self.typing) && m.text.chars().count() < 200 { m.text.push(s) }
                 self.typed();
             },
-            In::Key(k) => self.key(VIRTUAL_KEY(k), key(VK_CONTROL), key(VK_SHIFT)),
+            In::Key(k, ctrl, shift) => self.key(VIRTUAL_KEY(k), ctrl, shift),
             In::Front(on) => {
                 if on != self.front {
                     self.front = on;
