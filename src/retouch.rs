@@ -89,7 +89,8 @@ impl Retouch {
             // On a picture that has to be shown smaller, lines and words are larger, so they look the same while drawing.
             let k = if shot.sheet.is_some() { shot.k } else { s / v.min(1.0) };
             let mut sheet = shot.sheet.clone().unwrap_or_else(|| Sheet::new(shot.size.0 as f32 / k, shot.size.1 as f32 / k, windows::Win32::System::SystemInformation::GetTickCount()));
-            sheet.sel = None;
+            // It always begins with the pencil in hand.
+            sheet.take(Tool::Pen);
             let part = sheet.part();
             let v = (room.0 / part.w).min(room.1 / part.h).min(1.6 * k / s);
             // An even number of pixels, so that both edges are sharp.
@@ -127,6 +128,8 @@ impl Retouch {
             Ok(r)
         }
     }
+    /// Where it goes back to is another view than the one it came from.
+    pub fn back(&mut self, small: (f32, f32)) { self.small = small }
     pub fn front(&self) { unsafe { let _ = ShowWindow(self.c.hwnd, SW_SHOW); let _ = SetForegroundWindow(self.c.hwnd); } }
     pub fn file(&self) -> &std::path::Path { &self.file }
     /// Whether anything is different from how it was opened.

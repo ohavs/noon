@@ -90,6 +90,27 @@ Point $mid 700; Start-Sleep -Milliseconds 600; $was = Typed; Keys 0x5A; Start-Sl
 Keys 0x11, 0x12, 0x56; Start-Sleep -Milliseconds 900; Keys 0x1B; Start-Sleep 1; if (Dark $mid 30) { $bad += 'Esc did not close the copies' }
 Keys 0x11, 0x12, 0x56; Start-Sleep -Milliseconds 900; Keys 0x11, 0x12, 0x56; Start-Sleep 1; if (Dark $mid 30) { $bad += 'the shortcut did not close the copies' }
 
+# Several pictures among the copies: the newest has a white edge for some seconds, and each can be drawn on. The last one can be seen through.
+function Seen($x, $y) { $b = New-Object System.Drawing.Bitmap 1, 1; $g = [System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($x, $y, 0, 0, $b.Size); $c = $b.GetPixel(0, 0); $g.Dispose(); $b.Dispose(); $c }
+function Edge { $c = Seen ($mid + 249) 54; $c.R -gt 235 -and $c.G -gt 235 -and $c.B -gt 235 }
+function Editor { [U]::IsWindowVisible([U]::FindWindow('NoonRetouch', 'Noon')) }
+$j = New-Object System.Drawing.Bitmap 900, 600; $g = [System.Drawing.Graphics]::FromImage($j); $g.Clear('DarkOliveGreen'); $g.Dispose(); [System.Windows.Forms.Clipboard]::SetImage($j); Start-Sleep 1
+$j = New-Object System.Drawing.Bitmap 800, 500; $g = [System.Drawing.Graphics]::FromImage($j); $g.FillRectangle([System.Drawing.Brushes]::MidnightBlue, 60, 60, 200, 120); $g.Dispose(); $m = New-Object IO.MemoryStream; $j.Save($m, [System.Drawing.Imaging.ImageFormat]::Png)
+$d = New-Object System.Windows.Forms.DataObject; $d.SetData('PNG', $false, $m); [System.Windows.Forms.Clipboard]::SetDataObject($d, $true); Await 'Two more pictures kept after' 4 { (Kept) -eq 7 }; Start-Sleep -Milliseconds 500
+Point $mid 700; Keys 0x11, 0x12, 0x56; Await 'The white edge after' 3 { Edge }; $t = [Diagnostics.Stopwatch]::StartNew(); Start-Sleep -Milliseconds 500; Shot 'b-edge'
+while ((Edge) -and $t.ElapsedMilliseconds -lt 9000) { Start-Sleep -Milliseconds 15 }; Note 'The white edge was there for' "$($t.ElapsedMilliseconds) ms"; if ($t.ElapsedMilliseconds -lt 2000 -or $t.ElapsedMilliseconds -gt 6000) { $bad += 'the white edge was not there for some seconds' }
+Point ($mid + 249) 105; Start-Sleep -Milliseconds 400; Shot 'b-pencil'; At ($mid + 174) 73; Await 'The editor over a copy after' 4 { Editor }; Start-Sleep 1; Note 'With a copy in the editor' (Mem $run.Id)
+# It begins with the pencil: a bent line stays bent.
+Point 700 400; Start-Sleep -Milliseconds 200; Down; To 700 400 960 520; To 960 520 1220 400; Up; Start-Sleep -Milliseconds 500; Shot 'b-drawn'
+$c = Seen 960 518; Note 'Where the line bends' "$c"; if ($c.R -lt 200 -or $c.G -gt 140) { $bad += 'the editor did not begin with the pencil' }
+Keys 0x11, 0x43; Await 'The editor gone after' 4 { !(Editor) }; Await 'The drawn picture among the copies after' 5 { (Kept) -eq 8 }; Shot 'b-after'
+$p = [System.Windows.Forms.Clipboard]::GetImage(); Same 'The drawn picture on the clipboard' "$($p.Width)x$($p.Height)" '800x500'; $c = $p.GetPixel(2, 2); Same 'Where one could see through it' "$($c.R) $($c.G) $($c.B)" '255 255 255'
+Point $mid 700; Start-Sleep 5; if (Dark $mid 30) { $bad += 'the drawn picture stayed'; Shot 'b-stayed' }
+# Looked at in the editor and left with Esc: nothing of it stays.
+function Lies { @(Get-ChildItem "$data\shots" -ErrorAction SilentlyContinue).Count }
+$had = Lies; Keys 0x11, 0x12, 0x56; Start-Sleep 1; Shot 'b-newest'; At ($mid + 174) 73; Await 'The editor a second time after' 4 { Editor }; Start-Sleep -Milliseconds 700; Keys 0x1B; Await 'Left with Esc after' 4 { !(Editor) }
+Start-Sleep 1; Same 'Pictures lying about' (Lies) $had; Same 'Copies after only looking' (Kept) 8; if (Dark $mid 30) { $bad += 'the island stayed after the editor'; Shot 'b-looked' }
+
 # The sound of programs. The build machines have no speakers: the page says that nothing plays.
 Point $mid 1; Start-Sleep 1; At ($mid + 92) 25; Start-Sleep 1; Shot 'c-sound'; Point $mid 700
 # The settings of all this.
@@ -101,7 +122,7 @@ $cpu = (Get-Process -Id $run.Id).CPU; Start-Sleep 8; Note 'Processor at rest' ('
 if ($run.HasExited) { $bad += "it ended by itself, code $($run.ExitCode)" }
 # A new start: the copies are still there. Then everything goes with Noon.
 [U]::PostMessage([U]::FindWindow('Noon', 'Noon input'), 0x10, 0, 0) | Out-Null; if (!$run.WaitForExit(5000)) { $bad += 'it did not close' }
-$run = Start-Process $noon '--startup' -PassThru; Start-Sleep 5; Same 'Copies after a new start' (Kept) 5
+$run = Start-Process $noon '--startup' -PassThru; Start-Sleep 5; Same 'Copies after a new start' (Kept) 8
 Copy-Item "$data\log.txt" "$Out/tools-log.txt"; Get-Content "$data\log.txt"
 Start-Process $noon '--uninstall', '--quiet' -Wait
 foreach ($p in 'copies', 'shelf.txt') { if (Test-Path "$data\$p") { $bad += "$p stayed after uninstalling" } }

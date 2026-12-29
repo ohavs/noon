@@ -32,7 +32,7 @@ pub fn sample(g: &Gfx, view: &str, he: bool) -> Data {
         media: music.then(|| Media { by: String::new(), title: if view == "c_long" { "שם של שיר ארוך במיוחד שממשיך וממשיך ולא נגמר בכלל".into() } else { if he { "אור ראשון" } else { "First Light" }.into() }, artist: if he { "להקת הבוקר" } else { "The Morning Band" }.into(), pos: if view == "c_stop" { 199.0 } else { 74.0 }, dur: 214.0, playing: view != "c_stop", art: cover.as_ref().and_then(|c| g.bitmap(c).ok()), tint }),
         timer: Timer { total: 1500.0, left: if matches!(view, "line" | "l_music") { 1500.0 } else { 1104.0 }, run: !matches!(view, "line" | "l_music"), mode: 0 }, odo: [Spring::new(1.0), Spring::new(8.0), Spring::new(2.0), Spring::new(4.0)],
         eq: [0.5, 0.9, 0.6, 1.0, 0.4],
-        update: matches!(view, "h_update" | "focus").then(|| "0.2.0".into()), note: ("check", "עודכן לגרסה 0.2.0".into()), shots: shots(g, view), way: 0, count: 2.4, done: (true, view == "h_shots"), hover: match view { "y_hour" => Some(Act::Hour(14)), "z_last" => Some(Act::Kind(3)), "y_load_past" => Some(Act::Gauge(3, 27)), _ => None }, down: None, hot: Default::default(),
+        update: matches!(view, "h_update" | "focus").then(|| "0.2.0".into()), note: ("check", "עודכן לגרסה 0.2.0".into()), shots: shots(g, view), way: 0, count: 2.4, done: (true, view == "h_shots"), hover: match view { "y_hour" => Some(Act::Hour(14)), "z_last" => Some(Act::Kind(3)), "y_load_past" => Some(Act::Gauge(3, 27)), "k_clip_new" => Some(Act::Retouch(1)), _ => None }, down: None, hot: Default::default(),
         // A song in the middle of a loud moment.
         bars: std::array::from_fn(|i| { let p = i as f32 / 33.0; (0.95 - 0.55 * p) * (0.45 + 0.55 * (i as f32 * 1.9).sin().abs()) * if i < 5 { 1.0 } else { 0.8 } }),
         // Those that play, one beside the other. The first has a picture of its own.
@@ -79,7 +79,7 @@ fn kit(g: &Gfx, view: &str, he: bool) -> view::kit::Kit {
     use noon::copies::{Copies, Kind::*};
     use view::kit::*;
     let mut k = Kit { phone: true, ready: [true; 3], list: view.starts_with("k_list"), time: 100_000, over: view == "k_over", ..Default::default() };
-    let small = |id| g.dev.pics.decode(&crate::picture::small(id), 320).ok().and_then(|p| g.bitmap(&p).ok());
+    let small = |id: &str| g.dev.pics.decode(&crate::picture::small(id), 320).ok().and_then(|p| g.bitmap(&p).ok());
     let files: &[(&str, &str)] = &[(if he { "D:\\לוגו סופי.psd" } else { "D:\\Final logo.psd" }, "24 MB"), (if he { "D:\\תקציב 2027.xlsx" } else { "D:\\Budget 2027.xlsx" }, "88 KB"), (if he { "D:\\גופנים.zip" } else { "D:\\Fonts.zip" }, "6.2 MB"), (if he { "D:\\שקיעה.jpg" } else { "D:\\Sunset.jpg" }, "3.4 MB"), ("D:\\חוזה חתום של הדירה ברחוב האלון.pdf", "1.8 MB"), ("D:\\טיול", "-"), ("E:\\Summer mix.mp3", "8.1 MB"), ("E:\\old.docx", "?"), ("D:\\x.torrent", "12 KB"), ("D:\\setup.exe", "90 MB")];
     let n = match view { "k_shelf" | "k_drag" => 3, "k_list" => 4, "k_many" | "k_list_many" => 10, _ => 0 };
     for (p, s) in &files[..n] { k.files.push(Filed { path: p.to_string(), size: Some(s.to_string()), there: *s != "?", dir: *s == "-", art: if p.ends_with("jpg") { small("dune") } else { None } }) }
@@ -89,8 +89,11 @@ fn kit(g: &Gfx, view: &str, he: bool) -> view::kit::Kit {
         for (i, w) in words.iter().enumerate().rev() { c.add(match i { 3 => Picture, 8 => Files, _ => noon::copies::kind(w) }, w.to_string(), (0, 0), 100_000 - [40, 250, 730, 1300, 3700, 4000, 7300, 9000, 30_000, 90_000][i]); }
         let id = c.all[4].id;
         c.pin(id);
+        // Several pictures, and the mouse on the newest, which has just come.
+        if view == "k_clip_new" { for (i, n) in ["skyline", "peaks", "dune", "arch", "valley", "lake"].iter().enumerate() { c.add(Picture, n.to_string(), (0, 0), 99_990 - 700 * (5 - i as i64)); } }
         if view == "k_clip_none" { c.all.clear() }
-        k.clips = c.all.into_iter().map(|c| Copied { art: if c.kind == Picture { small("lake") } else { None }, c }).collect();
+        k.clips = c.all.into_iter().map(|c| Copied { art: if c.kind == Picture { small(if c.text.is_empty() { "lake" } else { &c.text }) } else { None }, c }).collect();
+        if view == "k_clip_new" { (k.kind, k.lit) = (4, noon::copies::newest(k.clips.iter().map(|c| &c.c)).map(|id| (id, 3.0))) }
         if view == "k_clip_kind" { (k.find, k.typing, k.kind) = ("example".into(), true, 2) }
         if view == "k_clip_find" { (k.find, k.typing) = ("example".into(), true) }
     }
@@ -282,7 +285,7 @@ pub fn run(dir: &str, scale: f32, after: Option<f64>, only: &str) -> Result<()> 
     let (inner, out) = (g.target(w, h)?, g.target(w, h)?);
     for name in ["home", "music", "focus", "r_idle", "r_music", "r_timer", "r_both", "h_vol", "h_chg", "h_low", "h_lang", "h_caps", "h_num", "h_game", "h_done", "h_update", "h_note", "h_shot", "h_shots", "h_pick", "h_count", "quiet", "line", "l_music", "l_timer", "l_pill",
         "c_tape", "c_row", "c_two", "c_four", "c_long", "c_stop", "c_none", "e_c_row", "e_c_two", "music_wave", "music_dots", "r_wave", "r_dots", "t_long", "t_mixed", "t_short", "t_many", "t_veil", "t_code", "t_copied", "b_on", "b_low", "b_off", "b_plain", "h_light", "h_mic", "h_hushed", "h_cam", "h_using", "l_cam", "l_using", "r_cam", "g_cam",
-        "k_drop", "k_over", "k_none", "k_shelf", "k_many", "k_list", "k_list_many", "k_clip", "k_clip_find", "k_clip_none", "k_clip_few", "k_clip_kind", "k_mix", "k_mix_long", "k_mix_none", "k_music", "e_k_drop", "e_k_shelf", "e_k_list", "e_k_clip", "e_k_mix",
+        "k_drop", "k_over", "k_none", "k_shelf", "k_many", "k_list", "k_list_many", "k_clip", "k_clip_find", "k_clip_none", "k_clip_few", "k_clip_kind", "k_clip_new", "k_mix", "k_mix_long", "k_mix_none", "k_music", "e_k_drop", "e_k_shelf", "e_k_list", "e_k_clip", "e_k_mix",
         "home_sky", "home_none", "home_two", "home_one", "d_cal", "d_cal_other", "d_cal_empty", "d_cal_many", "d_cal_none", "d_week", "d_heb", "d_heb_feast", "d_heb_candle", "d_heb_empty", "d_heb_none", "d_heb_week", "h_eve", "y_time", "y_hour", "y_load", "y_load_past", "y_none", "h_tired", "e_y_time", "e_y_load", "e_h_tired", "z_both", "z_typing", "z_last", "z_water", "z_money", "z_empty", "z_full", "h_drink", "e_z_both", "e_z_last", "e_h_drink", "e_d_heb", "e_d_heb_feast", "e_d_heb_week", "e_h_eve", "d_todo", "d_todo_type", "d_todo_none", "d_sky", "d_sky_rain", "d_sky_night", "d_sky_clouds", "d_sky_some", "d_sky_snow", "d_sky_storm", "d_sky_fog", "d_sky_none", "h_meet", "h_mind", "h_wet",
         "f_empty", "f_word", "f_sum", "f_timer", "f_file", "f_none", "f_long", "u_hue", "u_copied", "u_aim", "e_u_hue", "e_u_aim", "p_ready", "p_read", "p_large", "p_other", "p_empty", "p_none", "e_p_read", "e_p_ready", "n_notes", "n_write", "n_new", "n_gone", "v_pic", "v_tall", "v_pdf", "v_text", "v_sound", "v_play", "v_film", "v_zip", "v_none", "v_turn", "v_png", "v_busy", "v_fault", "v_phone", "v_there", "v_net", "e_v_pic", "e_v_sound", "e_v_turn", "e_v_phone", "e_v_pdf", "e_n_notes", "e_f_empty", "e_f_word", "e_f_sum", "e_home", "e_home_sky", "e_d_cal", "e_d_week", "e_d_todo_type", "e_d_sky", "e_d_sky_none", "e_d_cal_none", "e_h_meet", "e_h_mind", "e_h_wet", "e_t_mixed", "e_t_many", "e_t_code", "e_b_on", "e_b_off", "e_h_light", "e_h_mic", "e_h_using", "e_l_cam", "e_music", "e_h_shot", "w_volume", "w_light", "e_w_volume"] {
         // The same in English, from left to right.

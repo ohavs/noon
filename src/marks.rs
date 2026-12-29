@@ -74,7 +74,7 @@ pub struct Sheet {
 const LEAST: f32 = 24.0;
 
 impl Sheet {
-    pub fn new(w: f32, h: f32, seed: u32) -> Self { Self { w, h, marks: vec![], crop: None, past: vec![], next: vec![], tool: Tool::Arrow, ink: 0, width: 1, sel: None, live: None, cut: None, held: None, seed } }
+    pub fn new(w: f32, h: f32, seed: u32) -> Self { Self { w, h, marks: vec![], crop: None, past: vec![], next: vec![], tool: Tool::Pen, ink: 0, width: 1, sel: None, live: None, cut: None, held: None, seed } }
     pub fn plain(&self) -> bool { self.marks.is_empty() && self.crop.is_none() }
     pub fn can(&self) -> (bool, bool) { (!self.past.is_empty(), !self.next.is_empty()) }
     pub fn busy(&self) -> bool { self.held.is_some() }

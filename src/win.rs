@@ -1041,7 +1041,7 @@ impl Notch {
             Act::Clear => note(Ev::Snap(Ask::Clear)),
             Act::Way(w) => note(Ev::Snap(Ask::Way(w))),
             Act::Cancel => note(Ev::Snap(Ask::Cancel)),
-            Act::File(_) | Act::Rid(_) | Act::All | Act::Clean | Act::Paste(_) | Act::Pin(_) | Act::Of(_) | Act::Find | Act::Quiet(_) | Act::Out(_) | Act::Ask | Act::Take(_) | Act::Used(_) | Act::Aim | Act::Rest | Act::Copy(_) | Act::Back(_) | Act::Jot | Act::Aloud | Act::Read | Act::Again | Act::Fill | Act::Leaf(_) | Act::Fresh | Act::Bin | Act::Undo | Act::Stain(_) | Act::Phone | Act::Side(_) | Act::Form(_) | Act::Make | Act::Halt | Act::Launch | Act::Roll | Act::Sheet(_) => note(Ev::Tool(a)),
+            Act::File(_) | Act::Rid(_) | Act::All | Act::Clean | Act::Paste(_) | Act::Pin(_) | Act::Retouch(_) | Act::Of(_) | Act::Find | Act::Quiet(_) | Act::Out(_) | Act::Ask | Act::Take(_) | Act::Used(_) | Act::Aim | Act::Rest | Act::Copy(_) | Act::Back(_) | Act::Jot | Act::Aloud | Act::Read | Act::Again | Act::Fill | Act::Leaf(_) | Act::Fresh | Act::Bin | Act::Undo | Act::Stain(_) | Act::Phone | Act::Side(_) | Act::Form(_) | Act::Make | Act::Halt | Act::Launch | Act::Roll | Act::Sheet(_) => note(Ev::Tool(a)),
         }
     }
     /// A page is open and the mouse is elsewhere: a click there closes it. `click`: Windows says there was one.
@@ -1231,7 +1231,7 @@ impl Notch {
         let mut at = |n: f64| t = Some(t.map_or(n, |t| t.min(n)));
         // On the line only whole steps can be seen: a pixel of the song, a pixel of the timer.
         let step = |all: f32| (all as f64 / (LINE.0 * self.scale) as f64).max(1.0);
-        if self.m.view == View::Hud(Hud::Shot) && view::fresh(&self.d, self.last) > 0.0 && let Some(s) = self.d.shots.last() { at((s.at + view::FRESH.0 + if self.m.calm { view::FRESH.1 } else { 0.0 }).max(self.last) + 0.01) }
+        if view::fresh(&self.d, self.m.view, self.last) > 0.0 && let Some(t) = view::since(&self.d, self.m.view) { at((t + view::FRESH.0 + if self.m.calm { view::FRESH.1 } else { 0.0 }).max(self.last) + 0.01) }
         if self.d.timer.run { at(if low { self.last + step(self.d.timer.total).min(self.d.timer.left.max(0.0) as f64 + 0.01) } else { now + 0.05f64.max((self.d.timer.left % 1.0) as f64 + 0.01) }) }
         if music && !low && self.m.view == View::Page(Page::Home) { at(self.last + 1.0) }
         if low && !self.m.hidden && self.m.tuck == Tuck::Line && music && !self.d.timer.active() { at(self.last + step(self.d.media.as_ref().map_or(0.0, |m| m.dur)).max(2.0)) }
@@ -1279,8 +1279,8 @@ impl Notch {
         if self.d.shown_volume.rest(0.002) { self.d.shown_volume.snap() } else { moving = true }
         if self.waits && matches!(self.m.view, View::Rest(_)) && !self.m.hidden { self.ring() }
         if let Some((.., last)) = self.d.turned { if now > last + view::TURNED { self.d.turned = None } moving = true }
-        // The white edge of the newest screenshot goes.
-        if self.m.view == View::Hud(Hud::Shot) && !self.m.calm { let k = view::fresh(&self.d, now); if k > 0.0 && k < 1.0 { moving = true } }
+        // The white edge of the newest picture goes.
+        if !self.m.calm { let k = view::fresh(&self.d, self.m.view, now); if k > 0.0 && k < 1.0 { moving = true } }
         self.d.light.step(step);
         if self.d.light.rest(0.002) { self.d.light.snap() } else { moving = true }
         self.d.kit.scroll.step(step);

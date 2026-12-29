@@ -83,6 +83,9 @@ impl Copies {
     }
 }
 
+/// The number of the picture that was copied last.
+pub fn newest<'a>(all: impl Iterator<Item = &'a Copy>) -> Option<u64> { all.filter(|c| c.kind == Kind::Picture).reduce(|a, b| if b.at > a.at { b } else { a }).map(|c| c.id) }
+
 /// What words are: a colour, a link, or just words.
 pub fn kind(s: &str) -> Kind { if colour(s).is_some() { Kind::Colour } else if link(s) { Kind::Link } else { Kind::Text } }
 fn link(s: &str) -> bool {
@@ -126,6 +129,23 @@ pub fn brief(text: &str) -> String { let mut o = String::new(); for w in text.sp
 mod tests {
     use super::*;
     fn put(c: &mut Copies, n: usize) { for i in 0..n { c.add(Kind::Text, format!("t{i}"), (0, 0), i as i64); } }
+    #[test]
+    fn knows_the_newest_picture() {
+        let mut c = Copies::default();
+        put(&mut c, 3);
+        assert_eq!(newest(c.all.iter()), None);
+        let (a, _) = c.add(Kind::Picture, "a".into(), (9, 9), 10);
+        let (b, _) = c.add(Kind::Picture, "b".into(), (9, 9), 20);
+        c.add(Kind::Text, "later".into(), (0, 0), 30);
+        assert_eq!(newest(c.all.iter()), Some(b));
+        c.pin(a);
+        assert_eq!(newest(c.all.iter()), Some(b), "one that was pinned stands first and is still older");
+        c.add(Kind::Picture, "a".into(), (9, 9), 40);
+        assert_eq!(newest(c.all.iter()), Some(a), "copied once more");
+        let (d, _) = c.add(Kind::Picture, "d".into(), (9, 9), 50);
+        let (e, _) = c.add(Kind::Picture, "e".into(), (9, 9), 50);
+        assert!(d != e && newest(c.all.iter()) == Some(e), "in the same second the one in front came later");
+    }
     #[test]
     fn keeps_thirty_and_every_pinned_one() {
         let mut c = Copies::default();

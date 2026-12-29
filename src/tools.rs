@@ -161,7 +161,10 @@ impl Tools {
                 clip::paste(n.post.clone(), id, to);
             },
             Act::Pin(i) => if let Some(c) = n.d.kit.clips.get(i as usize) { clip::pin(n.post.clone(), c.c.id) },
-            Act::Of(k) => { (n.d.kit.kind, n.d.kit.sel) = (k, 0); n.d.kit.sift(); n.d.kit.scroll = Spring::new(0.0); n.again() }
+            // The island becomes the editor, just as with a screenshot. The one that was copied stays as it is.
+            Act::Retouch(i) => if let Some(c) = n.d.kit.clips.get(i as usize) { clip::retouch(n.post.clone(), c.c.id, set.rtl, n.scale()) },
+            // Among pictures alone it is shown once more which one is the newest.
+            Act::Of(k) => { if k == 4 && let Some(l) = &mut n.d.kit.lit { l.1 = now } (n.d.kit.kind, n.d.kit.sel) = (k, 0); n.d.kit.sift(); n.d.kit.scroll = Spring::new(0.0); n.again() }
             Act::Find => self.write(n),
             Act::Quiet(i) => if let Some(v) = n.d.kit.voices.get_mut(i as usize) {
                 v.mute = !v.mute;
@@ -176,7 +179,6 @@ impl Tools {
             },
             _ => {}
         }
-        let _ = set;
     }
     /// So many there are now. The page is as high as they need.
     fn count(&mut self, n: &mut Notch, i: usize, many: usize) {
@@ -220,7 +222,7 @@ impl Tools {
                 _ => {}
             }
             self.shown = open;
-            if let Some(p) = open { n.d.kit.scroll = Spring::new(0.0); if p != Page::Shelf || self.landing == 0 { if p == Page::Shelf { n.d.kit.fresh = 0 } self.load(n, set, p) } self.landing = 0; }
+            if let Some(p) = open { n.d.kit.lit = None; n.d.kit.scroll = Spring::new(0.0); if p != Page::Shelf || self.landing == 0 { if p == Page::Shelf { n.d.kit.fresh = 0 } self.load(n, set, p) } self.landing = 0; }
         } else if let Some(p) = open && let Some(i) = own(p) && !n.d.kit.ready[i] && !self.asked[i] { self.load(n, set, p) }
         again
     }
@@ -264,6 +266,9 @@ impl Tools {
                 let many = all.len();
                 n.d.kit.clips = all.into_iter().map(|(c, p)| Copied { art: p.as_ref().and_then(|p| n.art(p)), c }).collect();
                 n.d.kit.ready[1] = true;
+                // The newest picture shows itself when the page opens, and when another one comes.
+                let new = noon::copies::newest(n.d.kit.clips.iter().map(|c| &c.c));
+                if new != n.d.kit.lit.map(|l| l.0) { n.d.kit.lit = new.map(|id| (id, now)) }
                 n.d.kit.sift();
                 self.count(n, 1, many);
                 n.again();

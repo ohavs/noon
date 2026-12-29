@@ -13,7 +13,9 @@ const MANY: usize = 6;
 const ROW: f64 = 90.0;
 
 #[derive(Default)]
-pub struct Shots { pick: Option<Pick>, edit: Option<Retouch>, wait: Option<f64>, way: u8, taken: bool, asked: Option<u32>, next: u32, then: Vec<(u32, Out)>, clean: f64, shut: bool }
+pub struct Shots { pick: Option<Pick>, edit: Option<Retouch>, wait: Option<f64>, way: u8, taken: bool, asked: Option<u32>, next: u32, then: Vec<(u32, Out)>, clean: f64, shut: bool,
+    /// The one that came from the copies to be drawn on, and whether it goes again because nothing was.
+    guest: Option<(u32, bool)> }
 impl Shots {
     pub fn busy(&self) -> bool { self.pick.is_some() || self.edit.is_some() || self.wait.is_some() }
     pub fn editing(&self) -> bool { self.edit.is_some() }
@@ -66,7 +68,10 @@ impl Shots {
         let Some(s) = n.d.shots.get(i) else { return };
         // Its file is not there yet: as soon as it is.
         if !s.ready { self.asked = Some(s.id); return }
-        match Retouch::open(s, set.rtl, plain, set.pill, n.m.calm, n.body(), n.stand()) { Ok(e) => { self.edit = Some(e); n.lend(true) } Err(e) => log(&format!("drawing on a screenshot: {e:?}")) }
+        match Retouch::open(s, set.rtl, plain, set.pill, n.m.calm, n.body(), n.stand()) {
+            // From the page of the copies as well: when it is done the island shows the picture.
+            Ok(mut e) => { if n.m.view != View::Hud(Hud::Shot) { let now = n.now(); n.m.hud(Hud::Shot, now); e.back(n.body()) } self.edit = Some(e); n.lend(true) } Err(e) => log(&format!("drawing on a screenshot: {e:?}")),
+        }
     }
     /// Lets the windows work and takes in what came back from the side. Returns when to ask again.
     pub fn run(&mut self, n: &mut Notch, set: &Settings, plain: bool) -> Option<f64> {
@@ -90,12 +95,18 @@ impl Shots {
                         let (post, new) = (n.post.clone(), e.changed());
                         (s.k, s.sheet) = (e.k, Some(e.sheet.clone()));
                         if out != Out::Close || new { n.d.done = (false, false) }
+                        if let Some(g) = &mut self.guest { g.1 = g.0 == e.id && out == Out::Close && !new }
                         // The finished picture is made while the island gets small again.
                         if new { self.then.push((s.id, out)); snap::make(post, s.id, s.file.clone(), e.sheet.clone(), e.k, n.scale()) } else { hand(post, s, out) }
                     }
                     soon(0.0);
                 }
-                Ok(Step::Gone) => { n.lend(false); if let Err(e) = n.at_once() { log(&format!("island: {e:?}")) } self.edit = None; n.tidy() }
+                Ok(Step::Gone) => {
+                    n.lend(false);
+                    // It is among the copies anyway.
+                    if let Some((id, true)) = self.guest.take() { n.d.shots.retain(|s| { if s.id == id { let _ = std::fs::remove_file(&s.file); } s.id != id }); n.lay(); n.m.close(now) }
+                    if let Err(e) = n.at_once() { log(&format!("island: {e:?}")) } self.edit = None; n.tidy()
+                }
                 Err(e) => { log(&format!("drawing on a screenshot: {e:?}")); self.rescue(n) }
             }
         }
@@ -118,6 +129,16 @@ impl Shots {
                 n.d.done = (copied, false);
                 n.lay();
                 if !self.busy() { n.m.hud(Hud::Shot, now) }
+            }
+            Mail::Given { file, size, thumb } => {
+                // Meanwhile something else is being done.
+                if self.busy() { let _ = std::fs::remove_file(&file); return }
+                self.next += 1;
+                if n.m.view != View::Hud(Hud::Shot) && n.d.shots.last().is_some_and(|l| std::mem::take(&mut self.shut) || now - l.at > ROW) { n.d.shots.clear() } else if n.d.shots.len() >= MANY { n.d.shots.remove(0); }
+                n.d.shots.push(Shot { id: self.next, file, made: None, size, thumb, art: None, sheet: None, k: 1.0, at: now, ready: true });
+                (n.d.done, self.guest) = ((false, false), Some((self.next, false)));
+                n.lay();
+                self.open(n, set, n.d.shots.len() - 1, plain);
             }
             Mail::Ready(file, ms) => {
                 snap::copy(n.post.clone(), file.clone());

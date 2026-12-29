@@ -38,6 +38,8 @@ pub enum Mail {
     New { file: PathBuf, size: (u32, u32), thumb: Pixels, copied: bool, ready: bool }, Ready(PathBuf, u128),
     /// The finished picture of a shot that was drawn on. `none`: nothing is on it any more.
     Made { id: u32, file: Option<PathBuf>, thumb: Pixels },
+    /// A picture from among the copies, to be drawn on.
+    Given { file: PathBuf, size: (u32, u32), thumb: Pixels },
     Copy(Clip), Saved(bool), Failed(String),
 }
 
@@ -164,6 +166,43 @@ pub fn catch(post: Post, he: bool, scale: f32) {
         }
         Ok(Mail::New { thumb: small(pics, &to, size, scale)?, file: to, size, copied: true, ready: true })
     });
+}
+/// Puts a picture beside the screenshots, as a file like theirs. It is read piece by piece there too.
+pub fn given(b: Vec<u8>, he: bool, scale: f32) -> Mail {
+    let lay = || -> Result<Mail> {
+        let (pics, to) = (Pics::new()?, free(&folder(), &name(he)));
+        // Kinds of such a file that can be seen through.
+        let thin = matches!(b.get(25), Some(3 | 4 | 6));
+        std::fs::write(&to, &b).map_err(|_| windows::core::Error::from_thread())?;
+        drop(b);
+        if thin { solid(&pics, &to)? }
+        let size = pics.size_file(&to.to_string_lossy())?;
+        Ok(Mail::Given { thumb: small(&pics, &to, size, scale)?, file: to, size })
+    };
+    lay().unwrap_or_else(|e| Mail::Failed(format!("{e:?}")))
+}
+/// Where one can see through a picture it becomes white, as it was on the page it came from. Most need nothing.
+fn solid(pics: &Pics, file: &Path) -> Result<()> {
+    const BAND: u32 = 128;
+    let (src, w, h) = pics.slow(file)?;
+    let mut some = vec![0u8; (w * BAND * 4) as usize];
+    let mut read = |y: u32, out: &mut dyn FnMut(&mut [u8]) -> Result<bool>| unsafe {
+        let n = BAND.min(h - y);
+        let part = &mut some[..(w * n * 4) as usize];
+        src.CopyPixels(&windows::Win32::Graphics::Imaging::WICRect { X: 0, Y: y as i32, Width: w as i32, Height: n as i32 }, w * 4, part)?;
+        out(part)
+    };
+    let mut any = false;
+    for y in (0..h).step_by(BAND as usize) { if read(y, &mut |p| Ok(p.chunks_exact(4).any(|c| c[3] < 255)))? { any = true; break } }
+    if !any { return Ok(()) }
+    let to = free(&folder(), "white");
+    let mut out = pics.png(&to, w, h)?;
+    for y in (0..h).step_by(BAND as usize) {
+        read(y, &mut |p| { for c in p.chunks_exact_mut(4) { let a = 255 - c[3]; for v in c { *v = v.saturating_add(a) } } out.rows(p, w as usize * 4)?; Ok(true) })?;
+    }
+    out.end()?;
+    drop(src);
+    std::fs::rename(&to, file).map_err(|_| windows::core::Error::from_thread())
 }
 /// Any bitmap as plain rows from the top.
 pub fn bits(b: HBITMAP) -> Result<(u32, u32, Vec<u8>)> {

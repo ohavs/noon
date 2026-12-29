@@ -30,7 +30,7 @@ pub enum Act { Go(Page), Play, Next, Prev, Seek, Timer, Mode(u8), Ruler, Update,
     /// A file on the shelf, away with it, all of them together, and away with all.
     File(u8), Rid(u8), All, Clean,
     /// Something copied: put it where the user writes, pin it; which kind to show, and the words to look for.
-    Paste(u8), Pin(u8), Of(u8), Find,
+    Paste(u8), Pin(u8), Retouch(u8), Of(u8), Find,
     /// How loud a program is, silence it, and where all sound goes.
     Level(u8), Quiet(u8), Out(u8),
     /// A page, by what the first one shows of it; the way to connect what it needs.
@@ -705,6 +705,8 @@ impl Ctx<'_> {
             }
         }
     }
+    /// How much there is of the white edge around the newest picture. It goes with its view, not with the next one.
+    pub(self) fn edge(&self) -> f32 { fresh(self.d, self.m.view, self.now) }
     /// A screenshot in the island: pressed it opens, pulled it goes along.
     fn small(&mut self, i: usize, x: f32, w: f32) {
         let act = Act::Shot(i as u8);
@@ -718,7 +720,7 @@ impl Ctx<'_> {
             }
             c.g.frame(x + 0.5, 14.5, w - 1.0, h - 1.0, 11.5, 1.0, white(if over { 0.7 } else { 0.14 }));
             // Among several, the one that just came has a white edge for a moment.
-            let new = if i + 1 == c.d.shots.len() { fresh(c.d, c.now) } else { 0.0 };
+            let new = if i + 1 == c.d.shots.len() { c.edge() } else { 0.0 };
             if new > 0.0 { c.g.frame(x - 1.0, 13.0, w + 2.0, h + 2.0, 13.0, 3.0, white(new)) }
             c.hit(x, 14.0, w, h, act);
         });
@@ -798,10 +800,14 @@ fn nudge(s: shape::Seg, x: f32, y: f32) -> shape::Seg {
     match s { M(p) => M(f(p)), L(p) => L(f(p)), Q(a, p) => Q(f(a), f(p)), C(a, b, p) => C(f(a), f(b), f(p)), A(r, t, l, w, p) => A(r, t, l, w, f(p)), Z => Z }
 }
 
-/// How long the newest of several screenshots has a white edge, and how long that takes to go, in seconds.
+/// How long the newest of several pictures has a white edge, and how long that takes to go, in seconds.
 pub const FRESH: (f64, f64) = (3.0, 0.5);
+/// Since when it has one: beside other screenshots since it came, among the copies since it is seen there.
+pub fn since(d: &Data, v: View) -> Option<f64> {
+    match v { View::Hud(Hud::Shot) if d.shots.len() > 1 => d.shots.last().map(|s| s.at), View::Page(Page::Clips) if d.kit.shown.len() > 1 => d.kit.lit.map(|l| l.1), _ => None }
+}
 /// How much of that edge there is now.
-pub fn fresh(d: &Data, now: f64) -> f32 { if d.shots.len() < 2 { return 0.0 } d.shots.last().map_or(0.0, |s| (1.0 - (now - s.at - FRESH.0) / FRESH.1).clamp(0.0, 1.0) as f32) }
+pub fn fresh(d: &Data, v: View, now: f64) -> f32 { since(d, v).map_or(0.0, |t| (1.0 - (now - t - FRESH.0) / FRESH.1).clamp(0.0, 1.0) as f32) }
 /// How wide each is at most when there are a few.
 const EACH: f32 = 108.0;
 /// How wide the island has to be for the screenshots at hand.

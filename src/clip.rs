@@ -173,6 +173,14 @@ pub fn pin(post: Post, id: u64) { change(post, move |c| { c.pin(id); }) }
 /// All but the pinned ones go.
 pub fn clear(post: Post) { change(post, |c| c.clear()) }
 
+/// Lays a picture out to be drawn on. The one that is kept stays as it is.
+pub fn retouch(post: Post, id: u64, he: bool, scale: f32) {
+    aside(post, move |post| {
+        let all = { let _one = LOCK.lock(); whole(id) };
+        post.send(match all { Some(b) => News::Snap(crate::snap::given(b, he, scale)), None => News::Kit(Mail::Gone) });
+    });
+}
+
 /// Everything a program may want to take it by. What is not handed over in the end is freed.
 struct Heap(Vec<(u32, usize)>);
 impl Drop for Heap { fn drop(&mut self) { for h in &self.0 { unsafe { let _ = GlobalFree(Some(HGLOBAL(h.1 as _))); } } } }

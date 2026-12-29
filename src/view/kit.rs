@@ -16,6 +16,8 @@ pub struct Out { pub id: String, pub icon: &'static str, pub name: String, pub o
 pub struct Kit {
     pub files: Vec<Filed>, pub list: bool, pub fresh: usize,
     pub clips: Vec<Copied>, pub shown: Vec<usize>, pub kind: u8, pub find: String, pub typing: bool, pub sel: usize, pub time: i64,
+    /// The newest picture among the copies, and since when it is seen.
+    pub lit: Option<(u64, f64)>,
     pub voices: Vec<Voice>, pub signs: Vec<(String, Option<ID2D1Bitmap1>)>, pub outs: Vec<Out>,
     /// How far the open page is moved up; whether what is dragged is over the zone; what has been read from the disk.
     pub scroll: Spring, pub over: bool, pub ready: [bool; 3], pub mixer: bool,
@@ -27,7 +29,7 @@ pub struct Kit {
     /// The files can go to a phone.
     pub phone: bool,
 }
-impl Default for Kit { fn default() -> Self { Self { aloud: false, read: Default::default(), files: vec![], list: false, fresh: 0, clips: vec![], shown: vec![], kind: 0, find: String::new(), typing: false, sel: 0, time: 0, voices: vec![], signs: vec![], outs: vec![], scroll: Spring::new(0.0), over: false, ready: [false; 3], mixer: true, many: [0; 3], diary: Default::default(), ask: Default::default(), tone: Default::default(), pad: Default::default() , peek: Default::default(), used: Default::default(), tally: Default::default(), phone: false} } }
+impl Default for Kit { fn default() -> Self { Self { aloud: false, read: Default::default(), files: vec![], list: false, fresh: 0, clips: vec![], shown: vec![], kind: 0, find: String::new(), typing: false, sel: 0, time: 0, lit: None, voices: vec![], signs: vec![], outs: vec![], scroll: Spring::new(0.0), over: false, ready: [false; 3], mixer: true, many: [0; 3], diary: Default::default(), ask: Default::default(), tone: Default::default(), pad: Default::default() , peek: Default::default(), used: Default::default(), tally: Default::default(), phone: false} } }
 
 const TOP: f32 = 54.0;
 const PAD: f32 = 18.0;
@@ -43,7 +45,7 @@ impl Kit {
     pub fn rest(&mut self) {
         (self.files, self.clips, self.shown, self.voices, self.signs, self.outs) = Default::default();
         self.peek = Default::default();
-        (self.find, self.kind, self.sel, self.fresh, self.ready, self.typing) = (String::new(), 0, 0, 0, [false; 3], false);
+        (self.find, self.kind, self.sel, self.fresh, self.ready, self.typing, self.lit) = (String::new(), 0, 0, 0, [false; 3], false, None);
     }
     /// The card is another one now: what was drawn with the old one is of no use, and is read again.
     pub fn lose(&mut self) { for f in &mut self.files { f.art = None } for c in &mut self.clips { c.art = None } self.signs.clear(); self.ask.signs.clear(); self.peek.art = None; self.ready = [false; 3] }
@@ -278,17 +280,20 @@ impl Ctx<'_> {
     fn copied(&mut self, i: usize) {
         let (x, y, w) = self.place(i);
         let n = self.d.kit.shown[i];
-        let (act, pin) = (Act::Paste(n as u8), Act::Pin(n as u8));
+        let (act, pin, draw) = (Act::Paste(n as u8), Act::Pin(n as u8), Act::Retouch(n as u8));
         self.moved(How::Rise, x, y, w, CARD, |c, y| {
             let (o, rtl) = (&c.d.kit.clips[n], c.m.rtl);
-            let over = matches!(c.d.hover, Some(h) if h == act || h == pin);
+            let over = matches!(c.d.hover, Some(h) if h == act || h == pin || h == draw);
             let y = if over && c.d.down != Some(act) { y - 2.0 } else { y };
-            let (mut ink, mut sub) = (INK, MUTE);
+            let (mut ink, mut sub, picture) = (INK, MUTE, o.c.kind == Kind::Picture);
             match (o.c.kind, copies::colour(&o.c.text), &o.art) {
                 (Kind::Colour, Some(v), _) => { c.g.tile(x, y, w, CARD, 17.0, hex(v, 1.0)); ink = if copies::dark(v) { WHITE } else { hex(0x23110a, 1.0) }; sub = fade(ink, 0.8); if v < 0x181a20 { c.g.frame(x + 0.5, y + 0.5, w - 1.0, CARD - 1.0, 16.5, 1.0, white(0.2)) } }
                 (Kind::Picture, _, Some(b)) => { c.g.photo(b, x, y, w, CARD, 17.0); c.g.tile(x, y, w, CARD, 17.0, [0.02, 0.025, 0.04, if over { 0.12 } else { 0.28 }]); sub = WHITE }
                 _ => c.g.tile(x, y, w, CARD, 17.0, white(if over { 0.14 } else { 0.085 })),
             }
+            // Among several, the picture that came last has a white edge for a moment.
+            let new = if c.d.kit.lit.is_some_and(|l| l.0 == o.c.id) { c.edge() } else { 0.0 };
+            if new > 0.0 { c.g.frame(x - 1.0, y - 1.0, w + 2.0, CARD + 2.0, 18.0, 3.0, white(new)) }
             if c.d.kit.typing && c.d.kit.sel == i { c.g.frame(x + 1.0, y + 1.0, w - 2.0, CARD - 2.0, 16.0, 2.0, c.d.hot.sun) }
             match o.c.kind {
                 Kind::Picture => {}
@@ -304,6 +309,8 @@ impl Ctx<'_> {
             c.g.text(&copies::ago(c.d.kit.time - o.c.at, rtl), if rtl { x + w - 12.0 } else { x + 12.0 }, y + 87.0, 12.5, 500, sub, if rtl { At::Right } else { At::Left }, w - 54.0);
             c.felt(x, y, w, CARD, act);
             if over || o.c.pin { let cx = if rtl { x + 20.0 } else { x + w - 20.0 }; c.round("pin", cx, y + CARD - 20.0, 26.0, pin, o.c.pin); c.felt(cx - 18.0, y + CARD - 38.0, 36.0, 36.0, pin) }
+            // A picture can be drawn on.
+            if over && picture { let cx = if rtl { x + 20.0 } else { x + w - 20.0 }; c.round("pencil", cx, y + 20.0, 26.0, draw, false); c.felt(cx - 18.0, y + 2.0, 36.0, 36.0, draw) }
         });
     }
 
