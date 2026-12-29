@@ -16,7 +16,7 @@ A picture of your own works too, or the wallpaper Windows already shows: Noon fi
 
 <p align="center"><img src="docs/own.jpg" alt="The editor with a picture of the user's own: a small bird on a rock stands in front of the clock" width="720"></p>
 
-Ctrl+Alt+S takes a screenshot of a part of the screen, a window or all of it. It is on the clipboard at once and appears in the notch: drag it out to anywhere, or click it and the notch opens into an editor with arrows, a pen, frames, words, numbers, a mosaic over what others should not see, and cropping. What Windows' own shortcuts take appears there too.
+Ctrl+Alt+S takes a screenshot of a part of the screen, a window or all of it. It is on the clipboard at once and appears in the notch: drag it out to anywhere, or click it and the notch opens into an editor with arrows, a pen, frames, words, numbers, a mosaic over what others should not see, and cropping. Draw a circle, an ellipse, a rectangle, any other shape of four sides or a straight line by hand, hold still for a moment at the end, and it becomes an exact one that can be moved, stretched and made larger. What Windows' own shortcuts take appears there too.
 
 <p align="center"><img src="docs/shot.jpg" alt="The notch open as an editor over the desktop: a screenshot with an arrow, a frame, numbers and a mosaic" width="720"></p>
 
@@ -81,7 +81,7 @@ tools/pack.sh                                 # Noon.exe, latest.txt and the zip
 | `src/grid.rs` | where everything stands in the editor of backgrounds, for any screen |
 | `src/games.rs`, `game.rs` | telling a game from a film; game mode, when only the tray icon stays |
 | `src/pick.rs`, `snap.rs`, `shots.rs` | choosing a part of the screen; the picture, the clipboard and dragging it out; how these work together |
-| `src/marks.rs`, `retouch.rs` | what is drawn on a screenshot; the notch open as its editor |
+| `src/marks.rs`, `forms.rs`, `retouch.rs` | what is drawn on a screenshot; what a line by hand was meant to be; the notch open as its editor |
 | `src/toast.rs`, `gear.rs`, `ears.rs` | messages, codes in them, what kind of device; the one thread that sleeps until Windows tells of any |
 | `src/stash.rs`, `copies.rs`, `voices.rs` | which files, copies and programs are kept, in which order and how they are called |
 | `src/tools.rs`, `view/kit.rs` | the three pages of files, copies and sound: how they work, how they look |

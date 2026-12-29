@@ -8,6 +8,7 @@ pub mod depth;
 pub mod field;
 pub mod editor;
 pub mod find;
+pub mod forms;
 pub mod front;
 pub mod games;
 pub mod hue;

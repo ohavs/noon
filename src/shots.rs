@@ -68,7 +68,7 @@ impl Shots {
         let Some(s) = n.d.shots.get(i) else { return };
         // Its file is not there yet: as soon as it is.
         if !s.ready { self.asked = Some(s.id); return }
-        match Retouch::open(s, set.rtl, plain, set.pill, n.m.calm, n.body(), n.stand()) {
+        match Retouch::open(s, set.rtl, plain, set.pill, set.shapes, n.m.calm, n.body(), n.stand()) {
             // From the page of the copies as well: when it is done the island shows the picture.
             Ok(mut e) => { if n.m.view != View::Hud(Hud::Shot) { let now = n.now(); n.m.hud(Hud::Shot, now); e.back(n.body()) } self.edit = Some(e); n.lend(true) }
             Err(e) => log(&format!("drawing on a screenshot: {e:?}")),

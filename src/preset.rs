@@ -33,7 +33,7 @@ const KEYS: &[(&str, &[&str])] = &[
     ("meetings", ON), ("reminders", ON), ("rain", ON), ("hebrew-calendar", ON), ("rest-times", ON), ("rest-word", OFF), ("players", ON), ("players-alone", OFF),
     ("wheel", &["volume", "light", "song", "none"]), ("ctrl-wheel", &["volume", "light", "song", "none"]), ("screen", &["mouse", "main", "all"]),
     ("peek", ON), ("convert", ON), ("phone", ON), ("copies-stay", ON), ("shot-key", ON), ("task-key", ON), ("note-key", ON), ("teleprompter-key", ON), ("teleprompter-unseen", ON), ("pick-colour", ON), ("search-in", ODD),
-    ("cups", &["8", "1", "2", "3", "4", "5", "6", "7", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20"]), ("waiting-after", &["5", "10", "20", "30"]), ("waiting-look", &["sun", "cards", "plain"]), ("waiting-moves", ON),
+    ("cups", &["8", "1", "2", "3", "4", "5", "6", "7", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20"]), ("waiting-after", &["5", "10", "20", "30"]), ("waiting-look", &["sun", "cards", "plain"]), ("waiting-moves", ON), ("shapes", ON),
 ];
 /// The same for the desktop. Which background it is comes by itself.
 const DESK: &[(&str, &[&str])] = &[("desk", ON), ("widgets", OFF), ("colour", &["all", "widgets", "none"]), ("colour-clock", OFF), ("motion", OFF), ("into-windows", OFF)];

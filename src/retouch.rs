@@ -2,6 +2,7 @@
 use crate::gfx::*;
 use crate::snap::{self, Shot};
 use crate::win::Canvas;
+use noon::forms;
 use noon::marks::*;
 use noon::motion::{SOFT, Spring, progress};
 use noon::shape::{self, P, Seg};
@@ -58,6 +59,10 @@ const FOOT: f32 = GAP + ROW + GAP + ROW + 12.0;
 const EAR: f32 = 17.0;
 const AIR: f32 = 5.0;
 const BELOW: f32 = 14.0;
+/// How long a hand has to rest at the end of its line, how far it may tremble meanwhile, and how long the line takes to become the form it stands for.
+const REST: f64 = 0.65;
+const CALM: f32 = 4.0;
+const TURN: f64 = 0.18;
 
 /// What the user leaves with.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -72,13 +77,15 @@ pub struct Retouch {
     pub id: u32, file: PathBuf, size: (u32, u32), pub k: f32, pub sheet: Sheet, start: Sheet, low: Low,
     pic: Option<ID2D1Bitmap1>, part: Rect, at: Rect, view: f32,
     hits: Vec<(Do, [f32; 4])>, hover: Option<Do>, down: Option<Do>, mouse: (f32, f32), typing: Option<(Option<usize>, Mark)>, half: u16, press: Option<(Instant, P)>, held: bool,
+    /// Where the pencil rests and since when, if a form may come of it. And since when one does.
+    shapes: bool, rest: Option<(P, f64)>, turn: Option<f64>,
     leaves: Option<(Out, f64)>, told: bool, front: bool, dirty: bool, busy: bool, blink: f64,
 }
 impl Drop for Retouch { fn drop(&mut self) { unsafe { let _ = DestroyWindow(self.dim); } } }
 
 impl Retouch {
     /// `small`: the island as it is now, from which this one grows. `mid`, `top`: where it hangs. `s`: how large a unit is.
-    pub fn open(shot: &Shot, he: bool, plain: bool, pill: bool, calm: bool, small: (f32, f32), (s, mid, top): (f32, i32, i32)) -> Result<Self> {
+    pub fn open(shot: &Shot, he: bool, plain: bool, pill: bool, shapes: bool, calm: bool, small: (f32, f32), (s, mid, top): (f32, i32, i32)) -> Result<Self> {
         unsafe {
             let g = Gfx::new(Device::new(Need::Ui)?, he)?;
             let (sw, sh) = (GetSystemMetrics(SM_CXSCREEN) as f32 / s, GetSystemMetrics(SM_CYSCREEN) as f32 / s);
@@ -115,7 +122,7 @@ impl Retouch {
             for (a, b) in [(&mut bw, w), (&mut bh, h), (&mut br, 36.0)] { a.to(b) }
             let mut r = Self {
                 c, g, dim, s, he, pill, calm, t0: Instant::now(), last: 0.0, w, h, y, small, bw, bh, br, id: shot.id, file: shot.file.clone(), size: shot.size, k, start: sheet.clone(), sheet, low, pic: None, part, at: Rect::default(), view: 1.0,
-                hits: vec![], hover: None, down: None, mouse: (-1.0, -1.0), typing: None, half: 0, press: None, held: false, leaves: None, told: false, front: true, dirty: true, busy: true, blink: 0.0,
+                hits: vec![], hover: None, down: None, mouse: (-1.0, -1.0), typing: None, half: 0, press: None, held: false, shapes, rest: None, turn: None, leaves: None, told: false, front: true, dirty: true, busy: true, blink: 0.0,
             };
             r.look()?;
             // The first picture is the island exactly as it was, so nothing jumps.
@@ -168,10 +175,12 @@ impl Retouch {
         }
         if self.leaves.is_some() && !self.told { self.told = true; return Ok(Step::Leaves(self.leaves.unwrap().0)) }
         let now = self.now();
+        // Asked once, when the hand has rested long enough. It has to move on before it is asked again.
+        if let Some((at, t)) = self.rest && now - t >= REST { self.rest = Some((at, f64::MAX)); if self.sheet.settle() { (self.turn, self.dirty) = ((!self.calm).then_some(now), true) } }
         if self.typing.is_some() && now >= self.blink { (self.blink, self.dirty) = (now + 0.53, true) }
         if self.dirty || self.busy { self.look()?; self.paint()? }
         if self.leaves.is_some() && !self.busy { return Ok(Step::Gone) }
-        Ok(Step::Open(if self.busy || self.dirty { 0.0 } else if self.typing.is_some() { (self.blink - now).clamp(0.02, 0.5) } else { 0.5 }))
+        Ok(Step::Open(if self.busy || self.dirty { 0.0 } else if self.typing.is_some() { (self.blink - now).clamp(0.02, 0.5) } else { self.rest.map_or(0.5, |r| (r.1 + REST - now).clamp(0.01, 0.5)) }))
     }
     fn leave(&mut self, o: Out) {
         self.words();
@@ -186,7 +195,9 @@ impl Retouch {
         let p = self.point();
         let c = if self.hover.is_some() || !self.at.grow(12.0).has(self.mouse) { IDC_ARROW } else if self.sheet.cut.is_some() {
             match self.sheet.corner(p, self.view) { Some(0 | 2) => IDC_SIZENWSE, Some(_) => IDC_SIZENESW, None => IDC_SIZEALL }
-        } else if self.sheet.end(p, self.view).is_some() { IDC_CROSS } else { match self.sheet.tool { Tool::Move => if self.sheet.hit(p, self.view).is_some() { IDC_SIZEALL } else { IDC_ARROW }, Tool::Text => IDC_IBEAM, _ => IDC_CROSS } };
+        } else if self.sheet.end(p, self.view).is_some() { IDC_CROSS } else if let Some(i) = self.sheet.pulled().or_else(|| self.sheet.grip(p, self.view)) {
+            match i { 0 | 2 => IDC_SIZENWSE, 1 | 3 => IDC_SIZENESW, 4 | 6 => IDC_SIZENS, _ => IDC_SIZEWE }
+        } else if self.sheet.moves() || !self.held && self.sheet.holds(p, self.view) { IDC_SIZEALL } else { match self.sheet.tool { Tool::Move => if self.sheet.hit(p, self.view).is_some() { IDC_SIZEALL } else { IDC_ARROW }, Tool::Text => IDC_IBEAM, _ => IDC_CROSS } };
         unsafe { if let Ok(c) = LoadCursorW(None, c) { SetCursor(Some(c)); } }
     }
     fn take(&mut self, e: In) {
@@ -195,7 +206,10 @@ impl Retouch {
         match e {
             In::Move(x, y) => {
                 self.mouse = to(x, y);
-                if self.held { let p = self.point(); self.sheet.drag(p, self.view, key(VK_SHIFT)); self.dirty = true } else { let h = self.find(); if h != self.hover { (self.hover, self.dirty) = (h, true) } }
+                if self.held { let p = self.point(); self.sheet.drag(p, self.view, key(VK_SHIFT));
+                    if self.rest.is_some_and(|r| (r.0.0 - self.mouse.0).hypot(r.0.1 - self.mouse.1) > CALM) { self.rest = Some((self.mouse, self.now())) }
+                    self.dirty = true
+                } else { let h = self.find(); if h != self.hover { (self.hover, self.dirty) = (h, true) } }
                 self.cursor();
             }
             In::Leave => { self.mouse = (-1.0, -1.0); self.dirty |= self.hover.take().is_some() }
@@ -212,9 +226,11 @@ impl Retouch {
                 let twice = self.press.replace((Instant::now(), p)).is_some_and(|(t, q)| t.elapsed().as_millis() < 450 && (p.0 - q.0).abs() + (p.1 - q.1).abs() < 8.0 / self.view);
                 if twice && self.sheet.tool == Tool::Move && let Some(i) = self.sheet.sel && self.sheet.marks[i].kind == Tool::Text { return self.write(p, Some(i)) }
                 match self.sheet.down(p, self.view) { Press::Done => self.held = true, Press::Write(p, i) => self.write(p, i) }
+                self.rest = (self.shapes && self.sheet.live.as_ref().is_some_and(|m| m.drawn())).then(|| (self.mouse, self.now()));
             }
             In::Up => {
                 self.dirty = true;
+                (self.rest, self.turn) = (None, None);
                 if std::mem::take(&mut self.held) { self.sheet.up() }
                 if let Some(d) = self.down.take() && self.find() == Some(d) { self.act(d) }
                 self.cursor();
@@ -355,6 +371,9 @@ impl Retouch {
     }
     fn picture(&mut self, g: &mut Gfx) {
         let (r, v, p) = (self.at, self.view, self.part);
+        // On its way from the line to the form.
+        let t = self.turn.map_or(1.0, |t| progress(self.now(), t, 0.0, TURN));
+        let true_one = if t < 1.0 && let (Some(h), Some(m)) = (self.sheet.hand(), &self.sheet.live) { let p = forms::between(&h.p, m.form, &m.p, SOFT.at(t)); let h = Mark { p, ..h.clone() }; self.busy = true; self.sheet.live.replace(h) } else { self.turn = None; None };
         if let Some(b) = &self.pic { g.plain(b, r.x, r.y, r.w, r.h) }
         let keep = g.xf;
         g.clip(r.x, r.y, r.w, r.h, |g| {
@@ -376,6 +395,7 @@ impl Retouch {
             }
         });
         g.set(keep);
+        if true_one.is_some() { self.sheet.live = true_one }
         // Its corners are round like everything here: what sticks out is covered in the colour of the island.
         let q = 12.0f32.min(r.w / 2.0).min(r.h / 2.0);
         for (x, y, dx, dy) in [(r.x, r.y, 1.0, 1.0), (r.x + r.w, r.y, -1.0, 1.0), (r.x + r.w, r.y + r.h, -1.0, -1.0), (r.x, r.y + r.h, 1.0, -1.0f32)] {
@@ -386,8 +406,9 @@ impl Retouch {
         let on = |q: P| (r.x + (q.0 - p.x) * v, r.y + (q.1 - p.y) * v);
         let dot = |g: &Gfx, q: P| { let q = on(q); g.dot(q.0, q.1, 7.2, [0.0, 0.0, 0.0, 0.45]); g.dot(q.0, q.1, 6.0, WHITE) };
         if let Some(c) = self.sheet.cut { for q in c.corners() { dot(g, q) } } else if let Some(m) = self.sheet.sel.and_then(|i| self.sheet.marks.get(i)) && self.typing.is_none() {
-            if m.kind != Tool::Arrow { let b = m.rect(); let (a, b) = (on((b.x, b.y)), on((b.x + b.w, b.y + b.h))); g.clip(r.x, r.y, r.w, r.h, |g| g.dashes(a.0 - 5.0, a.1 - 5.0, b.0 - a.0 + 10.0, b.1 - a.1 + 10.0, 1.5)) }
-            if matches!(m.kind, Tool::Arrow | Tool::Box | Tool::Blur) { for q in &m.p { dot(g, *q) } }
+            if !m.thin() { let b = m.frame(v); let (a, b) = (on((b.x, b.y)), on((b.x + b.w, b.y + b.h))); g.clip(r.x, r.y, r.w, r.h, |g| g.dashes(a.0, a.1, b.0 - a.0, b.1 - a.1, 1.5)) }
+            if m.ends() { for q in &m.p { dot(g, *q) } }
+            for (i, q) in self.sheet.grips(v) { if i < 4 { dot(g, q) } else { let q = on(q); let (w, h) = if i % 2 == 0 { (16.0, 7.0) } else { (7.0, 16.0) }; g.bar(q.0 - w / 2.0 - 1.2, q.1 - h / 2.0 - 1.2, w + 2.4, h + 2.4, 4.7, [0.0, 0.0, 0.0, 0.45]); g.bar(q.0 - w / 2.0, q.1 - h / 2.0, w, h, 3.5, WHITE) } }
         }
     }
     fn tools(&mut self, g: &mut Gfx, cx: f32, y: f32) {
@@ -404,7 +425,7 @@ impl Retouch {
                 Tool::Number => { g.frame(x + 12.0, y + 12.0, 20.0, 20.0, 10.0, 2.0, c); g.text("1", x + 22.0, y + 22.0, 13.0, 700, c, At::Mid, 20.0); }
                 _ => g.icon(icon, x + 12.0, y + 12.0, 20.0, c, false),
             }
-            if over { tip = Some((x + ROW / 2.0, match t { Tool::Move => self.t("הזזה", "Move"), Tool::Pen => self.t("עט", "Pen"), Tool::Marker => self.t("מרקר", "Marker"), Tool::Arrow => self.t("חץ", "Arrow"), Tool::Box => self.t("מסגרת", "Frame"), Tool::Text => self.t("טקסט", "Text"), Tool::Blur => self.t("טשטוש", "Blur"), Tool::Number => self.t("מספרים", "Numbers"), Tool::Crop => self.t("חיתוך", "Crop") }.to_string())) }
+            if over { tip = Some((x + ROW / 2.0, match t { Tool::Move => self.t("הזזה", "Move"), Tool::Pen if self.shapes => self.t("עט. עצירה בסוף מיישרת לצורה", "Pen. Hold at the end for an exact shape"), Tool::Pen => self.t("עט", "Pen"), Tool::Marker => self.t("מרקר", "Marker"), Tool::Arrow => self.t("חץ", "Arrow"), Tool::Box => self.t("מסגרת", "Frame"), Tool::Text => self.t("טקסט", "Text"), Tool::Blur => self.t("טשטוש", "Blur"), Tool::Number => self.t("מספרים", "Numbers"), Tool::Crop => self.t("חיתוך", "Crop") }.to_string())) }
             self.hits.push((act, [x - 1.0, y, ROW + 2.0, ROW]));
             a += ROW + 2.0;
         }

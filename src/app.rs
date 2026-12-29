@@ -84,6 +84,8 @@ fn written() { if let Ok(l) = LATER.0.lock() { let _ = LATER.1.wait_timeout_whil
 pub struct Settings { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub click: bool, pub volume: bool, pub lang: bool, pub caps: bool, pub num: bool, pub power: bool, pub song: bool, pub stay: u8, pub game: bool, pub desk: bool, pub pic: Pic, pub last: &'static str, pub follow: bool, pub motion: bool, pub auto: bool, pub card: bool, pub large: bool, pub sight: u8,
     /// Screenshots of Windows show in the island, there is a shortcut of our own, and each is also saved as a file.
     pub shots: bool, pub shot_key: bool, pub shot_file: bool,
+    /// A line in the editor of pictures becomes a true form when the hand rests.
+    pub shapes: bool,
     /// Messages of other programs in the island, only who wrote, and without Windows' own window for them.
     pub toasts: bool, pub veil: bool, pub hush: bool,
     /// Bluetooth devices, the brightness, the microphone, who uses the camera, and the look of the bars.
@@ -118,7 +120,7 @@ pub struct Settings { pub rtl: bool, pub pill: bool, pub tuck: Tuck, pub click: 
     pub wall: bool, pub hue: u8, pub hue_clock: bool,
     /// The preset that was chosen last (none: 0), whether presets are about the desktop too, and the shortcut for the next one.
     pub preset: u16, pub preset_desk: bool, pub preset_key: bool }
-impl Default for Settings { fn default() -> Self { Self { rtl: true, pill: false, tuck: Tuck::Line, click: false, volume: true, lang: true, caps: true, num: true, power: true, song: true, stay: 1, game: true, desk: true, pic: Pic::Scene("dawn"), last: "dawn", follow: false, motion: false, auto: true, card: false, large: false, sight: 1, shots: true, shot_key: true, shot_file: false, toasts: true, veil: false, hush: false, blue: true, light: true, mic: true, uses: true, bars: 0, tape: false, many: true, alone: false, wheels: [0; 2], shelf: true, list: false, peek: true, turn: true, phone: true, clips: true, clips_stay: true, mixer: true, cal: true, week: false, meet: true, todo: true, todo_key: true, mind: true, sky: true, wet: true, heb: true, rests: true, eve: false, screen: true, breaks: 0, gauge: true, water: false, goal: 8, drink: false, money: false, find: true, seeks: [true; 5], hue_key: true, notes: true, note_key: true, prompt: false, prompt_key: true, unseen: true, screens: 0, wait: false, wait_after: 0, wait_look: 0, wait_moves: true, order: Order::default(), tiles: Tiles::default(), home: false, wall: false, hue: 0, hue_clock: false, preset: 0, preset_desk: false, preset_key: true } } }
+impl Default for Settings { fn default() -> Self { Self { rtl: true, pill: false, tuck: Tuck::Line, click: false, volume: true, lang: true, caps: true, num: true, power: true, song: true, stay: 1, game: true, desk: true, pic: Pic::Scene("dawn"), last: "dawn", follow: false, motion: false, auto: true, card: false, large: false, sight: 1, shots: true, shot_key: true, shot_file: false, shapes: true, toasts: true, veil: false, hush: false, blue: true, light: true, mic: true, uses: true, bars: 0, tape: false, many: true, alone: false, wheels: [0; 2], shelf: true, list: false, peek: true, turn: true, phone: true, clips: true, clips_stay: true, mixer: true, cal: true, week: false, meet: true, todo: true, todo_key: true, mind: true, sky: true, wet: true, heb: true, rests: true, eve: false, screen: true, breaks: 0, gauge: true, water: false, goal: 8, drink: false, money: false, find: true, seeks: [true; 5], hue_key: true, notes: true, note_key: true, prompt: false, prompt_key: true, unseen: true, screens: 0, wait: false, wait_after: 0, wait_look: 0, wait_moves: true, order: Order::default(), tiles: Tiles::default(), home: false, wall: false, hue: 0, hue_clock: false, preset: 0, preset_desk: false, preset_key: true } } }
 /// The colour of Windows' own wallpaper: which picture it is of, whether to look which one shows now, and the one that is being read; and what was done with the colour last.
 #[derive(Default)]
 struct Dye { own: Option<Tone>, of: String, look: bool, minute: u16, asks: Option<std::sync::mpsc::Receiver<Tone>>, done: Option<(u8, bool, Option<Tone>)> }
@@ -159,6 +161,7 @@ impl Settings {
                 "shots" => s.shots = on,
                 "shot-key" => s.shot_key = on,
                 "shot-file" => s.shot_file = v == "on",
+                "shapes" => s.shapes = on,
                 "messages" => s.toasts = on,
                 "messages-hidden" => s.veil = v == "on",
                 "messages-only-here" => s.hush = v == "on",
@@ -242,7 +245,7 @@ impl Settings {
             ("wheel", WHEELS[self.wheels[0].min(3) as usize]), ("ctrl-wheel", WHEELS[self.wheels[1].min(3) as usize]),
             ("messages", on(self.toasts)), ("messages-hidden", on(self.veil)), ("messages-only-here", on(self.hush)), ("music-look", if self.tape { "cassette" } else { "cover" }), ("players", on(self.many)), ("players-alone", on(self.alone)), ("bluetooth", on(self.blue)), ("brightness", on(self.light)), ("microphone", on(self.mic)), ("camera", on(self.uses)), ("shelf", on(self.shelf)), ("shelf-look", if self.list { "list" } else { "cards" }), ("peek", on(self.peek)), ("convert", on(self.turn)), ("phone", on(self.phone)), ("copies", on(self.clips)), ("copies-stay", on(self.clips_stay)), ("program-sound", on(self.mixer)), ("calendar", on(self.cal)), ("calendar-look", if self.week { "week" } else { "month" }), ("meetings", on(self.meet)), ("tasks", on(self.todo)), ("task-key", on(self.todo_key)), ("reminders", on(self.mind)), ("weather", on(self.sky)), ("rain", on(self.wet)), ("hebrew-calendar", on(self.heb)), ("rest-times", on(self.rests)), ("rest-word", on(self.eve)), ("screen-time", on(self.screen)), ("rest-after", &breaks), ("load", on(self.gauge)), ("water", on(self.water)), ("cups", &cups), ("water-word", on(self.drink)), ("expenses", on(self.money)), ("search", on(self.find)), ("search-in", &seeks), ("pick-colour", on(self.hue_key)), ("notes", on(self.notes)), ("note-key", on(self.note_key)), ("teleprompter", on(self.prompt)), ("teleprompter-key", on(self.prompt_key)), ("teleprompter-unseen", on(self.unseen)), ("pages", &order), ("home", &tiles), ("always-home", on(self.home)), ("music-bars", BARS[self.bars.min(3) as usize]),
             ("volume", on(self.volume)), ("keyboard", on(self.lang)), ("caps", on(self.caps)), ("num", on(self.num)), ("stay", ["short", "usual", "long"][self.stay as usize]), ("power", on(self.power)), ("song", on(self.song)), ("game", on(self.game)),
-            ("widgets", on(self.wall)), ("colour", HUES[self.hue as usize]), ("colour-clock", on(self.hue_clock)), ("desk", on(self.desk)), ("picture", match self.pic { Pic::Scene(id) => id, Pic::Own => "own" }), ("background", self.last), ("into-windows", on(self.follow)), ("motion", on(self.motion)), ("updates", on(self.auto)), ("card", on(self.card)), ("large", on(self.large)), ("view-large", SIZES[self.sight.min(2) as usize]), ("shots", on(self.shots)), ("shot-key", on(self.shot_key)), ("shot-file", on(self.shot_file)),
+            ("widgets", on(self.wall)), ("colour", HUES[self.hue as usize]), ("colour-clock", on(self.hue_clock)), ("desk", on(self.desk)), ("picture", match self.pic { Pic::Scene(id) => id, Pic::Own => "own" }), ("background", self.last), ("into-windows", on(self.follow)), ("motion", on(self.motion)), ("updates", on(self.auto)), ("card", on(self.card)), ("large", on(self.large)), ("view-large", SIZES[self.sight.min(2) as usize]), ("shots", on(self.shots)), ("shot-key", on(self.shot_key)), ("shot-file", on(self.shot_file)), ("shapes", on(self.shapes)),
             ("preset", &preset), ("preset-desk", on(self.preset_desk)), ("preset-key", on(self.preset_key)),
         ].iter().map(|(k, v)| format!("{k} {v}\n")).collect()
     }
@@ -959,6 +962,7 @@ impl App {
             Want::Shots => s.shots ^= true,
             Want::ShotKey => s.shot_key ^= true,
             Want::ShotFile => s.shot_file ^= true,
+            Want::Shapes => s.shapes ^= true,
             Want::ShotNow => { self.prefs = None; win::note(Ev::Snap(win::Ask::Begin)) }
             Want::Auto => { s.auto ^= true; update::AUTO.store(s.auto, std::sync::atomic::Ordering::Relaxed) }
             Want::Startup => setup::start_with_windows(!setup::starts_with_windows()),

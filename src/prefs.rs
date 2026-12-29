@@ -161,7 +161,7 @@ unsafe fn edge(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
 
 /// What the user asked for by a press.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Want { Wall, Cell(u8), Tidy, Hue(u8), HueClock, Page(usize), Lang(bool), Startup, Auto, Check, Update, Install, Tuck(Tuck), Pill(bool), Click(bool), Volume, Keys, Caps, Num, Power, Song, Stay(u8), Game, Games, Said(bool), Shots, ShotKey, ShotFile, ShotNow, Desk, Pic(Pic), Edit(Pic), Fresh, Motion, Card, Report, Remove, Quit, /// The buttons of the window; and whether it is as large as the screen from now on.
+pub enum Want { Wall, Cell(u8), Tidy, Hue(u8), HueClock, Page(usize), Lang(bool), Startup, Auto, Check, Update, Install, Tuck(Tuck), Pill(bool), Click(bool), Volume, Keys, Caps, Num, Power, Song, Stay(u8), Game, Games, Said(bool), Shots, ShotKey, ShotFile, Shapes, ShotNow, Desk, Pic(Pic), Edit(Pic), Fresh, Motion, Card, Report, Remove, Quit, /// The buttons of the window; and whether it is as large as the screen from now on.
     Large, Least, Close, Wide(bool), Size(u8),
     /// Messages: at all, only who wrote, only here, from one program, and the page of Windows that allows it. Then the other new ones.
     Toasts, Veil, Hush, Writer(u16), Allow, Blue, Light, Mic, Uses, Bars(u8), Tape(bool), Many, Alone, Wheel(u8, u8),
@@ -1124,13 +1124,14 @@ impl Pen {
         self.words(g, y, self.t("צילום של אזור, חלון או כל המסך", "Take an area, a window or the screen"), self.t("הצילום מופיע באי, ומשם עורכים או גוררים אותו", "It shows on the island, to edit or drag from there"), 330.0);
         self.button(g, y, self.t("צלם", "Take"), Want::ShotNow, true);
         let y = y + ROW + 16.0;
-        self.group(g, y, 3);
+        self.group(g, y, 4);
         self.toggle(g, y, self.t("קיצור Ctrl+Alt+S", "Shortcut Ctrl+Alt+S"), if f.free { self.t("מצלמים בכל רגע, מכל מקום", "Take one at any moment, from anywhere") } else { self.t("תוכנה אחרת כבר משתמשת בקיצור הזה", "Another program already uses this shortcut") }, Want::ShotKey, s.shot_key);
         self.toggle(g, y + ROW, self.t("גם צילומים של Windows מופיעים באי", "Screenshots of Windows show on the island too"), "Win+Shift+S, Print Screen", Want::Shots, s.shots);
         self.toggle(g, y + 2.0 * ROW, self.t("שמירה גם כקובץ", "Also save as a file"), self.t("כל צילום נשמר לבד בתיקיית צילומי המסך", "Each one goes to the Screenshots folder by itself"), Want::ShotFile, s.shot_file);
+        self.toggle(g, y + 3.0 * ROW, self.t("ציור ביד הופך לצורה מדויקת", "Drawn by hand, made exact"), self.t("עיגול, מרובע או קו: מחזיקים רגע בסוף הציור", "A circle, a rectangle or a line: hold still at the end"), Want::Shapes, s.shapes);
         let (x, at) = self.start();
-        g.text(self.t("כל צילום מועתק מיד, אז אפשר להדביק אותו בלי ללחוץ על כלום.", "Each one is copied right away, ready to paste."), x + if self.he { -4.0 } else { 4.0 }, y + 3.0 * ROW + 20.0, 12.5, 400, MUTE, at, 450.0);
-        y + 3.0 * ROW + 28.0
+        g.text(self.t("כל צילום מועתק מיד, אז אפשר להדביק אותו בלי ללחוץ על כלום.", "Each one is copied right away, ready to paste."), x + if self.he { -4.0 } else { 4.0 }, y + 4.0 * ROW + 20.0, 12.5, 400, MUTE, at, 450.0);
+        y + 4.0 * ROW + 28.0
     }
     fn tools(&mut self, g: &mut Gfx, f: &Facts) -> f32 {
         self.title(g, self.t("כלים", "Tools"));
