@@ -92,7 +92,7 @@ Keys 0x11, 0x12, 0x56; Start-Sleep -Milliseconds 900; Keys 0x11, 0x12, 0x56; Sta
 
 # Several pictures among the copies: the newest has a white edge for some seconds, and each can be drawn on. The last one can be seen through.
 function Seen($x, $y) { $b = New-Object System.Drawing.Bitmap 1, 1; $g = [System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($x, $y, 0, 0, $b.Size); $c = $b.GetPixel(0, 0); $g.Dispose(); $b.Dispose(); $c }
-function Edge { $c = Seen ($mid + 249) 54; $c.R -gt 235 -and $c.G -gt 235 -and $c.B -gt 235 }
+function Edge { $c = Seen ($mid + 249) 53; $c.R -gt 235 -and $c.G -gt 235 -and $c.B -gt 235 }
 function Editor { [U]::IsWindowVisible([U]::FindWindow('NoonRetouch', 'Noon')) }
 $j = New-Object System.Drawing.Bitmap 900, 600; $g = [System.Drawing.Graphics]::FromImage($j); $g.Clear('DarkOliveGreen'); $g.Dispose(); [System.Windows.Forms.Clipboard]::SetImage($j); Start-Sleep 1
 $j = New-Object System.Drawing.Bitmap 800, 500; $g = [System.Drawing.Graphics]::FromImage($j); $g.FillRectangle([System.Drawing.Brushes]::MidnightBlue, 60, 60, 200, 120); $g.Dispose(); $m = New-Object IO.MemoryStream; $j.Save($m, [System.Drawing.Imaging.ImageFormat]::Png)
