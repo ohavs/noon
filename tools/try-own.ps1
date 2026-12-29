@@ -67,7 +67,7 @@ function Is($id) { [bool](Select-String "^picture $id`$" "$data\settings.txt" -Q
 Start-Process $noon; Start-Sleep 2; Page 'desktop'; Shot 'r-all'
 Pref 80 179; Await 'A picture of the user in the list after' 30 { Kept '4 -' }
 Pref 419 278; Await 'One of ours in the list after' 30 { Kept '5 dawn' }; Shot 'r-kept'
-Pref 387 278; Start-Sleep 4; Large 78 218; Large 206 34; Shot 'r-saving'; Await 'From the editor in the list after' 30 { Kept '6 dawn' }; Start-Sleep 1; Shot 'r-editor'
+Pref 387 278; Start-Sleep 4; Large 162 218; Large 206 34; Shot 'r-saving'; Await 'From the editor in the list after' 30 { Kept '6 dawn' }; Start-Sleep 1; Shot 'r-editor'
 if ((Get-Content "$data\desks\my6.txt" -Raw) -eq (Get-Content "$data\desks\my5.txt" -Raw)) { $bad += 'what was done in the editor is not in the list' }; if (Test-Path "$data\desks\dawn.txt") { $bad += 'the background it was made of was changed too' }
 Large 73 34; Await 'And on the desktop after' 20 { Is 'my6' }; Start-Sleep 2
 Pref 336 130; Shot 'r-list'; Pref 219 86; Start-Sleep 1; Pref 61 200; foreach ($i in 1..6) { Pref 195 144 }; Shot 'r-turns'
