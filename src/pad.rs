@@ -37,8 +37,8 @@ impl Write {
             Ev::Tool(a) if self.shown => self.act(n, a),
             Ev::Blur if n.d.kit.pad.typing && n.m.is_open() && self.took.take().is_some_and(|k| t - k < 0.5) => n.focus(true),
             Ev::Blur => if n.d.kit.pad.typing { (n.d.kit.pad.typing, n.m.held) = (false, false); if !n.m.inside && n.m.is_open() { n.shut() } n.again() },
-            Ev::Type(c) if n.d.kit.pad.typing => self.typed(n, c),
-            Ev::Key(k) if n.d.kit.pad.typing => self.key(n, VIRTUAL_KEY(k)),
+            Ev::Type(c, shift) if n.d.kit.pad.typing => self.typed(n, c, shift),
+            Ev::Key(k, ctrl, shift) if n.d.kit.pad.typing => self.key(n, VIRTUAL_KEY(k), ctrl, shift),
             _ => {}
         }
     }
@@ -63,7 +63,7 @@ impl Write {
     }
     fn seen(&mut self, n: &mut Notch) { let rtl = n.m.rtl; if let Some(ty) = n.types() { n.d.kit.pad.lay(&ty, rtl) } n.d.kit.pad.follow(); n.again() }
     fn put(&mut self, n: &mut Notch, s: &str, letter: bool) { self.step(n, letter); n.d.kit.pad.field.put(s); self.changed(n) }
-    fn typed(&mut self, n: &mut Notch, c: u16) {
+    fn typed(&mut self, n: &mut Notch, c: u16, shift: bool) {
         match c {
             1 => { n.d.kit.pad.field.all(); self.run = false; n.again() }
             3 | 24 => {
@@ -71,7 +71,7 @@ impl Write {
                 if !s.is_empty() && crate::services::copy(n.feel(), &s, false) && c == 24 { self.step(n, false); n.d.kit.pad.field.wipe(); self.changed(n) }
             }
             22 => if let Some(s) = crate::services::pasted(n.feel()) { self.put(n, &s, false) },
-            26 | 25 => self.back(n, c == 25 || held(VK_SHIFT)),
+            26 | 25 => self.back(n, c == 25 || shift),
             8 | 127 => { let f = &n.d.kit.pad.field; if f.at == 0 && f.from == 0 { return } self.step(n, c == 8 && f.at == f.from); n.d.kit.pad.field.go(if c == 8 { Go::Back } else { Go::Word }); self.changed(n) }
             13 => self.put(n, "\n", false),
             0xd800..0xdc00 => self.half = c,
@@ -89,8 +89,7 @@ impl Write {
         self.run = false;
         self.changed(n);
     }
-    fn key(&mut self, n: &mut Notch, k: VIRTUAL_KEY) {
-        let (hold, whole) = (held(VK_SHIFT), held(VK_CONTROL));
+    fn key(&mut self, n: &mut Notch, k: VIRTUAL_KEY, whole: bool, hold: bool) {
         let p = &mut n.d.kit.pad;
         // Which way is on depends on the paragraph, as the eye goes.
         let rtl = p.way(n.m.rtl);

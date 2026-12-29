@@ -3,11 +3,12 @@ param([string]$Exe, [string]$Out)
 . "$PSScriptRoot/hands.ps1"
 $Out = (Resolve-Path $Out).Path
 function Note($what, $value) { "${what}: $value" | Tee-Object "$Out/note.txt" -Append }
-# The arrows and their neighbours, alone or with others held.
+# The arrows and their neighbours, alone or with others held. A quick hand: what was held is let go at once.
 function Go($key, [byte[]]$with = @(), $times = 1) {
   foreach ($k in $with) { [U]::keybd_event($k, 0, 0, 0) }
-  foreach ($i in 1..$times) { [U]::keybd_event($key, 0, 1, 0); [U]::keybd_event($key, 0, 3, 0); Start-Sleep -Milliseconds 30 }
+  foreach ($i in 1..$times) { if ($i -gt 1) { Start-Sleep -Milliseconds 30 }; [U]::keybd_event($key, 0, 1, 0); [U]::keybd_event($key, 0, 3, 0) }
   foreach ($k in $with) { [U]::keybd_event($k, 0, 2, 0) }
+  Start-Sleep -Milliseconds 30
 }
 $left, $up, $right, $down, $home1, $end1, $shift, $ctrl, $enter = 0x25, 0x26, 0x27, 0x28, 0x24, 0x23, 0x10, 0x11, 0x0D
 function Text { [System.Windows.Forms.Clipboard]::GetText().Replace("`r`n", '/') }

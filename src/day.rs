@@ -220,11 +220,11 @@ impl Day {
             Ev::Tool(a) => self.act(n, set, a),
             Ev::Blur if n.d.kit.diary.typing && n.m.is_open() && self.took.take().is_some_and(|k| t - k < 0.5) => n.focus(true),
             Ev::Blur => if n.d.kit.diary.typing { (n.d.kit.diary.typing, n.m.held) = (false, false); if !n.m.inside && n.m.is_open() { n.shut() } n.again() },
-            Ev::Type(c) if n.d.kit.diary.typing => {
+            Ev::Type(c, _) if n.d.kit.diary.typing => {
                 let feel = n.feel();
                 if n.d.kit.diary.field.typed(c, &mut self.half, || crate::services::pasted(feel)) { n.m.held = true; n.again() }
             }
-            Ev::Key(c) if n.d.kit.diary.typing => {
+            Ev::Key(c, ..) if n.d.kit.diary.typing => {
                 let f = &mut n.d.kit.diary.field;
                 let rtl = f.rtl().unwrap_or(set.rtl);
                 match VIRTUAL_KEY(c) {

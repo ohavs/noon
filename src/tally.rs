@@ -98,11 +98,11 @@ impl Tally {
             },
             Ev::Blur if n.d.kit.tally.typing && n.m.is_open() && self.took.take().is_some_and(|k| now - k < 0.5) => n.focus(true),
             Ev::Blur if n.d.kit.tally.typing => { (n.d.kit.tally.typing, n.m.held) = (false, false); if !n.m.inside && n.m.is_open() { n.shut() } n.again() }
-            Ev::Type(c) if n.d.kit.tally.typing => {
+            Ev::Type(c, _) if n.d.kit.tally.typing => {
                 let feel = n.feel();
                 if n.d.kit.tally.field.typed(c, &mut self.half, || crate::services::pasted(feel)) { n.m.held = true; self.guess(n) }
             }
-            Ev::Key(c) if n.d.kit.tally.typing => {
+            Ev::Key(c, ..) if n.d.kit.tally.typing => {
                 let f = &mut n.d.kit.tally.field;
                 let rtl = f.rtl().unwrap_or(set.rtl);
                 match VIRTUAL_KEY(c) {

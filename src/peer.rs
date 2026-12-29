@@ -56,7 +56,7 @@ impl Peer {
                 self.hand(n, set);
             }
             Ev::Tool(a) if here(n) => self.act(n, set, a),
-            Ev::Key(k) if here(n) => self.key(n, set, VIRTUAL_KEY(k)),
+            Ev::Key(k, ..) if here(n) => self.key(n, set, VIRTUAL_KEY(k)),
             Ev::Blur if here(n) && self.took.take().is_some_and(|t| n.now() - t < 0.5) => n.focus(true),
             _ => {}
         }

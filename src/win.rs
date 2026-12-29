@@ -43,7 +43,8 @@ pub enum Ev { Move(i32, i32), Leave, Down, Up, Wheel(f32, bool), Beat, Near, Pow
     Awake, /// Whatever is not written down yet: it may be too late in a moment.
     Keep, Clip, Snap(Ask),
     /// The pages that can be left out: something pressed there, something pulled off, how loud a program shall be. Then what is dragged over us, and that it was let go; and the keyboard while we have it.
-    Tool(Act), Pull(Act), Level(u8, f32), Drag(Option<(i32, i32)>), Dropped, Key(u16), Type(u16), Blur,
+    Tool(Act), Pull(Act), Level(u8, f32), Drag(Option<(i32, i32)>), Dropped, /// A key with Ctrl and with Shift, and a letter with Shift: as they were when it was pressed. A moment later a quick hand has let them go.
+    Key(u16, bool, bool), Type(u16, bool), Blur,
     /// The brightness Windows told us, in hundredths; a Bluetooth device came or went; something was plugged in; a message to open.
     Bright(u32), Radio(u64, bool), Devices,
     /// One of the presets of the settings is wanted.
@@ -119,8 +120,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             // Windows is about to end. After this it may stop us at any moment.
             WM_QUERYENDSESSION => { note(Ev::Keep); return LRESULT(1) }
             WM_CLIPBOARDUPDATE => note(Ev::Clip),
-            WM_KEYDOWN => note(Ev::Key(wp.0 as u16)),
-            WM_CHAR => note(Ev::Type(wp.0 as u16)),
+            WM_KEYDOWN => note(Ev::Key(wp.0 as u16, GetKeyState(VK_CONTROL.0 as i32) < 0, GetKeyState(VK_SHIFT.0 as i32) < 0)),
+            WM_CHAR => note(Ev::Type(wp.0 as u16, GetKeyState(VK_SHIFT.0 as i32) < 0)),
             WM_KILLFOCUS => note(Ev::Blur),
             services::WAKE => {}
             SHOW => note(Ev::Settings),

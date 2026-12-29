@@ -39,11 +39,11 @@ impl Seek {
             Ev::Tool(Act::Used(i)) => if let Some(p) = n.d.kit.ask.used.get(i as usize).and_then(|u| self.programs.get(u.0 as usize)) { let k = p.key.clone(); self.act(n, set, Do::Program(k)) },
             Ev::Blur if n.d.kit.ask.typing && n.m.is_open() && self.took.take().is_some_and(|k| t - k < 0.5) => n.focus(true),
             Ev::Blur => if n.d.kit.ask.typing { (n.d.kit.ask.typing, n.m.held) = (false, false); if n.m.is_open() { n.shut() } n.again() },
-            Ev::Type(c) if n.d.kit.ask.typing => {
+            Ev::Type(c, _) if n.d.kit.ask.typing => {
                 let feel = n.feel();
                 if n.d.kit.ask.field.typed(c, &mut self.half, || crate::services::pasted(feel)) { self.changed(n, set) }
             }
-            Ev::Key(c) if n.d.kit.ask.typing => {
+            Ev::Key(c, ..) if n.d.kit.ask.typing => {
                 let k = &mut n.d.kit.ask;
                 let (rtl, many) = (k.field.rtl().unwrap_or(set.rtl), k.rows.len());
                 match VIRTUAL_KEY(c) {

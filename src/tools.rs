@@ -106,7 +106,7 @@ impl Tools {
             },
             Ev::Blur if n.d.kit.typing && n.m.is_open() && self.took.take().is_some_and(|t| now - t < 0.5) => n.focus(true),
             Ev::Blur => if n.d.kit.typing { (n.d.kit.typing, n.m.held) = (false, false); if !n.m.inside && n.m.is_open() { n.shut() } n.again() },
-            Ev::Type(c) if n.d.kit.typing => {
+            Ev::Type(c, _) if n.d.kit.typing => {
                 let k = &mut n.d.kit;
                 match c { 8 => { k.find.pop(); } 127 => k.find.clear(), 32.. if k.find.chars().count() < 60 => if let Some(c) = char::from_u32(c as u32).filter(|c| *c != ' ' || !k.find.is_empty()) { k.find.push(c) }, _ => return }
                 k.sel = 0;
@@ -114,7 +114,7 @@ impl Tools {
                 k.follow();
                 n.again();
             }
-            Ev::Key(c) if n.d.kit.typing => {
+            Ev::Key(c, ..) if n.d.kit.typing => {
                 let (rtl, many) = (set.rtl, n.d.kit.shown.len());
                 let k = &mut n.d.kit;
                 let to = match VIRTUAL_KEY(c) {
