@@ -1,0 +1,20 @@
+Resting before: 0.7 MB (all 3.8 MB, with shared parts 2.5 MB)
+The screen to choose from after: 227 ms
+While choosing: 17.1 MB (all 23.9 MB, with shared parts 43.4 MB)
+The island with the screenshot after: 27 ms
+On the clipboard: 1000x600
+The editor after: 51 ms
+With the editor open: 14.7 MB (all 22.5 MB, with shared parts 53.2 MB)
+A circle by hand is this wide: 170 150 209 157
+A true circle after: 700 ms
+and then: 155 156 154 156
+Pulled by its corner: 205 205 204 206
+Taken back twice: 170 150 141 157
+The file in the folder after: 3 ms
+Files on the desktop after dragging: 1
+The island for the X after: 34 ms
+The X closed it in: 111 ms
+The island once more after: 33 ms
+It left by itself in: 4015 ms
+Resting afterwards: 1.2 MB (all 12.8 MB, with shared parts 3.0 MB)
+Processor at rest: 0.00% of one core

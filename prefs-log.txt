@@ -1,0 +1,101 @@
+11:21:26.347 installed 0.18.0
+11:21:26.390 start 0.18.0
+11:21:26.688 background dawn drawn in 220 ms
+11:21:26.735 desktop layer: Still
+11:21:26.735 colour: 256 1
+11:21:27.974 desktop layer Still: 98% seen
+11:22:11.925 press: Page(0), seen after 16 ms, then still for 0 ms at most
+11:22:13.599 press: Page(1), seen after 1 ms, then still for 32 ms at most
+11:22:15.174 press: Page(2), seen after 31 ms, then still for 34 ms at most
+11:22:15.873 press: Page(2), seen after 16 ms, then still for 0 ms at most
+11:22:17.682 press: Page(3), seen after 31 ms, then still for 35 ms at most
+11:22:19.130 press: Page(2), seen after 16 ms, then still for 32 ms at most
+11:22:20.304 press: Page(4), seen after 16 ms, then still for 36 ms at most
+11:22:21.744 press: Page(2), seen after 15 ms, then still for 32 ms at most
+11:22:22.956 press: Page(5), seen after 16 ms, then still for 47 ms at most
+11:22:24.355 press: Page(2), seen after 15 ms, then still for 32 ms at most
+11:22:25.595 press: Page(6), seen after 16 ms, then still for 45 ms at most
+11:22:26.999 press: Page(2), seen after 16 ms, then still for 31 ms at most
+11:22:28.186 press: Page(7), seen after 15 ms, then still for 32 ms at most
+11:22:29.643 press: Page(2), seen after 16 ms, then still for 32 ms at most
+11:22:30.823 press: Page(8), seen after 15 ms, then still for 31 ms at most
+11:22:32.269 press: Page(2), seen after 16 ms, then still for 33 ms at most
+11:22:33.476 press: Page(9), seen after 15 ms, then still for 32 ms at most
+11:22:34.897 press: Page(2), seen after 16 ms, then still for 32 ms at most
+11:22:36.077 press: Page(10), seen after 15 ms, then still for 34 ms at most
+11:22:37.510 press: Page(2), seen after 16 ms, then still for 32 ms at most
+11:22:38.723 press: Page(11), seen after 15 ms, then still for 61 ms at most
+11:22:40.137 press: Page(2), seen after 16 ms, then still for 32 ms at most
+11:22:41.383 press: Page(12), seen after 16 ms, then still for 50 ms at most
+11:22:42.814 press: Page(2), seen after 15 ms, then still for 32 ms at most
+11:22:44.010 press: Page(13), seen after 31 ms, then still for 33 ms at most
+11:22:45.426 press: Page(2), seen after 15 ms, then still for 32 ms at most
+11:22:46.623 press: Page(14), seen after 31 ms, then still for 35 ms at most
+11:22:48.039 press: Page(2), seen after 15 ms, then still for 32 ms at most
+11:22:49.286 press: Page(15), seen after 16 ms, then still for 48 ms at most
+11:22:50.546 press: Page(0), seen after 15 ms, then still for 35 ms at most
+11:22:51.818 press: Page(16), seen after 1 ms, then still for 31 ms at most
+11:22:53.176 press: Page(0), seen after 15 ms, then still for 47 ms at most
+11:22:54.435 press: Page(17), seen after 31 ms, then still for 34 ms at most
+11:22:55.820 press: Page(0), seen after 15 ms, then still for 33 ms at most
+11:22:57.074 press: Page(18), seen after 16 ms, then still for 32 ms at most
+11:22:58.430 press: Page(0), seen after 15 ms, then still for 33 ms at most
+11:22:59.719 press: Page(19), seen after 16 ms, then still for 30 ms at most
+11:23:01.071 press: Page(0), seen after 16 ms, then still for 48 ms at most
+11:23:02.341 press: Page(20), seen after 15 ms, then still for 16 ms at most
+11:23:04.595 press: Page(2), seen after 15 ms, then still for 47 ms at most
+11:23:05.779 press: Page(11), seen after 31 ms, then still for 46 ms at most
+11:23:07.016 press: Clips, seen after 63 ms, then still for 47 ms at most
+11:23:08.327 press: Clips, seen after 63 ms, then still for 44 ms at most
+11:23:10.553 press: Page(2), seen after 16 ms, then still for 37 ms at most
+11:23:11.718 press: Page(7), seen after 1 ms, then still for 33 ms at most
+11:23:12.916 press: Volume, seen after 31 ms, then still for 32 ms at most
+11:23:14.228 press: Volume, seen after 31 ms, then still for 32 ms at most
+11:23:16.315 press: Page(0), seen after 31 ms, then still for 49 ms at most
+11:23:17.529 press: Page(16), seen after 1 ms, then still for 35 ms at most
+11:23:20.203 background day drawn in 1688 ms
+11:23:20.248 desktop layer: Still
+11:23:20.249 colour: 236 1
+11:23:20.263 press: Pic(Scene("day")), seen after 15 ms, then still for 178 ms at most
+11:23:21.608 desktop layer Still: 98% seen
+11:23:26.189 press: Page(2), seen after 15 ms, then still for 46 ms at most
+11:23:27.369 press: Page(6), seen after 16 ms, then still for 48 ms at most
+11:23:28.544 press: Tape(true), seen after 46 ms, then still for 50 ms at most
+11:23:29.998 press: Tape(false), seen after 47 ms, then still for 49 ms at most
+11:23:31.376 press: Tape(true), seen after 47 ms, then still for 47 ms at most
+11:23:32.686 press: Tape(false), seen after 62 ms, then still for 55 ms at most
+11:23:34.035 press: Tape(true), seen after 47 ms, then still for 47 ms at most
+11:23:35.425 press: Tape(false), seen after 63 ms, then still for 67 ms at most
+11:23:36.727 press: Tape(true), seen after 63 ms, then still for 47 ms at most
+11:23:38.036 press: Tape(false), seen after 62 ms, then still for 47 ms at most
+11:23:39.629 press: Page(2), seen after 15 ms, then still for 32 ms at most
+11:23:40.837 press: Page(3), seen after 31 ms, then still for 33 ms at most
+11:23:47.562 press: Page(0), seen after 16 ms, then still for 48 ms at most
+11:24:12.427 press: Page(2), seen after 31 ms, then still for 47 ms at most
+11:24:13.620 press: Page(6), seen after 16 ms, then still for 33 ms at most
+11:24:14.764 press: Tape(true), seen after 47 ms, then still for 47 ms at most
+11:24:16.104 press: Tape(false), seen after 47 ms, then still for 61 ms at most
+11:24:17.575 press: Page(0), seen after 16 ms, then still for 47 ms at most
+11:24:19.048 press: Page(0), seen after 16 ms, then still for 0 ms at most
+11:24:20.775 press: Page(16), seen after 15 ms, then still for 32 ms at most
+11:24:21.739 press: Edit(Scene("day")), seen after 76 ms, then still for 0 ms at most
+11:24:29.867 press: Page(17), seen after 62 ms, then still for 51 ms at most
+11:24:30.498 press: Page(18), seen after 16 ms, then still for 38 ms at most
+11:24:31.325 press: Page(19), seen after 15 ms, then still for 34 ms at most
+11:24:31.921 press: Page(20), seen after 16 ms, then still for 31 ms at most
+11:24:32.769 press: Page(0), seen after 31 ms, then still for 63 ms at most
+11:24:33.345 press: Page(1), seen after 16 ms, then still for 31 ms at most
+11:24:34.294 press: Page(2), seen after 32 ms, then still for 56 ms at most
+11:24:34.877 press: Page(3), seen after 32 ms, then still for 69 ms at most
+11:24:35.619 press: Page(4), seen after 31 ms, then still for 65 ms at most
+11:24:36.309 press: Page(5), seen after 31 ms, then still for 78 ms at most
+11:24:36.969 press: Page(6), seen after 15 ms, then still for 62 ms at most
+11:24:37.678 press: Page(7), seen after 31 ms, then still for 49 ms at most
+11:24:38.365 press: Page(8), seen after 16 ms, then still for 46 ms at most
+11:24:39.111 press: Page(9), seen after 31 ms, then still for 47 ms at most
+11:24:39.832 press: Page(10), seen after 31 ms, then still for 63 ms at most
+11:24:40.550 press: Page(11), seen after 31 ms, then still for 63 ms at most
+11:24:41.250 press: Page(12), seen after 31 ms, then still for 60 ms at most
+11:24:41.965 press: Page(13), seen after 31 ms, then still for 70 ms at most
+11:24:42.643 press: Page(14), seen after 31 ms, then still for 63 ms at most
+11:24:43.373 press: Page(15), seen after 31 ms, then still for 71 ms at most

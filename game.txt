@@ -1,0 +1,10 @@
+The word about game mode after: 4003 ms
+Only the icon is left after: 1670 ms
+In game mode: 0.1 MB (all 2.2 MB, with shared parts 0.1 MB)
+Threads: 4
+Processor in game mode: 0.00% of one core
+Back after the game in: 1045 ms
+By hand after: 2746 ms
+Back by hand in: 38 ms
+By hand again after: 2749 ms
+Back from the Start menu in: 43 ms

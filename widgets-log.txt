@@ -1,0 +1,28 @@
+11:21:26.008 installed 0.18.0
+11:21:26.058 start 0.18.0
+11:21:26.416 background dawn drawn in 277 ms
+11:21:26.478 desktop layer: Still
+11:21:26.478 colour: 256 1
+11:21:27.778 desktop layer Still: 98% seen
+11:24:41.095 desktop layer: Still
+11:24:41.160 colour: 25 1
+11:24:42.356 desktop layer Still: 100% seen
+11:24:45.083 colour: 25 1
+11:24:50.256 the screen changed
+11:24:50.285 desktop layer: Still
+11:24:50.312 colour: 145 1
+11:24:53.345 desktop layer Still: 100% seen
+11:24:57.065 colour: our own
+11:25:00.142 the desktop layer was closed by Windows; back again
+11:25:00.144 no desktop yet
+11:25:01.463 desktop layer: Still
+11:25:01.548 desktop layer: Still
+11:25:01.573 desktop layer: Still
+11:25:02.663 desktop layer Still: 100% seen
+11:25:05.847 stop
+11:25:05.888 game mode, by hand
+11:25:09.900 game mode ends, by hand
+11:25:09.917 start 0.18.0
+11:25:09.963 desktop layer: Still
+11:25:09.967 colour: our own
+11:25:11.290 desktop layer Still: 100% seen

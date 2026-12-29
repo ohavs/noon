@@ -1,0 +1,16 @@
+Resting, listening: 0.7 MB (all 4.2 MB, with shared parts 2.6 MB)
+Processor when nobody told anything and only here is on: 0.00% of one core
+A message after: 206 ms
+Its program opened after: 125 ms
+A code after: 128 ms
+On the clipboard: 482913
+Several after: -172 ms
+Just after the messages, not at rest yet: 15.5 MB (all 24.1 MB, with shared parts 52.8 MB)
+Alert for microphone after: 40 ms
+Alert for brightness after: 32 ms
+Banner of Windows while only here: 0
+A message only here after: 113 ms
+Resting at the end: 1.9 MB (all 14.4 MB, with shared parts 4.4 MB)
+Processor at rest: 0.00% of one core
+While Windows writes 4856 times in 12 seconds: 1.6% of one core
+Processor at rest again: 0.00% of one core

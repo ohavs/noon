@@ -1,0 +1,9 @@
+With the page open: 9.1 MB (all 15.7 MB, with shared parts 27.2 MB)
+Goes: 905
+Processor while it goes: 9.24% of one core
+While it goes: 10.7 MB (all 18.2 MB, with shared parts 31.0 MB)
+The program over the whole screen came after: 668 ms
+Stopped: 0
+What is kept: 0.500 0.500
+words of a note
+Resting afterwards: 0.8 MB (all 7.2 MB, with shared parts 2.6 MB)

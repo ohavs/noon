@@ -1,0 +1,22 @@
+Resting before: 0.7 MB (all 4.0 MB, with shared parts 2.5 MB)
+The window for files after: 0.3 s
+The first picture ready after: 4.0 s
+Memory of the short second one, at most: 333 MB
+The editor with it: 38.9 MB (all 52.5 MB, with shared parts 74.3 MB)
+Processor for both ways: 3.9 s
+Cut again and on the desktop after: 0.6 s
+Resting with it: 2.5 MB (all 9.2 MB, with shared parts 5.5 MB)
+In the wallpaper after: 1.5 s
+Resting, in the wallpaper: 1.7 MB (all 12.1 MB, with shared parts 4.1 MB)
+The new wallpaper after: 2.6 s
+Resting after a new start: 2.4 MB (all 5.2 MB, with shared parts 14.7 MB)
+A picture of the user in the list after: 0.0 s
+One of ours in the list after: 0.0 s
+From the editor in the list after: 0.0 s
+And on the desktop after: 0.0 s
+Another one by itself after: 0.9 s
+On the desktop after: 0.4 s
+And the one after it: 58.6 s
+Processor for a minute with a change: 0.33 s
+Resting, with backgrounds that change: 1.0 MB (all 8.9 MB, with shared parts 2.8 MB)
+After a new start another one after: 19.9 s

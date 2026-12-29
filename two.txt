@@ -1,0 +1,2 @@
+Memory at rest with both: 3.3 MB (all 8.7 MB, with shared parts 13.6 MB)
+Processor at rest with both: 0.019% of one core

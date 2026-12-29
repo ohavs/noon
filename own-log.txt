@@ -1,0 +1,58 @@
+11:21:25.755 installed 0.18.0
+11:21:25.785 start 0.18.0
+11:21:25.983 background dawn drawn in 142 ms
+11:21:26.033 desktop layer: Still
+11:21:26.033 colour: 256 1
+11:21:27.471 desktop layer Still: 98% seen
+11:21:57.740 own picture my1: 3840x2160, made in 3050 ms, Place { x: 0.34, y: 0.32, s: 0.54, cut: 0.1, light: 0.5788893 }
+11:22:21.782 own picture my1: cut at 0.047 in 1388 ms
+11:22:22.331 background my1 drawn in 543 ms
+11:22:22.376 desktop layer: Still
+11:22:22.376 colour: 239 1
+11:22:23.586 desktop layer Still: 99% seen
+11:23:00.401 desktop layer: Still
+11:23:00.437 colour: 65 0
+11:23:10.151 own picture my2: 3840x2160, made in 2932 ms, Place { x: 0.5, y: 0.345, s: 0.54, cut: 0.1, light: 0.86030865 }
+11:23:10.213 desktop layer: Still
+11:23:16.086 background my2 drawn in 304 ms
+11:23:16.114 desktop layer: Still
+11:23:16.119 colour: 66 0
+11:23:17.361 desktop layer Still: 97% seen
+11:23:48.508 stop
+11:23:49.669 start 0.18.0
+11:23:49.721 desktop layer: Still
+11:23:49.727 colour: 66 0
+11:23:51.060 desktop layer Still: 98% seen
+11:23:52.190 own picture my3: 3840x2160, made in 2420 ms, Place { x: 0.66, y: 0.29500002, s: 0.54, cut: 0.1, light: 0.6618042 }
+11:23:52.448 background my3 drawn in 248 ms
+11:23:52.495 desktop layer: Still
+11:23:52.495 colour: 256 1
+11:23:53.777 desktop layer Still: 98% seen
+11:24:28.310 the list of the user has one more, or one as it is now
+11:24:29.518 the list of the user has one more, or one as it is now
+11:24:38.186 the list of the user has one more, or one as it is now
+11:24:41.337 the list of the user has one more, or one as it is now
+11:24:41.419 background my6 drawn in 167 ms
+11:24:41.458 desktop layer: Still
+11:24:41.458 colour: 256 1
+11:24:42.964 desktop layer Still: 97% seen
+11:25:00.091 another background, by itself
+11:25:00.501 background my4 drawn in 408 ms
+11:25:00.536 desktop layer: Still
+11:25:00.536 colour: 239 1
+11:25:02.060 desktop layer Still: 99% seen
+11:26:00.215 another background, by itself
+11:26:00.345 background my5 drawn in 128 ms
+11:26:00.391 desktop layer: Still
+11:26:00.392 colour: 256 1
+11:26:01.835 desktop layer Still: 98% seen
+11:26:40.368 stop
+11:26:40.405 start 0.18.0
+11:26:40.464 desktop layer: Still
+11:26:40.465 colour: 256 1
+11:26:41.825 desktop layer Still: 98% seen
+11:27:00.220 another background, by itself
+11:27:00.677 background my4 drawn in 455 ms
+11:27:00.728 desktop layer: Still
+11:27:00.730 colour: 239 1
+11:27:01.966 desktop layer Still: 99% seen

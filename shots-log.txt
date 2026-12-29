@@ -1,0 +1,12 @@
+11:21:23.914 installed 0.18.0
+11:21:24.246 start 0.18.0
+11:21:24.532 background dawn drawn in 217 ms
+11:21:24.586 desktop layer: Still
+11:21:24.586 colour: 256 1
+11:21:25.868 desktop layer Still: 98% seen
+11:21:39.791 screenshot of 1000x600 written in 61 ms
+11:22:09.084 screenshot of 600x400 written in 29 ms
+11:22:12.670 screenshot of 500x600 written in 37 ms
+11:24:01.394 screenshot of 1000x600 written in 54 ms
+11:24:04.261 screenshot of 1000x600 written in 62 ms
+11:24:44.556 stop

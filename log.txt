@@ -1,0 +1,22 @@
+11:21:40.878 installed 0.18.0
+11:21:40.913 start 0.18.0
+11:21:41.143 background dawn drawn in 156 ms
+11:21:41.194 desktop layer: Still
+11:21:41.194 colour: 256 1
+11:21:42.510 desktop layer Still: 98% seen
+11:23:40.376 desktop layer: Still
+11:23:40.441 colour: 262 1
+11:23:45.929 background dawn drawn in 133 ms
+11:23:45.961 desktop layer: Still
+11:23:45.962 colour: 256 1
+11:23:47.458 desktop layer Still: 96% seen
+11:24:23.574 background dolomites drawn in 194 ms
+11:24:23.612 desktop layer: Still
+11:24:23.613 colour: 57 0
+11:24:25.084 desktop layer Still: 98% seen
+11:25:26.264 stop
+11:25:26.314 start 0.18.0
+11:25:26.755 desktop layer: Moving
+11:25:27.084 colour: 231 0
+11:25:29.219 desktop layer Moving: 92% seen
+11:25:35.465 stop

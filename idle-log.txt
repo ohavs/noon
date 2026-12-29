@@ -1,0 +1,50 @@
+11:21:28.793 installed 0.18.0
+11:21:28.837 start 0.18.0
+11:21:29.166 background dawn drawn in 246 ms
+11:21:29.237 desktop layer: Still
+11:21:29.237 colour: 256 1
+11:21:30.459 desktop layer Still: 98% seen
+11:21:32.837 stop
+10:00:00.023 start 0.18.0
+10:00:00.462 background hours drawn in 224 ms
+10:00:00.517 desktop layer: Still
+10:00:00.517 colour: 236 1
+10:00:02.011 desktop layer Still: 98% seen
+04:37:12.253 background hours drawn in 247 ms
+04:37:12.327 desktop layer: Still
+04:37:12.328 colour: 256 1
+04:37:13.634 desktop layer Still: 98% seen
+22:00:06.023 background hours drawn in 5563 ms
+22:00:06.089 desktop layer: Still
+22:00:06.091 colour: 259 1
+22:00:07.368 desktop layer Still: 98% seen
+22:00:23.514 stop
+11:22:23.555 start 0.18.0
+11:22:24.567 background hours drawn in 958 ms
+11:22:24.656 desktop layer: Still
+11:22:24.657 colour: 236 1
+11:22:26.125 desktop layer Still: 98% seen
+11:22:36.042 the clock on the whole screen
+11:22:36.156 hides for NoonIdle 1920x1080
+11:22:46.049 is back for NoonSettings 746x990
+11:22:49.467 stop
+11:22:54.316 start 0.18.0
+11:22:54.406 desktop layer: Still
+11:22:54.412 colour: 236 1
+11:22:55.616 desktop layer Still: 98% seen
+11:23:00.939 the clock on the whole screen
+11:23:01.200 hides for NoonIdle 1920x1080
+11:23:15.220 is back for WindowsForms10.Window.8.app.0.1a7b00e_r8_ad1 656x399
+11:23:26.926 the clock on the whole screen
+11:23:27.275 stop
+11:23:27.313 start 0.18.0
+11:23:27.401 desktop layer: Still
+11:23:27.404 colour: 236 1
+11:23:28.589 desktop layer Still: 98% seen
+11:23:32.690 the clock on the whole screen
+11:23:32.971 hides for NoonIdle 1920x1080
+11:23:36.396 stop
+11:23:36.441 start 0.18.0
+11:23:36.517 desktop layer: Still
+11:23:36.523 colour: 236 1
+11:23:37.835 desktop layer Still: 98% seen

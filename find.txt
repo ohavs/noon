@@ -1,0 +1,20 @@
+Index of Windows: Running
+Resting, never searched: 0.7 MB (all 4.1 MB, with shared parts 2.5 MB)
+Open after: 166 ms
+While it is open: 10.5 MB (all 17.0 MB, with shared parts 31.6 MB)
+The short second one: 6.7 MB (all 10.3 MB, with shared parts 41.1 MB)
+A program in front after: 1856 ms
+It comes: Normal
+The sum: 36
+The settings of Windows after: 95 ms
+Windows knows the files after: 2 s (2) 
+The second one after files: 8.3 MB (all 12.4 MB, with shared parts 45.6 MB)
+A file opened after: 132 ms
+The glass after: 219 ms
+The colour taken after: 33 ms
+The colour: #E3C2A1, taken #E3C2A1
+As RGB: rgb(227, 194, 161)
+While a colour is chosen: 25.8 MB (all 34.2 MB, with shared parts 88.1 MB)
+The slowest move of the mouse while it opens: 2.00 ms
+Resting afterwards: 1.2 MB (all 10.5 MB, with shared parts 3.4 MB)
+Processor at rest: 0.00% of one core

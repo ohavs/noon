@@ -1,0 +1,45 @@
+Resting before: 0.7 MB (all 3.8 MB, with shared parts 2.5 MB)
+The board after: 1084 ms
+The place to let go after: 127 ms
+Files on the shelf after: 7 ms
+Files on the shelf: 3
+A file in a folder: plan at 1372, 599
+The place to let go, beside the line, after: 32 ms
+Still three, one of them on top: 3
+Words on the shelf after: 18 ms
+New files in Downloads: 1
+With the shelf open: 10.3 MB (all 19.7 MB, with shared parts 31.4 MB)
+Dragged out: 1
+Dragged out together: 4
+On the shelf after taking one off: 3
+Files in the folder: 3
+On the shelf after clearing: 0
+Files in the folder still: 3
+The first copy kept after: 61 ms
+Copies kept: 5
+The copies after the shortcut: 28 ms
+With the copies open: 11.5 MB (all 21.0 MB, with shared parts 42.2 MB)
+Pasted by Enter after: 230 ms
+Pasted by Enter: https://example.com/plan
+Pasted by a click, of six: 6
+What it wrote: https://example.com/plan#FF9A62https://example.com/plan#FF9A62https://example.com/plan#FF9A62https://example.com/plan
+Pasted by a click, opened by the mouse, after: 142 ms
+Two more pictures kept after: 71 ms
+The white edge after: 83 ms
+The white edge was there for: 3479 ms
+The editor over a copy after: 57 ms
+With a copy in the editor: 15.9 MB (all 25.8 MB, with shared parts 64.8 MB)
+Where the line bends: Color [A=255, R=255, G=75, B=75]
+The editor gone after: 20 ms
+The drawn picture among the copies after: 195 ms
+The drawn picture on the clipboard: 800x500
+Where one could see through it: 255 255 255
+The editor a second time after: 32 ms
+Left with Esc after: 17 ms
+Pictures lying about: 2
+Copies after only looking: 8
+Resting afterwards: 2.3 MB (all 12.2 MB, with shared parts 7.8 MB)
+Processor at rest: 0.00% of one core
+Not pasted: 0
+Threads: 12
+Copies after a new start: 8

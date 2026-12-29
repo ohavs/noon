@@ -1,0 +1,87 @@
+The window: 587 212 1333 876
+After pulling it by the top: 387 302 1133 966
+Pulled out of large: 493 235 1239 899
+At the left side: -7 0 967 1039
+Wider: 587 212 1633 876
+Put away: 1.0 MB (all 31.3 MB, with shared parts 3.2 MB)
+The order after dragging a sign: pages home focus calendar tasks weather music shelf copies notes teleprompter screen-time water-money sound
+Settings open: 20.3 MB (all 44.5 MB, with shared parts 32.9 MB)
+Nobody touches them: 0.4 MB (all 37.0 MB, with shared parts 1.4 MB)
+Touched again: 18.6 MB (all 42.5 MB, with shared parts 31.7 MB)
+
+Where                       What               Seen Still
+-----                       ----               ---- -----
+small, a background         Pic(Scene("day"))    15   178
+small, the editor           Edit(Scene("day"))   76     0
+small, on the picture       Tape(false)          63    67
+small, a page of the island Clips                63    47
+small, a page of the island Clips                63    44
+small, on the picture       Tape(true)           63    47
+small, on the picture       Tape(false)          62    55
+small, on the picture       Tape(false)          62    47
+small                       Page(11)             15    61
+small, after a rest         Tape(false)          47    61
+small, on the picture       Tape(true)           46    50
+small                       Page(12)             16    50
+small, a background         Page(0)              31    49
+small, on the picture       Tape(false)          47    49
+small, on the picture       Page(6)              16    48
+small, after a rest         Page(0)              16    48
+small                       Page(0)              16    48
+small                       Page(15)             16    48
+small, after a rest         Page(0)              16    47
+small                       Page(0)              15    47
+small                       Page(5)              16    47
+small, after a rest         Page(2)              31    47
+small, on the picture       Tape(true)           47    47
+small, a page of the island Page(2)              15    47
+small, after a rest         Tape(true)           47    47
+small, on the picture       Tape(true)           47    47
+small, a page of the island Page(11)             31    46
+small, on the picture       Page(2)              15    46
+small                       Page(6)              16    45
+small, an alert             Page(2)              16    37
+small                       Page(4)              16    36
+small                       Page(3)              31    35
+small                       Page(0)              15    35
+small, a background         Page(16)              1    35
+small                       Page(14)             31    35
+small                       Page(10)             15    34
+small                       Page(17)             31    34
+small                       Page(2)              31    34
+small, after a rest         Page(6)              16    33
+small, an alert             Page(7)               1    33
+small, on the picture       Page(3)              31    33
+small                       Page(0)              15    33
+small                       Page(0)              15    33
+small                       Page(2)              16    33
+small                       Page(13)             31    33
+small                       Page(9)              15    32
+small                       Page(2)              15    32
+small                       Page(7)              15    32
+small, on the picture       Page(2)              15    32
+small                       Page(2)              16    32
+small                       Page(1)               1    32
+small                       Page(2)              16    32
+small                       Page(2)              16    32
+small                       Page(2)              16    32
+small                       Page(2)              15    32
+small                       Page(2)              15    32
+small                       Page(2)              15    32
+small, an alert             Volume               31    32
+small, an alert             Volume               31    32
+small                       Page(18)             16    32
+small, the editor           Page(16)             15    32
+small                       Page(2)              15    32
+small                       Page(2)              16    32
+small                       Page(16)              1    31
+small                       Page(8)              15    31
+small                       Page(2)              16    31
+small                       Page(19)             16    30
+small                       Page(20)             15    16
+small, the editor           Page(0)              16     0
+small                       Page(2)              16     0
+small                       Page(0)              16     0
+
+
+Presses: 71

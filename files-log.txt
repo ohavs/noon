@@ -1,0 +1,13 @@
+11:21:28.736 installed 0.18.0
+11:21:28.774 start 0.18.0
+11:21:29.004 background dawn drawn in 167 ms
+11:21:29.057 desktop layer: Still
+11:21:29.059 colour: 256 1
+11:21:30.512 desktop layer Still: 98% seen
+11:22:32.078 a file was turned into png
+11:22:42.633 a file was turned into pdf
+11:22:59.380 a file was turned into mp3
+11:23:10.309 a file was turned into m4a
+11:23:21.115 a file was turned into mp3
+11:23:31.864 a file was turned into mp4
+11:24:29.435 stop

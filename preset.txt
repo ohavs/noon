@@ -1,0 +1,13 @@
+The shortcut after: 1 ms
+The search after: 41 ms
+The menu after: 31 ms
+After the last comes the first: 36 ms
+Moved on before saving: 22 ms
+Saved after all: 1 ms
+The other desktop after: 34 ms
+Processor for it: 0.19 s
+The code: NOON-4M5B-5EXX-XEJY-81PB-F, 26 letters
+Written by hand: 29 ms
+Pasted, and there already: 0 ms
+Resting: 1.8 MB (all 10.2 MB, with shared parts 4.4 MB)
+The shortcut after a new start: 21 ms
