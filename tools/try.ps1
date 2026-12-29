@@ -40,8 +40,8 @@ Start-Sleep 3
 Page 'pages'; Shot '4-pages'; Page 'day'; Shot '4-day'; Page 'todo'; Shot '4-todo'; Page 'messages'; Shot '4-messages'; Page 'shots'; Shot '4-shots'
 foreach ($n in 'general', 'music', 'files', 'tools', 'notes', 'search', 'used', 'tally') { Page $n; Shot "4-$n" }; Note 'Settings open, after the pictures of all pages' (Mem $run.Id); Start-Sleep 2; Note 'The same, once still' (Mem $run.Id); $c = [U]::Busy($run, 4); Note 'Processor with the settings open' ('{0:N2}% of one core' -f $c); if ($c -gt 3) { $bad += "the settings take $c% while nobody does anything" }
 # Only backgrounds: Windows' own first, the place for a new one, then ours. One press puts it on the desktop.
-Page 'desktop'; Pref 445 162; Start-Sleep 2; Shot '4-own'; if (!(Chosen 'own')) { $bad += 'one press did not choose the picture of Windows' }
-Pref 105 162; Start-Sleep 2; Shot '4-ours'; if (!(Chosen 'dawn')) { $bad += 'one press did not choose a background' }
+Page 'desktop'; Pref 445 203; Start-Sleep 2; Shot '4-own'; if (!(Chosen 'own')) { $bad += 'one press did not choose the picture of Windows' }
+Pref 105 203; Start-Sleep 2; Shot '4-ours'; if (!(Chosen 'dawn')) { $bad += 'one press did not choose a background' }
 Page 'widgets'; Shot '4-widgets'; Page 'game'; Shot '4-game'; Page 'about'; Shot '4-about'
 Note 'Settings open' (Mem $run.Id)
 Start-Sleep 2; Note 'The same, once still' (Mem $run.Id);
@@ -58,7 +58,7 @@ Start-Sleep 1; Shot '4-closed'
 # The background editor: a photo that has to be fetched, moving the clock by hand, a surprise, and always back to the settings.
 function Open($class) { [U]::IsWindowVisible([U]::FindWindow($class, 'Noon')) }
 function Back($what) { Start-Sleep -Milliseconds 1500; if ((Open 'NoonBackgrounds') -or !(Open 'NoonSettings')) { $script:bad += "$what did not lead back to the settings" } }
-Start-Process $noon; Start-Sleep 2; Page 'desktop'; Pref 48 140; Start-Sleep 2; Shot '7-editor'
+Start-Process $noon; Start-Sleep 2; Page 'desktop'; Pref 48 181; Start-Sleep 2; Shot '7-editor'
 if (!(Open 'NoonBackgrounds')) { $bad += 'the background editor did not open' }
 if (Open 'NoonSettings') { $bad += 'the settings stayed behind the background editor' }
 if (!(Wide 'NoonBackgrounds')) { $bad += 'the background editor is not as large as the screen' }

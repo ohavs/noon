@@ -60,6 +60,8 @@ mod scout;
 #[cfg(windows)]
 mod second;
 #[cfg(windows)]
+mod round;
+#[cfg(windows)]
 mod screens;
 #[cfg(windows)]
 mod seek;

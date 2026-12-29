@@ -12,7 +12,7 @@ At rest it is a line at the top edge, or nothing at all. Something is drawn only
 
 <p align="center"><img src="docs/backgrounds.jpg" alt="The background editor: a live picture, its controls, the clocks and a gallery of backgrounds" width="720"></p>
 
-A picture of your own works too, or the wallpaper Windows already shows: Noon finds out what is near and what is far, on your computer, and puts the clock behind it, with a slider for how deep it stands. One mountain goes through the day with the real sunrise and sunset. Every screen can have its own background, or keep what Windows shows. **Widgets** (clock, date, weather, meetings, tasks, music, a timer, batteries) stand where you put them on the desktop and take their colour from the picture behind them.
+A picture of your own works too, or the wallpaper Windows already shows: Noon finds out what is near and what is far, on your computer, and puts the clock behind it, with a slider for how deep it stands. One mountain goes through the day with the real sunrise and sunset. Every screen can have its own background, or keep what Windows shows. Keep what you made, each with its clock, colours and words, in a list of your own; and let the backgrounds change by themselves after a time you choose, all of them, only those you tick, or only your list. **Widgets** (clock, date, weather, meetings, tasks, music, a timer, batteries) stand where you put them on the desktop and take their colour from the picture behind them.
 
 <p align="center"><img src="docs/own.jpg" alt="The editor with a picture of the user's own: a small bird on a rock stands in front of the clock" width="720"></p>
 
@@ -75,6 +75,7 @@ tools/pack.sh                                 # Noon.exe, latest.txt and the zip
 | `src/desk.rs` | the layer behind the desktop icons |
 | `src/scene.rs`, `scene/art.rs` | the 50 backgrounds: what can change in each, inside which limits, and their drawing; the painted ones |
 | `src/picture.rs`, `easel.rs` | fetching a background and finishing it for this screen; the window that edits it |
+| `src/cycle.rs`, `round.rs`, `own.rs` | when the next background comes and which; the list of kept ones; pictures of the user's own |
 | `src/raster.rs` | shapes to pixels without a graphics card, for the line and the clock at rest |
 | `src/prefs.rs` | the settings window |
 | `src/preset.rs`, `sets.rs` | what belongs to a preset, and the code that brings one to another computer; keeping them |

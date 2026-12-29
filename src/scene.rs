@@ -73,7 +73,8 @@ type Span = (f32, f32);
 pub struct Go { pub x: Span, pub y: Span, pub s: Span, pub mx: Span, pub my: Span, pub mr: Span, pub haze: Span, pub a: Span, pub b: Span, pub d: Span, pub depth: (u8, u8), pub near: Span, pub warm: Span, pub light: Span }
 /// One background as it comes.
 pub struct Scene {
-    pub id: &'static str, pub he: &'static str, pub en: &'static str, pub group: Group, pub paint: Paint, pub font: &'static str, pub skies: &'static [&'static str],
+    pub id: &'static str, /// One the user kept is made of another one, whose photo it shows; empty when it is one by itself.
+    base: &'static str, pub he: &'static str, pub en: &'static str, pub group: Group, pub paint: Paint, pub font: &'static str, pub skies: &'static [&'static str],
     /// The clock as it comes: colour, centre, size.
     ink: u32, x: f32, y: f32, s: f32, x_lock: Option<Span>,
     dark: bool, keep: f32, lum: f32, haze_y: f32, haze: f32, orb: bool, own_stars: f32, stars: f32, alpha: f32,
@@ -82,7 +83,7 @@ pub struct Scene {
 }
 const OWN: &[&str] = &["own"];
 const LAND: &[&str] = &["own", "rose", "gold", "dusk", "night"];
-const P: Scene = Scene { id: "", he: "", en: "", group: Group::Mountains, paint: Paint::Photo, font: "tall", skies: OWN, ink: 0xffffff, x: 0.5, y: 0.4, s: 0.5, x_lock: None, dark: false, keep: 0.0, lum: 0.5, haze_y: 0.55, haze: 0.0, orb: false, own_stars: 1.0, stars: 0.0, alpha: 1.0, near: None };
+const P: Scene = Scene { id: "", base: "", he: "", en: "", group: Group::Mountains, paint: Paint::Photo, font: "tall", skies: OWN, ink: 0xffffff, x: 0.5, y: 0.4, s: 0.5, x_lock: None, dark: false, keep: 0.0, lum: 0.5, haze_y: 0.55, haze: 0.0, orb: false, own_stars: 1.0, stars: 0.0, alpha: 1.0, near: None };
 pub const SCENES: &[Scene] = &[
     Scene { id: "dawn", he: "הר בזריחה", en: "Mountain at sunrise", ink: 0xfff6ec, y: 0.335, haze_y: 0.62, haze: 0.6, ..P },
     Scene { id: "hours", he: "הר לאורך היום", en: "Mountain through the day", ink: 0xfff4e6, y: 0.335, haze_y: 0.62, haze: 0.6, ..P },
@@ -140,7 +141,7 @@ pub const SCENES: &[Scene] = &[
 pub static WINDOWS: Scene = Scene { id: "windows", he: "הרקע של Windows", en: "Windows wallpaper", ..P };
 /// The place where a picture of the user's own comes from, among the backgrounds to choose from.
 pub static NEW: Scene = Scene { id: "new", he: "תמונה שלך", en: "Your picture", ..P };
-pub fn scene(id: &str) -> Option<&'static Scene> { SCENES.iter().find(|s| s.id == id).or_else(|| mine().into_iter().find(|s| s.id == id)) }
+pub fn scene(id: &str) -> Option<&'static Scene> { SCENES.iter().find(|s| s.id == id).or_else(|| mine().into_iter().chain(kept()).find(|s| s.id == id)) }
 
 /// The pictures of the user's own, the newest first. A number is never given twice, so one that is gone never comes back as another.
 static MINE: std::sync::RwLock<Vec<&'static Scene>> = std::sync::RwLock::new(vec![]);
@@ -148,14 +149,26 @@ pub fn mine() -> Vec<&'static Scene> { MINE.read().map(|v| v.clone()).unwrap_or_
 /// Where the clock stands in such a picture, how near, and its colour. Lives as long as the program: a few words for each picture.
 pub fn adopt(n: u32, at: &crate::front::Place) -> &'static Scene {
     if let Some(s) = scene(&format!("my{n}")) { return s }
-    let id: &'static str = format!("my{n}").leak();
-    // White on what is dark, dark on what is light.
-    let ink = if at.light < 0.68 { 0xfff8ee } else { 0x222834 };
-    let s: &'static Scene = Box::leak(Box::new(Scene { id, he: "תמונה שלי", en: "My picture", group: Group::Mine, font: "poster", ink, x: at.x.clamp(0.2, 0.8), y: at.y.clamp(0.15, 0.75), s: at.s.clamp(0.25, 0.6), dark: at.light < 0.3, lum: at.light, haze: 1.0, near: Some(at.cut.clamp(0.0, 1.0)), ..P }));
+    let s: &'static Scene = Box::leak(Box::new(own(n, at)));
     if let Ok(mut v) = MINE.write() { v.push(s); v.sort_by_key(|s| std::cmp::Reverse(s.id[2..].parse::<u32>().unwrap_or(0))) }
     s
 }
-pub fn forget(id: &str) { if let Ok(mut v) = MINE.write() { v.retain(|s| s.id != id) } }
+fn own(n: u32, at: &crate::front::Place) -> Scene {
+    // White on what is dark, dark on what is light.
+    let ink = if at.light < 0.68 { 0xfff8ee } else { 0x222834 };
+    Scene { id: format!("my{n}").leak(), he: "תמונה שלי", en: "My picture", group: Group::Mine, font: "poster", ink, x: at.x.clamp(0.2, 0.8), y: at.y.clamp(0.15, 0.75), s: at.s.clamp(0.25, 0.6), dark: at.light < 0.3, lum: at.light, haze: 1.0, near: Some(at.cut.clamp(0.0, 1.0)), ..P }
+}
+pub fn forget(id: &str) { for l in [&MINE, &KEPT] { if let Ok(mut v) = l.write() { v.retain(|s| s.id != id) } } }
+
+/// The list the user made: backgrounds kept with their clock and everything that was done to them, in the order they were kept. Each is a background of its own, so the same one can be there several times.
+static KEPT: std::sync::RwLock<Vec<&'static Scene>> = std::sync::RwLock::new(vec![]);
+pub fn kept() -> Vec<&'static Scene> { KEPT.read().map(|v| v.clone()).unwrap_or_default() }
+/// What one of them is made of: one of ours by its name, or a picture of the user's own by where its clock belongs.
+#[derive(Clone, Copy)]
+pub enum Of<'a> { Ours(&'a Scene), Own(&'a crate::front::Place) }
+pub fn copy(n: u32, of: Of) -> &'static Scene { Box::leak(Box::new(match of { Of::Own(at) => own(n, at), Of::Ours(o) => Scene { id: format!("my{n}").leak(), base: o.photo(), ..*o } })) }
+/// Puts it into the list, as the last one.
+pub fn keep(s: &'static Scene) { if let Ok(mut v) = KEPT.write() { if !v.contains(&s) { v.push(s) } } }
 
 /// The same mountain at night, at sunrise and by day.
 pub const DAY: [&str; 3] = ["night", "dawn", "day"];
@@ -210,10 +223,14 @@ impl Scene {
             Paint::Grid => Look { a: 0.6, b: 0.5, seed: 2, ..l },
         }
     }
+    /// The name of the background whose photo this shows.
+    pub fn photo(&self) -> &'static str { if self.base.is_empty() { self.id } else { self.base } }
+    /// Whether this is in the list the user made.
+    pub fn is_kept(&self) -> bool { KEPT.read().is_ok_and(|v| v.iter().any(|s| s.id == self.id)) }
     /// Whether this is the one that goes through the day.
-    pub fn hours(&self) -> bool { self.id == "hours" }
+    pub fn hours(&self) -> bool { self.photo() == "hours" }
     /// The photos it is made of.
-    pub fn photos(&self) -> Vec<&'static str> { if self.hours() { DAY.to_vec() } else { vec![self.id] } }
+    pub fn photos(&self) -> Vec<&'static str> { if self.hours() { DAY.to_vec() } else { vec![self.photo()] } }
     /// The letters with the colour of the hour, unless the user chose another.
     pub fn worn(&self, l: &Look, d: &Desk) -> Desk {
         let mut d = d.clone();
@@ -753,6 +770,23 @@ mod tests {
         assert!(at(&misty.0, 15) > at(&clear.0, 15) + 8 && at(&misty.0, 0) - at(&clear.0, 0) < 4 && at(&misty.0, 39) - at(&clear.0, 39) < 4);
         assert!(misty.1[3] == 0 && misty.1[(39 * 60 + 30) * 4 + 3] == 255);
         forget("my901"); assert!(scene("my901").is_none()); forget("my902");
+    }
+    /// One of the user's list is a background of its own: it looks as the one it was made of, and goes its own way.
+    #[test]
+    fn the_list_of_the_user() {
+        let dawn = scene("dawn").unwrap();
+        let (a, b) = (copy(911, Of::Ours(dawn)), copy(912, Of::Ours(dawn)));
+        keep(a); keep(b); keep(a);
+        assert_eq!(kept().iter().map(|s| s.id).filter(|i| i.starts_with("my91")).collect::<Vec<_>>(), ["my911", "my912"]);
+        assert!(scene("my911") == Some(a) && a != b && a != dawn && a.is_kept() && !dawn.is_kept());
+        assert_eq!((a.photo(), dawn.photo(), a.look(), a.desk().write()), ("dawn", "dawn", dawn.look(), dawn.desk().write()));
+        // One made of one of the list has the same photo, and not a copy of a copy.
+        assert_eq!(copy(913, Of::Ours(a)).photo(), "dawn");
+        assert_eq!(copy(914, Of::Ours(scene("hours").unwrap())).photos(), scene("hours").unwrap().photos());
+        let own = copy(915, Of::Own(&crate::front::Place { x: 0.4, y: 0.4, s: 0.4, cut: 0.5, light: 0.5 }));
+        assert!(own.photo() == "my915" && own.group == Group::Mine);
+        assert!(!mine().contains(&a), "it is in the list and not among the pictures");
+        forget("my911"); forget("my912"); assert!(scene("my911").is_none());
     }
     #[test]
     fn a_picture_goes_through_the_day() {

@@ -57,7 +57,7 @@ foreach ($n in $names) { Page $n }; Heard 'small'; Shot 'prefs-small'
 # A page of the island comes and goes, and with it the island itself.
 Page 'tools'; Pref 60 100; Pref 60 100; Heard 'small, a page of the island'
 Page 'alerts'; Pref 300 130; Pref 300 130; Heard 'small, an alert'
-Page 'desktop'; Pref 270 300; Start-Sleep 5; Heard 'small, a background'; Shot 'prefs-desk'
+Page 'desktop'; Pref 270 341; Start-Sleep 5; Heard 'small, a background'; Shot 'prefs-desk'
 # The picture of the island over the lines: a press on it changes what it shows, and a sign is dragged to another place.
 Page 'music'; Press 350 150; Shot 'prefs-cassette'; if (!(Select-String '^music-look cassette$' "$data\settings.txt" -Quiet)) { $bad += 'a press on the picture did not change the player' }; Press 350 150
 # A few times more: nothing else moves then, so a window that waits for its next look around would be found out.
@@ -69,7 +69,7 @@ Heard 'small, on the picture'
 Page 'general'; Note 'Settings open' (Mem $run.Id); Start-Sleep 23; Note 'Nobody touches them' (Mem $run.Id); Page 'music'; Press 350 150; Press 350 150; Page 'general'; Heard 'small, after a rest'; Note 'Touched again' (Mem $run.Id)
 Page 'desktop'
 # The pencil: the editor, and back.
-Pref 215 237; Start-Sleep 2; Heard 'small, the editor'; Shot 'prefs-editor'; if (!(Wide 'NoonBackgrounds')) { $bad += 'the pencil opened no editor' }; Keys 0x1B; Start-Sleep 2
+Pref 215 278; Start-Sleep 2; Heard 'small, the editor'; Shot 'prefs-editor'; if (!(Wide 'NoonBackgrounds')) { $bad += 'the pencil opened no editor' }; Keys 0x1B; Start-Sleep 2
 if (![U]::IsWindowVisible([U]::FindWindow('NoonSettings', 'Noon'))) { $bad += 'the way back from the editor closed the settings' }
 Keys 0x7A; Start-Sleep 2; Shot 'prefs-large'; if (!(Wide 'NoonSettings')) { $bad += 'F11 did not make it large' }
 # The large one: its list is spread over the height of the screen.

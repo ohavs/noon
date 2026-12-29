@@ -64,7 +64,8 @@ const LONG: usize = 60;
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Dial { Hour, Near, Size, Sunk, Haze, A, B, D, Moon, Stars, Warm, Light }
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Act { Back, Save, Yes, No, Stay, Luck, Undo, Reset, Sky(&'static str), Moon, Depth(u8), Slide(Dial), Seed, Ride, Present, Lit, Open(usize), Bar, View,
+enum Act { Back, Save, /// Into the user's own list.
+    Keep, Yes, No, Stay, Luck, Undo, Reset, Sky(&'static str), Moon, Depth(u8), Slide(Dial), Seed, Ride, Present, Lit, Open(usize), Bar, View,
     /// The clock inside the wallpaper of Windows; a picture of the user's own, and away with it.
     Into, New, Drop,
     /// The letters: which of them, another text, its words, away with it; then what belongs to the chosen one.
@@ -79,9 +80,9 @@ enum Hold { Slide(Dial), Letters, Moon(f32, f32), Bar(f32) }
 /// What lies under the mouse on the picture.
 #[derive(Clone, Copy, PartialEq)]
 enum Thing { Letters(u32, Grip), Moon }
-/// What the app is asked for: to keep what is seen here, to go back to the settings, to look what is near and what is far in Windows' wallpaper, and to take one of the user's own pictures away.
+/// What the app is asked for: to put what is seen here on the desktop, to put it into the user's list, to go back to the settings, to look what is near and what is far in Windows' wallpaper, and to take one of the user's own pictures away.
 #[derive(Clone, Copy, PartialEq)]
-pub enum Ask { Save, Back, Deepen, Drop(&'static Scene) }
+pub enum Ask { Save, Keep, Back, Deepen, Drop(&'static Scene) }
 /// What the window asks in its middle.
 #[derive(Clone, Copy, PartialEq)]
 enum Card { Leave, New, Drop(&'static Scene) }
@@ -95,9 +96,10 @@ pub struct State { pub scene: &'static Scene, pub look: Look, pub doc: Desk }
 
 /// Everything there is to choose from: what Windows shows (`first`: as it is, or with the clock in it), the place for a new picture, the user's own, and ours.
 /// The wallpaper of Windows with the clock in it is not one more picture.
-pub fn list(first: &'static Scene) -> Vec<&'static Scene> {
+/// `kept`: with the user's list among them, before everything else.
+pub fn list(first: &'static Scene, kept: bool) -> Vec<&'static Scene> {
     let deep = own::followed().map(|f| f.0.id);
-    [first, &NEW].into_iter().chain(scene::mine().into_iter().filter(|s| s.id != first.id && Some(s.id) != deep)).chain(SCENES).collect()
+    [first, &NEW].into_iter().chain(if kept { scene::kept() } else { vec![] }).chain(scene::mine().into_iter().filter(|s| s.id != first.id && Some(s.id) != deep)).chain(SCENES).collect()
 }
 /// Where everything stands in the window, and where the window is.
 fn room(he: bool, h: HWND, screen: (f32, f32), n: usize) -> (Room, RECT) {
@@ -113,7 +115,8 @@ pub struct Easel {
     /// Every background looked at, the way it is kept; those changed and left aside; and the one that was here at the start or was saved last.
     seen: Vec<State>, aside: Vec<State>, kept: &'static str, asks: Vec<Ask>, asking: Option<Card>,
     /// The wallpaper of Windows with the clock in it, once there is one; how far it is while it is being made for this window. A new picture on its way here, whether the window was opened only for one, and what there is to say about it, until when.
-    deep: Option<&'static Scene>, step: Option<Step>, way: Option<(Receiver<Step>, Step)>, errand: bool, news: Option<(&'static str, f64)>,
+    deep: Option<&'static Scene>, step: Option<Step>, way: Option<(Receiver<Step>, Step)>, errand: bool, news: Option<(&'static str, f64, bool)>, /// What is being put into the user's list, as it was then.
+    keeping: Option<State>,
     /// A front that is being cut finely, and whether the one that is seen is only about right.
     cutting: Option<Receiver<(f32, Sheet, Sheet)>>, coarse: bool,
     /// White letters get the colour of the picture.
@@ -136,7 +139,7 @@ impl Easel {
             let inst = HINSTANCE(GetModuleHandleW(None)?.0);
             let icon = LoadIconW(Some(inst), PCWSTR(1 as _)).unwrap_or_default();
             RegisterClassExW(&WNDCLASSEXW { cbSize: size_of::<WNDCLASSEXW>() as u32, lpfnWndProc: Some(proc), hInstance: inst, hCursor: LoadCursorW(None, IDC_ARROW)?, hIcon: icon, lpszClassName: w!("NoonBackgrounds"), ..Default::default() });
-            let list = list(if deep.is_some_and(|d| d.id == st.scene.id) { st.scene } else { &WINDOWS });
+            let list = list(if deep.is_some_and(|d| d.id == st.scene.id) { st.scene } else { &WINDOWS }, true);
             let (room, r) = room(he, HWND::default(), screen, list.len());
             let (w, h) = (r.right - r.left, r.bottom - r.top);
             let c = Canvas::new(&g, w as u32, h as u32, plain, |ex| CreateWindowExW(ex | WS_EX_APPWINDOW, w!("NoonBackgrounds"), w!("Noon"), WS_POPUP, r.left, r.top, w, h, None, None, Some(inst), None))?;
@@ -145,7 +148,7 @@ impl Easel {
             IN.with(|v| v.borrow_mut().clear());
             let ed = Editor::of(clock(&st.doc).map_or(0, |e| e.id));
             let mut e = Self {
-                c, g, he, t0: Instant::now(), last: 0.0, room, screen, unit, seen: vec![st.clone()], aside: vec![], kept: st.scene.id, asks: vec![], asking: None, deep, step: None, way: None, errand: false, news: None, cutting: None, coarse: false, dye: false, hour: None, ride: false, real: (time, date), st, past: vec![], plan, cut: Cut::of(&frame), raw: None, half: vec![], load: None, failed: false,
+                c, g, he, t0: Instant::now(), last: 0.0, room, screen, unit, seen: vec![st.clone()], aside: vec![], kept: st.scene.id, asks: vec![], asking: None, deep, step: None, way: None, errand: false, news: None, keeping: None, cutting: None, coarse: false, dye: false, hour: None, ride: false, real: (time, date), st, past: vec![], plan, cut: Cut::of(&frame), raw: None, half: vec![], load: None, failed: false,
                 all: vec![], over: vec![], out: vec![], shot: None, was: None, turned: -1.0, begun: 0.0, hits: vec![], hover: None, down: None, hold: None, at: (-1.0, -1.0), knobs: vec![], view: [0.0; 4], pressed: None,
                 ed, spots: vec![], under: None, typing: false, fresh: false, moved: false,
                 list, small: vec![], smalls: None, soon: vec![], dots: vec![], faces: vec![], faces_of: (Kind::Clock, 0, 0, 0), scroll: 0.0, goal: 0.0, bake: false, write: false, rough: false, took: 0.0, busy: true, dirty: true, first: true, shown: Shown::Yes, seed: windows::Win32::System::SystemInformation::GetTickCount(), came: false,
@@ -393,6 +396,7 @@ impl Easel {
         match a {
             Act::Back => self.leave(),
             Act::Save => if self.can_save() { self.asks.extend([Ask::Save, Ask::Back]) },
+            Act::Keep => if self.can_keep() { (self.keeping, self.news, self.dirty) = (Some(self.st.clone()), None, true); self.asks.push(Ask::Keep) },
             Act::Yes | Act::No | Act::Stay => if let Some(c) = self.asking.take() {
                 self.dirty = true;
                 match c {
@@ -495,6 +499,7 @@ impl Easel {
             if let Some(i) = self.list.iter().position(|s| s.id == id) { self.small[i] = Some(b); self.dirty = true }
         }
     }
+    fn can_keep(&self) -> bool { self.raw.is_some() && self.keeping.is_none() && !self.st.scene.is_windows() }
     fn can_save(&self) -> bool { self.raw.is_some() && (self.open_end() || self.shown == Shown::No) }
     /// Takes in what happened and draws if needed. Returns what the app should do, and in how many seconds it wants to be asked again.
     pub fn run(&mut self) -> Result<(Vec<Ask>, f64)> {
@@ -585,7 +590,7 @@ impl Easel {
                         }
                         Step::Bad(e) => {
                             let t = |he, en| if self.he { he } else { en };
-                            self.news = Some((if e.starts_with("not a picture") { t("את הקובץ הזה Windows לא יודע לפתוח", "Windows cannot open this file") } else if e.contains("too small") { t("התמונה קטנה מדי", "The picture is too small") } else if e.contains("enough") { t("יש כבר 12 תמונות. אפשר למחוק אחת", "There are 12 already. Delete one first") } else { t("לא הצליח. לבדוק את האינטרנט ולנסות שוב", "It failed. Check the internet and try again") }, self.now() + 9.0));
+                            self.news = Some((if e.starts_with("not a picture") { t("את הקובץ הזה Windows לא יודע לפתוח", "Windows cannot open this file") } else if e.contains("too small") { t("התמונה קטנה מדי", "The picture is too small") } else if e.contains("enough") { t("יש כבר 12 תמונות. אפשר למחוק אחת", "There are 12 already. Delete one first") } else { t("לא הצליח. לבדוק את האינטרנט ולנסות שוב", "It failed. Check the internet and try again") }, self.now() + 9.0, false));
                             self.errand = false;
                         }
                         _ => self.nothing(),
@@ -607,8 +612,27 @@ impl Easel {
         }
         self.relist()
     }
+    /// It is in the user's list now, or it could not be put there. From here on it is that one that is edited, and what it was made of is as it was before.
+    pub fn listed(&mut self, r: std::result::Result<&'static Scene, String>) -> Result<()> {
+        let Some(was) = self.keeping.take() else { return Ok(()) };
+        let (now, dirty) = (self.now(), true);
+        self.dirty = dirty;
+        let k = match r {
+            Ok(k) => k,
+            Err(e) => { self.news = Some((if e.contains("enough") { self.t("הרשימה שלך מלאה. אפשר להסיר ממנה", "Your list is full. Take one off first") } else { self.t("לא נשמר ברשימה. לנסות שוב", "Not saved to your list. Try again") }, now + 9.0, false)); return Ok(()) }
+        };
+        self.news = Some((self.t("נשמר ברשימה שלך", "Saved to your list"), now + 3.5, true));
+        let of = was.scene.id;
+        self.seen.push(State { scene: k, ..was });
+        if self.st.scene.id == of {
+            self.aside.retain(|a| a.scene.id != of);
+            self.past.clear();
+            (self.st.scene, self.kept) = (k, k.id);
+        }
+        self.relist()
+    }
     /// The list again, after a picture came or went.
-    fn relist(&mut self) -> Result<()> { self.list = list(self.list[0]); self.fit(self.screen, self.unit) }
+    fn relist(&mut self) -> Result<()> { self.list = list(self.list[0], true); self.fit(self.screen, self.unit) }
     /// Whether the user wants the clock in the wallpaper of Windows and is waiting for it. How far that is, and that it is done.
     pub fn asked(&self) -> bool { self.step.is_some() && self.st.scene.is_windows() }
     pub fn step(&mut self, s: Step) { if self.step.is_some() { (self.step, self.dirty) = (Some(s), true) } }
@@ -616,7 +640,7 @@ impl Easel {
         let (asked, was) = (self.step.take().is_some(), self.st.scene.id);
         self.dirty = true;
         let Some(new) = new else {
-            if asked { self.news = Some((self.t("לא הצליח. לבדוק את האינטרנט ולנסות שוב", "It failed. Check the internet and try again"), self.now() + 9.0)) }
+            if asked { self.news = Some((self.t("לא הצליח. לבדוק את האינטרנט ולנסות שוב", "It failed. Check the internet and try again"), self.now() + 9.0, false)) }
             return Ok(());
         };
         // One that was made before of another wallpaper is gone now.
@@ -794,7 +818,8 @@ impl Easel {
             Paint::Meadow => Some(("אחו אחר", "Another meadow")), Paint::Balls => Some(("סידור אחר", "Another order")), Paint::Grid => Some(("הרים אחרים", "Other mountains")),
         };
         if let Some((he, en)) = other { out.push(Row::Button(self.t(he, en), Act::Seed)) }
-        if own::mine(s) && !self.of_windows() { out.push(Row::Button(self.t("מחיקת התמונה מהרשימה", "Take this picture off the list"), Act::Drop)) }
+        if s.is_kept() { out.push(Row::Button(self.t("הסרה מהרשימה שלי", "Take off my list"), Act::Drop)) }
+        else if own::mine(s) && !self.of_windows() { out.push(Row::Button(self.t("מחיקת התמונה מהרשימה", "Take this picture off the list"), Act::Drop)) }
         out
     }
     fn dial(&self, name: &'static str, d: Dial) -> Row { let (lo, hi) = self.span(d); Row::Dial(name, d, ((self.get(d) - lo) / (hi - lo).max(1e-6)).clamp(0.0, 1.0)) }
@@ -890,7 +915,7 @@ impl Easel {
         // How far a new picture is: in words, and as a part of the whole.
         let far = |s: &Step| match s { Step::Fetching(n) => (if he { format!("מוריד קובץ עזר, {n}%") } else { format!("Downloading, {n}%") }, *n as f32 / 100.0), Step::Looking => (self.t("מודד מרחקים", "Measuring").to_string(), 1.0), _ => (self.t("בוחרים תמונה", "Choosing").to_string(), 0.0) };
         let (way, deepens) = (self.way.as_ref().map(|w| far(&w.1)), self.step.as_ref().map(|s| far(s).0));
-        let (news, asking) = (self.news.map(|n| n.0), self.asking);
+        let (news, asking, keep, keeps) = (self.news.map(|n| (n.0, n.2)), self.asking, self.can_keep(), self.keeping.is_some());
         self.busy |= self.step.is_some();
         // The wallpaper of Windows keeps its name, with the clock in it too.
         let named = |i: usize| if i == 0 { &WINDOWS } else { self.list[i] };
@@ -931,7 +956,20 @@ impl Easel {
             }
             if can { p.hits.push((Act::Save, [x, 16.0, w, 36.0])) }
             let (mark, words) = if edited { (SUN, p.t("יש שינויים שלא נשמרו", "Changes are not saved yet")) } else if open_end || shown == Shown::No { (white(0.35), if wait.is_some() { "" } else { p.t("עוד לא על שולחן העבודה", "Not on the desktop yet") }) } else if shown == Shown::Soon { (SUN, p.t("עובר לשולחן העבודה", "On its way to the desktop")) } else { (GREEN, p.t("על שולחן העבודה", "On the desktop")) };
-            let (mark, words) = news.map_or((mark, words), |n| (SUN, n));
+            let (mark, words) = news.map_or((mark, words), |n| (if n.1 { GREEN } else { SUN }, n.0));
+            // The same for the user's own list, whatever is on the desktop.
+            let w = if cur.is_windows() { w } else {
+                let (name, a) = (if keeps { p.t("רגע, שומר", "Saving") } else { p.t("לרשימה שלי", "To my list") }, w + 10.0);
+                let w = g.width(p.t("לרשימה שלי", "To my list"), 14.0, 600).max(g.width(p.t("רגע, שומר", "Saving"), 14.0, 600)) + 56.0;
+                let (x, over) = (end(a, w), keep && p.hover == Some(Act::Keep));
+                let d = if over && p.down == Some(Act::Keep) { 1.0 } else { 0.0 };
+                g.bar(x + d, 16.0 + d, w - 2.0 * d, 36.0 - 2.0 * d, 18.0, white(if over { 0.20 } else { 0.11 }));
+                let c = if keep { INK } else { white(0.35) };
+                g.icon("bookmark", if he { x + w - 33.0 } else { x + 16.0 }, 26.0, 16.0, c, false);
+                g.text(name, if he { x + w - 40.0 } else { x + 39.0 }, 34.0, 14.0, 600, c, ahead, w);
+                if keep { p.hits.push((Act::Keep, [x, 16.0, w, 36.0])) }
+                a + w
+            };
             if !words.is_empty() {
                 let x = end(w + 18.0, 0.0);
                 g.dot(if he { x + 4.0 } else { x - 4.0 }, 35.0, 3.5, mark);
@@ -1025,6 +1063,7 @@ impl Easel {
                 let (of, title, more, names): (&[Act], _, _, &[&str]) = match card {
                     Card::Leave => (&[Act::Yes, Act::No, Act::Stay], if edited { p.t("לשמור את השינויים?", "Save the changes?") } else { p.t("לשים את הרקע הזה על שולחן העבודה?", "Put this background on the desktop?") }, p.t("בלי לשמור, שולחן העבודה נשאר כמו שהוא.", "Without saving, the desktop stays as it is."), &if he { ["שמור", "לא לשמור", "המשך עריכה"] } else { ["Save", "Do not save", "Keep editing"] }),
                     Card::New => (&[Act::Yes, Act::Stay], p.t("רקע מתמונה שלך", "A background from your picture"), p.t("בפעם הראשונה יורד קובץ עזר של \u{200e}49MB. התמונה נשארת במחשב שלך.", "The first time, 49 MB are downloaded. The picture stays on your computer."), &if he { ["בחירת תמונה", "ביטול"] } else { ["Choose a picture", "Cancel"] }),
+                    Card::Drop(s) if s.is_kept() => (&[Act::Yes, Act::Stay], p.t("להסיר מהרשימה שלך?", "Take this off your list?"), p.t("הרקע שממנו הוא נעשה נשאר כמו שהוא.", "The background it was made of stays as it is."), &if he { ["להסיר", "ביטול"] } else { ["Take off", "Cancel"] }),
                     Card::Drop(_) => (&[Act::Yes, Act::Stay], p.t("למחוק את הרקע הזה מהרשימה?", "Take this background off the list?"), p.t("התמונה המקורית שלך נשארת במקומה.", "Your picture itself stays where it is."), &if he { ["למחוק", "ביטול"] } else { ["Take off", "Cancel"] }),
                 };
                 let which = |a: Option<Act>| of.iter().position(|o| a == Some(*o));
@@ -1234,7 +1273,7 @@ fn frames(g: &mut Gfx, [vx, vy, vw, vh]: [f32; 4], k: f32, (ed, spots, under): (
 /// A round sample of a sky.
 fn dot(s: &Scene, id: &str, g: &Gfx) -> Option<Pixels> {
     const N: u32 = 48;
-    if id == "own" { return g.dev.pics.decode(&picture::small(s.id), 180).ok().map(|p| { let (x0, y0) = (0, 0); let data = (0..N * N).flat_map(|i| { let k = (((y0 + i / N).min(p.h - 1) * p.w + (x0 + i % N).min(p.w - 1)) * 4) as usize; [p.data[k], p.data[k + 1], p.data[k + 2], 255] }).collect(); Pixels { w: N, h: N, data } }) }
+    if id == "own" { return g.dev.pics.decode(&picture::small(s.photo()), 180).ok().map(|p| { let (x0, y0) = (0, 0); let data = (0..N * N).flat_map(|i| { let k = (((y0 + i / N).min(p.h - 1) * p.w + (x0 + i % N).min(p.w - 1)) * 4) as usize; [p.data[k], p.data[k + 1], p.data[k + 2], 255] }).collect(); Pixels { w: N, h: N, data } }) }
     let k = sky(id);
     let flat = matches!(s.paint, Paint::Silk | Paint::Paper | Paint::Balls | Paint::Grid);
     let of: Vec<Rgba> = if flat { vec![hex(k.p[2], 1.0), hex(k.p[0], 1.0), hex(k.p[1], 1.0)] } else { k.c.iter().map(|c| hex(*c, 1.0)).collect() };

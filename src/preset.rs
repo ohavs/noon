@@ -35,8 +35,9 @@ const KEYS: &[(&str, &[&str])] = &[
     ("peek", ON), ("convert", ON), ("phone", ON), ("copies-stay", ON), ("shot-key", ON), ("task-key", ON), ("note-key", ON), ("teleprompter-key", ON), ("teleprompter-unseen", ON), ("pick-colour", ON), ("search-in", ODD),
     ("cups", &["8", "1", "2", "3", "4", "5", "6", "7", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20"]), ("waiting-after", &["5", "10", "20", "30"]), ("waiting-look", &["sun", "cards", "plain"]), ("waiting-moves", ON), ("shapes", ON),
 ];
-/// The same for the desktop. Which background it is comes by itself.
-const DESK: &[(&str, &[&str])] = &[("desk", ON), ("widgets", OFF), ("colour", &["all", "widgets", "none"]), ("colour-clock", OFF), ("motion", OFF), ("into-windows", OFF)];
+/// The same for the desktop. Which background it is comes by itself; one from the user's own list goes along as the one it is made of, with everything that was done to it.
+const DESK: &[(&str, &[&str])] = &[("desk", ON), ("widgets", OFF), ("colour", &["all", "widgets", "none"]), ("colour-clock", OFF), ("motion", OFF), ("into-windows", OFF),
+    ("changes", OFF), ("changes-every", &["30", "1", "2", "5", "10", "15", "20", "45", "60", "90", "120", "180", "240", "360", "480", "720", "1440", "2880", "10080"]), ("changes-only-mine", OFF)];
 /// The pages, the tiles of the first one and what the search looks in, by their place in a code. Here too: only at the end.
 const PAGE: &[&str] = &["home", "music", "focus", "calendar", "tasks", "weather", "shelf", "copies", "notes", "teleprompter", "screen-time", "water-money", "sound"];
 const TILE: &[&str] = &["song", "date", "meeting", "tasks", "weather", "volume"];
@@ -285,7 +286,7 @@ pub fn code(p: &Preset, desk: bool) -> String {
     let mut o = Out::default();
     write_name(&mut o, &p.name);
     write_keys(&mut o, KEYS, &p.text);
-    let s = get(&p.text, "picture").and_then(|w| if w == "own" { Some(&WINDOWS) } else { SCENES.iter().find(|s| s.id == w) });
+    let s = get(&p.text, "picture").and_then(|w| if w == "own" { Some(&WINDOWS) } else { scene(w).and_then(|k| SCENES.iter().find(|s| s.id == k.photo())) });
     let widgets = Board::read(&part(&p.text, "widget"));
     if desk && s.is_none() && get(&p.text, "widgets").is_some() {
         o.put(2, WITH);
@@ -298,7 +299,7 @@ pub fn code(p: &Preset, desk: bool) -> String {
         o.put(if s.is_windows() { 0 } else { stamp(s.id, SCENE) }, SCENE);
         let design = part(&p.text, "design");
         // It may be of another picture than the one that is chosen: Windows' own with the clock in it.
-        let same = get(&p.text, "scene") == Some(s.id) && !design.is_empty();
+        let same = get(&p.text, "scene").is_some_and(|w| if s.is_windows() { w == s.id } else { get(&p.text, "picture") == Some(w) }) && !design.is_empty();
         let (l, d) = if same { (Look::read(&design, s), Desk::read(&design)) } else { (s.look(), s.desk()) };
         write_look(&mut o, s, &l);
         write_letters(&mut o, s, &d);

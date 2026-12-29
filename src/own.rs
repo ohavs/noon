@@ -8,7 +8,7 @@ use crate::update;
 use noon::depth::{self, Weights};
 use noon::front::{Cutter, Deep, Place};
 use noon::layout::Desk;
-use noon::scene::{self, Bake, Photo, Scene, Sheet};
+use noon::scene::{self, Bake, Look, Of, Photo, Scene, Sheet};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -51,7 +51,58 @@ fn whole(p: &Path, b: &[u8]) -> Told<()> { let t = p.with_extension("new"); std:
 /// Makes everything that is kept known. Before anything asks for a background by its name.
 pub fn gather() {
     let Ok(d) = std::fs::read_dir(home()) else { return };
-    for n in d.flatten().filter_map(|f| f.file_name().to_str()?.strip_prefix("my")?.strip_suffix(".txt")?.parse().ok()) { let id = format!("my{n}"); if at(&id, "pack").exists() && let Some(k) = Note::read(&id) { scene::adopt(n, &k.place); } }
+    // First the list the user made, in its order: what is in it is not one more picture.
+    let list = List::read();
+    for (n, of) in &list.0 { if let Some(s) = List::one(*n, of) { scene::keep(s) } }
+    for n in d.flatten().filter_map(|f| f.file_name().to_str()?.strip_prefix("my")?.strip_suffix(".txt")?.parse().ok()).filter(|n| !list.0.iter().any(|l| l.0 == *n)) { let id = format!("my{n}"); if at(&id, "pack").exists() && let Some(k) = Note::read(&id) { scene::adopt(n, &k.place); } }
+}
+
+/// The list the user made, as it is on the disk: the number of each, and what it is made of; `-` for a picture of the user's own, which it has a copy of.
+struct List(Vec<(u32, String)>);
+impl List {
+    const FILE: &str = "kept.list";
+    fn read() -> Self { Self(std::fs::read_to_string(home().join(Self::FILE)).unwrap_or_default().lines().filter_map(|l| l.split_once(' ')).filter_map(|(n, of)| Some((n.parse().ok()?, of.trim().to_string()))).collect()) }
+    fn write(&self) -> Told<()> { whole(&home().join(Self::FILE), self.0.iter().map(|(n, of)| format!("{n} {of}\n")).collect::<String>().as_bytes()) }
+    fn one(n: u32, of: &str) -> Option<&'static Scene> {
+        if of != "-" { return scene::SCENES.iter().find(|s| s.id == of).map(|s| scene::copy(n, Of::Ours(s))) }
+        let id = format!("my{n}");
+        if at(&id, "pack").exists() { Note::read(&id).map(|k| scene::copy(n, Of::Own(&k.place))) } else { None }
+    }
+}
+/// As many as there can be in it.
+pub const LONG: usize = 40;
+/// Puts a background into the user's list the way it is now, with its clock and everything on it. It is known only when all of it is there.
+pub fn keep(s: &'static Scene, look: Look, doc: Desk, he: bool) -> Receiver<Told<&'static Scene>> {
+    crate::picture::aside(move || {
+        if s.is_windows() { return Err("the wallpaper of Windows is not ours to keep".into()) }
+        if scene::kept().len() >= LONG { return Err("there are enough of them already".into()) }
+        std::fs::create_dir_all(home()).map_err(said)?;
+        let n = number()?;
+        let (id, of) = (format!("my{n}"), if mine(s) { "-" } else { s.photo() });
+        let r = (|| {
+            if of == "-" { for e in ["pack", "deep", "txt"] { std::fs::copy(at(s.id, e), at(&id, e)).map_err(said)?; } }
+            let k = List::one(n, of).ok_or("what it is made of is gone")?;
+            if of == "-" { again(k, look.near)? }
+            draw(k, &look, &doc, he)?;
+            crate::picture::write(k, &look, &doc);
+            let mut l = List::read();
+            l.0.push((n, of.into()));
+            l.write()?;
+            Ok(k)
+        })();
+        match r { Ok(k) => scene::keep(k), _ => drop(&id) }
+        r
+    })
+}
+/// Its small picture again, after it was changed.
+pub fn redraw(s: &'static Scene, look: Look, doc: Desk, he: bool) -> Receiver<Told<&'static Scene>> { crate::picture::aside(move || { if mine(s) { again(s, look.near)? } draw(s, &look, &doc, he).map(|_| s) }) }
+fn draw(s: &'static Scene, look: &Look, doc: &Desk, he: bool) -> Told<()> { let p = crate::picture::portrait(s, look, doc, he)?; whole(&at(s.id, "jpg"), &Pics::new().and_then(|k| k.jpg(&p, 0.88)).map_err(said)?) }
+/// A number for one more. None is ever given twice.
+fn number() -> Told<u32> {
+    let count = home().join("my.count");
+    let n = scene::mine().iter().chain(&scene::kept()).filter_map(|s| s.id[2..].parse::<u32>().ok()).max().unwrap_or(0).max(std::fs::read_to_string(&count).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0)) + 1;
+    whole(&count, n.to_string().as_bytes())?;
+    Ok(n)
 }
 pub fn mine(s: &Scene) -> bool { s.group == scene::Group::Mine }
 /// How near the front is that lies in the file.
@@ -69,13 +120,13 @@ pub fn deep(id: &str) -> Told<Deep> {
     Ok(Deep { w, h, z: b[8..].to_vec() })
 }
 /// Takes one away for good. The user's file itself was never touched.
-pub fn drop(id: &str) { scene::forget(id); for e in ["pack", "deep", "jpg", "txt", "new"] { let _ = std::fs::remove_file(at(id, e)); } let _ = std::fs::remove_file(folder().join("desks").join(format!("{id}.txt"))); }
+pub fn drop(id: &str) { scene::forget(id); let mut l = List::read(); if let Some(i) = l.0.iter().position(|l| id.strip_prefix("my") == Some(&l.0.to_string())) { l.0.remove(i); let _ = l.write(); } for e in ["pack", "deep", "jpg", "txt", "new"] { let _ = std::fs::remove_file(at(id, e)); } let _ = std::fs::remove_file(folder().join("desks").join(format!("{id}.txt"))); }
 /// Everything of this kind, for the removal of Noon.
 pub fn remove(p: &Path) {
     for (d, ends) in [("pictures", &["pack", "deep", "jpg", "txt", "new"][..]), ("desks", &["txt", "new"])] {
         for f in std::fs::read_dir(p.join(d)).into_iter().flatten().flatten() { let n = f.file_name(); let n = n.to_string_lossy(); if n.strip_prefix("my").and_then(|n| n.split_once('.')).is_some_and(|(n, e)| n.parse::<u32>().is_ok() && ends.contains(&e)) { let _ = std::fs::remove_file(f.path()); } }
     }
-    for f in ["depth.bin", "depth.new", "my.count", "my.follow", "my.new"] { let _ = std::fs::remove_file(p.join("pictures").join(f)); }
+    for f in ["depth.bin", "depth.new", "my.count", "my.follow", "my.new", "kept.list", "kept.new"] { let _ = std::fs::remove_file(p.join("pictures").join(f)); }
 }
 
 /// Which picture Windows shows now. Its place alone is not enough: when Windows changes it by itself, the next one often lies in the same file.
@@ -217,10 +268,7 @@ fn make(path: &str, he: bool, more: bool) -> Told<u32> {
     drop_now(raw);
     let c = Cutter::new(&base, &d);
     let place = c.place();
-    // Numbers are never given twice.
-    let count = home().join("my.count");
-    let n = scene::mine().iter().filter_map(|s| s.id[2..].parse::<u32>().ok()).max().unwrap_or(0).max(std::fs::read_to_string(&count).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0)) + 1;
-    whole(&count, n.to_string().as_bytes())?;
+    let n = number()?;
     let id = format!("my{n}");
     let mut z = [c.near.w as u32, c.near.h as u32].map(u32::to_le_bytes).concat();
     z.extend(&c.near.z);

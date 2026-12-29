@@ -23,7 +23,7 @@ Shot 'two-plain'
 $run = Start-Process $noon '--startup' -PassThru; Start-Sleep 9
 $main = Half $left; Changed 'the main screen has no background' $left $plain[0]; Same 'the second screen changed without being asked' $right $plain[1]
 # The second screen, and a background for it.
-Start-Process $noon; Start-Sleep 3; Page 'desktop'; Pref 324 129; Shot 'two-page'; Pref 105 404; Start-Sleep 6; Keys 0x1B; Start-Sleep 2; Shot 'two-both'
+Start-Process $noon; Start-Sleep 3; Page 'desktop'; Pref 324 129; Shot 'two-page'; Pref 105 445; Start-Sleep 6; Keys 0x1B; Start-Sleep 2; Shot 'two-both'
 $second = Half $right; Changed 'the second screen did not change' $right $plain[1]; Same 'the main screen changed too' $left $main
 # Windows says that something about the screens is new: both stay.
 foreach ($k in 1..3) { [U]::PostMessage([U]::FindWindow('Noon', 'Noon input'), 0x7E, 0, 0) | Out-Null; Start-Sleep 1 }
@@ -35,10 +35,10 @@ Start-Sleep 2; Same 'the main screen was not given back' $left $plain[0]; Same '
 $run = Start-Process $noon '--startup' -PassThru; Start-Sleep 9; Shot 'two-again'
 Same 'after a new start the main screen is another' $left $main; Same 'after a new start the second screen is another' $right $second
 # Another one for the main screen, then the second one is turned off.
-Start-Process $noon; Start-Sleep 3; Page 'desktop'; Pref 274 404; Start-Sleep 6; Shot 'two-other'; Changed 'the main screen did not change' $left $main; Same 'the second screen changed too' $right $second; $main = Half $left
+Start-Process $noon; Start-Sleep 3; Page 'desktop'; Pref 274 445; Start-Sleep 6; Shot 'two-other'; Changed 'the main screen did not change' $left $main; Same 'the second screen changed too' $right $second; $main = Half $left
 # One press for both, and again another one for the main screen.
 Pref 324 129; Pref 76 130; Start-Sleep 6; Shot 'two-every'; Same 'the main screen did not take the background of the second' $left $second; Same 'the second screen lost its background to the other' $right $second
-Pref 456 130; Pref 274 404; Start-Sleep 6; Changed 'the main screen did not change after all' $left $second; $main = Half $left
+Pref 456 130; Pref 274 445; Start-Sleep 6; Changed 'the main screen did not change after all' $left $second; $main = Half $left
 Pref 324 129; Pref 502 86; Start-Sleep 3; Keys 0x1B; Start-Sleep 2; Shot 'two-off'; Same 'the second screen was not given back' $right $plain[1]; Same 'the main screen went with it' $left $main
 Get-Content "$data\log.txt"; Start-Process $noon '--uninstall', '--quiet' -Wait
 if ($bad) { "FAILED: $($bad -join ', ')"; exit 1 } else { 'All good.' }

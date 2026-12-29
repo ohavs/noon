@@ -161,7 +161,12 @@ unsafe fn edge(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
 
 /// What the user asked for by a press.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Want { Wall, Cell(u8), Tidy, Hue(u8), HueClock, Page(usize), Lang(bool), Startup, Auto, Check, Update, Install, Tuck(Tuck), Pill(bool), Click(bool), Volume, Keys, Caps, Num, Power, Song, Stay(u8), Game, Games, Said(bool), Shots, ShotKey, ShotFile, Shapes, ShotNow, Desk, Pic(Pic), Edit(Pic), Fresh, Motion, Card, Report, Remove, Quit, /// The buttons of the window; and whether it is as large as the screen from now on.
+pub enum Want { Wall, Cell(u8), Tidy, Hue(u8), HueClock, Page(usize), Lang(bool), Startup, Auto, Check, Update, Install, Tuck(Tuck), Pill(bool), Click(bool), Volume, Keys, Caps, Num, Power, Song, Stay(u8), Game, Games, Said(bool), Shots, ShotKey, ShotFile, Shapes, ShotNow, Desk, Pic(Pic), Edit(Pic), Fresh, Motion,
+    /// Backgrounds that change by themselves: at all, a longer or a shorter time, only those of the user's list, the next one now; whether one of them takes part, and all that are seen or none.
+    Cycle, Sooner(bool), Only, Next, Tick(Pic), Ticks,
+    /// The user's own list instead of all backgrounds; one into it, and one off it.
+    Mine(bool), Keep(Pic), Unkeep(Pic),
+    Card, Report, Remove, Quit, /// The buttons of the window; and whether it is as large as the screen from now on.
     Large, Least, Close, Wide(bool), Size(u8),
     /// Messages: at all, only who wrote, only here, from one program, and the page of Windows that allows it. Then the other new ones.
     Toasts, Veil, Hush, Writer(u16), Allow, Blue, Light, Mic, Uses, Bars(u8), Tape(bool), Many, Alone, Wheel(u8, u8),
@@ -201,13 +206,16 @@ pub struct Card { pub id: u16, pub name: String, pub pill: bool, pub tuck: Tuck,
 /// All of them; whether something was changed since one was chosen, what was put aside, the code of the chosen one and whether its picture stays behind; and what to say about the last press. `here`, `desk`, `on`: what the pictures and the code were made for.
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Sets { pub all: Vec<Card>, pub changed: bool, pub aside: Option<(Why, String)>, pub code: String, pub alone: bool, pub told: Told, pub about: String, pub here: &'static str, pub desk: bool, pub on: u16 }
+/// The user's own list, and what changes by itself: which take part, whether that list is what is seen, when the next one comes and how many there are of them; one that is being put into the list, one that is in it since a moment ago, and one whose next press takes it off.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Ring { pub cycle: noon::cycle::Cycle, pub mine: bool, pub next: String, pub many: usize, pub busy: Option<&'static str>, pub new: Option<&'static str>, pub asks: Option<&'static str> }
 /// What the pages show. Asked for anew before every drawing.
 #[derive(Clone, PartialEq)]
 pub struct Facts { pub sets: Sets, pub cells: [bool; 8], /// The wallpaper of Windows with the clock in it, while that is what is wanted.
     pub deep: Option<&'static scene::Scene>,
     /// The screens, when there is more than one, by number and name; which of them the desktop's page is about, what is on it, and whether something is on its way to another one.
     pub screens: Vec<(u32, String, String)>, pub aimed: u32, pub there: Option<Pic>, pub coming: bool, /// All of them show the same.
-    pub every: bool,
+    pub every: bool, pub ring: Ring,
     pub set: Settings, pub startup: Option<bool>, pub updates: bool, pub ready: Option<String>, pub rest: Option<usize>, pub games: noon::games::Notes, pub now: usize,
     /// Whether the chosen background is on the desktop (0), on its way there (1), or could not be fetched (2).
     pub soon: u8,
@@ -300,7 +308,13 @@ pub fn slow(what: String, first: u32, worst: u32) {
 
 impl Facts {
     /// Where the backgrounds begin.
-    fn shelf(&self) -> f32 { SHELF + if self.screens.len() > 1 { 42.0 } else { 0.0 } }
+    fn shelf(&self) -> f32 { self.tabs() + 45.0 }
+    /// Where one chooses between all of them and the user's list.
+    fn tabs(&self) -> f32 { self.ways() + if self.set.cycle { 2.0 * ROW + 14.0 } else { 0.0 } }
+    /// Where it says how they change by themselves.
+    fn ways(&self) -> f32 { 114.0 + if self.screens.len() > 1 { 42.0 } else { 0.0 } }
+    /// Whether those that are seen can take part.
+    fn ticks(&self) -> bool { self.set.cycle && (self.ring.mine || !self.set.only) }
 }
 impl Prefs {
     /// Size of a unit in a window this large, in pixels, and whether there is room for the large way to show things.
@@ -345,6 +359,8 @@ impl Prefs {
     }
     /// The screen is another one now.
     pub fn again(&mut self) { self.dirty = true }
+    /// The small picture of one of them is another one now.
+    pub fn fresh(&mut self, id: &str) { for (s, k) in self.list.iter().zip(&mut self.all) { if s.id == id { *k = Small::Away } } self.dirty = true }
     /// The window has another size now.
     fn fit(&mut self, w: u32, h: u32, zoomed: bool) -> Result<()> {
         let (s, big) = Self::unit(w, h, unsafe { GetDpiForWindow(self.c.hwnd) } as f32 / 96.0, zoomed);
@@ -524,12 +540,20 @@ impl Prefs {
         let (at, size) = (self.plan(f.set.rtl), self.big.then_some(f.set.sight));
         if self.page == DESK {
             let (cols, tile) = shelf(at.r - at.l, size);
-            let (own, list) = (wallpaper(), easel::list(f.deep.unwrap_or(&scene::WINDOWS)));
+            let (own, list) = (wallpaper(), if f.ring.mine { scene::kept() } else { easel::list(f.deep.unwrap_or(&scene::WINDOWS), false) });
             self.tile = tile;
-            if list != self.list || self.all.is_empty() { (self.own, self.all) = (own, list.iter().map(|_| Small::Away).collect()); self.list = list }
-            else if own != self.own { (self.own, self.all[0]) = (own, Small::Away) }
+            // The other list begins at its top.
+            if self.shown.as_ref().is_some_and(|s| s.ring.mine != f.ring.mine) { (self.scroll, self.goal, self.seek) = (0.0, 0.0, false) }
+            if list != self.list || self.all.len() != list.len() {
+                // Those that stay keep their pictures.
+                let mut old: Vec<_> = std::mem::take(&mut self.list).into_iter().zip(std::mem::take(&mut self.all)).collect();
+                self.all = list.iter().map(|s| old.iter().position(|o| o.0 == *s).map_or(Small::Away, |i| old.swap_remove(i).1)).collect();
+                self.list = list;
+            }
+            if own != self.own { self.own = own; if !f.ring.mine && let Some(first) = self.all.first_mut() { *first = Small::Away } }
             // The chosen one is in the middle when the page opens.
-            if std::mem::take(&mut self.seek) && let Some(i) = (match f.there.unwrap_or(f.set.pic) { Pic::Own => Some(0), p => self.list.iter().position(|s| Pic::of(s) == p) }) {
+            // Where they take turns, how they do is what is looked for.
+            if std::mem::take(&mut self.seek) && !f.set.cycle && let Some(i) = (match f.there.unwrap_or(f.set.pic) { Pic::Own if !f.ring.mine => Some(0), p => self.list.iter().position(|s| Pic::of(s) == p) }) {
                 let high = tile * 9.0 / 16.0 + 10.0;
                 self.tall[DESK] = f.shelf() + self.all.len().div_ceil(cols) as f32 * high - 38.0;
                 // One that is seen without that stays where it is, and so does what stands above it.
@@ -1512,74 +1536,96 @@ impl Pen {
     fn desk(&mut self, g: &mut Gfx, f: &Facts, all: &[Small], list: &[&'static scene::Scene], size: Option<u8>) -> f32 {
         self.title(g, self.t("שולחן העבודה", "Desktop"));
         let a = self.flick(g, 0.0, 74.0, self.t("שעון גדול", "Big clock"), Want::Desk, f.there.is_some());
-        if f.aimed == 0 { self.flick(g, a + 24.0, 74.0, self.t("זז עם העכבר", "Follows the mouse"), Want::Motion, f.set.motion); }
+        let a = if f.aimed == 0 { self.flick(g, a + 22.0, 74.0, self.t("זז עם העכבר", "Follows the mouse"), Want::Motion, f.set.motion) } else { a };
+        self.flick(g, a + 22.0, 74.0, self.t("מתחלפים לבד", "Slideshow"), Want::Cycle, f.set.cycle);
         if f.screens.len() > 1 {
             let mut a = 0.0;
-            for (id, he, en) in &f.screens {
-                let (n, want, on) = (if self.he { he } else { en }, Want::On(*id), f.aimed == *id);
-                let w = g.width(n, 13.0, 600) + 46.0;
-                let (x, y, v) = (self.x(a, w), 114.0, self.knob(want, on));
-                g.bar(x, y, w, 32.0, 16.0, white(if self.hover == Some(want) { 0.13 } else { 0.07 }));
-                if v > 0.01 { g.bar(x, y, w, 32.0, 16.0, fade(WHITE, v)) }
-                let c = if on { DARK } else { INK };
-                g.icon("monitor", if self.he { x + w - 28.0 } else { x + 12.0 }, y + 8.0, 16.0, c, false);
-                g.text(n, if self.he { x + w - 34.0 } else { x + 34.0 }, y + 16.0, 13.0, 600, c, if self.he { At::Right } else { At::Left }, w);
-                self.hits.push((want, [x, y, w, 32.0]));
-                a += w + 8.0;
-            }
+            for (id, he, en) in &f.screens { a = self.pill(g, a, 114.0, "monitor", if self.he { he } else { en }, Want::On(*id), f.aimed == *id) }
             // What this screen shows, on all of them with one press.
-            let (n, want) = (self.t("כל המסכים", "All screens"), Want::Every);
-            let (w, room) = (g.width(n, 13.0, 600) + 46.0, self.r - self.l - a);
-            let (w, over) = (if w > room { 40.0 } else { w }, self.hover == Some(want) && !f.every);
-            let (x, y) = (self.end(0.0, w), 114.0);
-            g.frame(x + 0.75, y + 0.75, w - 1.5, 30.5, 15.25, 1.5, if f.every { white(0.10) } else if over { SUN } else { white(0.24) });
-            if over { g.bar(x, y, w, 32.0, 16.0, fade(SUN, 0.14)) }
-            let c = if f.every { MUTE } else { INK };
-            g.icon(if f.every { "check" } else { "copy" }, if self.he { x + w - 28.0 } else { x + 12.0 }, y + 8.0, 16.0, c, false);
-            if w > 40.0 { g.text(n, if self.he { x + w - 34.0 } else { x + 34.0 }, y + 16.0, 13.0, 600, c, if self.he { At::Right } else { At::Left }, w); }
-            self.hits.push((want, [x, y, w, 32.0]));
+            self.other(g, 114.0, a, if f.every { "check" } else { "copy" }, self.t("כל המסכים", "All screens"), Want::Every, !f.every);
         }
+        if f.set.cycle {
+            let y = f.ways() + 2.0;
+            self.group(g, y, 2);
+            self.words(g, y, self.t("רקע חדש כל", "Another one every"), &f.ring.next, 200.0);
+            self.stepper(g, y, &noon::cycle::name(f.set.every, self.he), f.set.every);
+            let (n, only) = (f.ring.many, f.set.only);
+            let many = if n == 0 && only && scene::kept().is_empty() { self.t("הרשימה עוד ריקה", "Your list is still empty").to_string() } else if n < 2 { self.t("צריך לסמן לפחות שניים", "Tick at least two").into() } else if self.he { format!("{n} משתתפים, {}", if only { "לפי הסדר" } else { "בסדר מעורבב" }) } else { format!("{n} take turns, {}", if only { "one after the other" } else { "in mixed order" }) };
+            self.toggle(g, y + ROW, self.t("רק מהרשימה שלי", "Only from my list"), &many, Want::Only, only);
+        }
+        // All there is, or what the user kept.
+        let y = f.tabs();
+        let n = scene::kept().len();
+        let mine = format!("{}{}", self.t("הרשימה שלי", "My list"), if n > 0 { format!("  {n}") } else { String::new() });
+        let a = self.pill(g, 0.0, y, "image", self.t("כל הרקעים", "All backgrounds"), Want::Mine(false), !f.ring.mine);
+        let a = self.pill(g, a, y, "bookmark", &mine, Want::Mine(true), f.ring.mine);
+        let ids = || list.iter().filter(|s| s.id != scene::NEW.id && !s.is_windows() && f.deep != Some(**s));
+        if f.ticks() && ids().next().is_some() { let all = ids().all(|s| f.ring.cycle.takes(s.id)); self.other(g, y, a, if all { "x" } else { "check" }, if all { self.t("ניקוי הסימון", "Tick none") } else { self.t("סימון הכול", "Tick all") }, Want::Ticks, true) }
         let top = f.shelf();
         if let Some(n) = size { self.sizes(g, self.end(0.0, 108.0), 71.0, n) }
         let (cols, w) = shelf(self.r - self.l, size);
         let h = w * 9.0 / 16.0;
         for (i, s) in list.iter().enumerate() {
             // The first is what Windows shows, with the clock in it or on it.
-            let pic = if i == 0 { Pic::Own } else { Pic::of(s) };
+            let pic = if i == 0 && !f.ring.mine { Pic::Own } else { Pic::of(s) };
             let (x, y, want, edit) = (self.x((i % cols) as f32 * (w + 10.0), w), top + (i / cols) as f32 * (h + 10.0), Want::Pic(pic), Want::Edit(pic));
             if s.id == scene::NEW.id { plus(g, [x, y, w, h], 13.0, self.hover == Some(Want::Fresh), self.t(s.he, s.en)); self.hits.push((Want::Fresh, [x, y, w, h])); continue }
             // One that was just pressed is the chosen one at once, before anything is done about it.
+            // What else can be done with it: into the user's list or off it, and whether it takes its turn.
+            let side = if f.ring.mine { Want::Unkeep(pic) } else { Want::Keep(pic) };
+            let (tick, takes) = ((f.ticks() && pic != Pic::Own).then_some(Want::Tick(pic)), f.ring.cycle.takes(s.id));
             let going = self.going == Some(want) || self.going == Some(edit);
             let on = match self.going { Some(Want::Pic(_)) => going, _ => f.there == Some(pic) };
             let wait = going || on && if f.aimed == 0 { f.soon > 0 } else { f.coming };
             let pen = self.hover == Some(edit) || self.going == Some(edit);
-            let over = pen || self.hover == Some(want);
+            let (mark, tip) = (self.hover == Some(side) && !s.is_windows(), tick.is_some() && self.hover == tick);
+            let over = pen || mark || tip || self.hover == Some(want);
             let seen = match all.get(i) { Some(Small::Here(_, _, v)) => *v, _ => 0.0 };
             if seen < 1.0 { g.tile(x, y, w, h, 13.0, white(0.08)) }
             if let Some(Small::Here(b, ..)) = all.get(i) { let a = g.alpha; g.alpha *= seen; g.photo(b, x, y, w, h, 13.0); g.alpha = a }
             if s.is_windows() { on_windows(g, x, y, w, h) }
+            // Those that do not take part stand back a little.
+            if let Some(t) = tick { let v = self.knob(t, takes); if v < 0.99 { g.tile(x, y, w, h, 13.0, [0.03, 0.035, 0.045, 0.50 * (1.0 - v)]) } }
             self.hits.push((want, [x, y, w, h]));
             let v = self.knob(want, on);
-            if pen || over && !on {
+            if pen || mark || tip || over && !on {
                 // What a press here does.
                 g.tile(x, y, w, h, 13.0, [0.03, 0.035, 0.045, 0.34]);
                 g.frame(x + 1.0, y + 1.0, w - 2.0, h - 2.0, 12.0, 2.0, white(0.55 * (1.0 - v)));
-                let n = if self.going == Some(edit) { self.t("נפתח", "Opening") } else if pen { self.t("עריכה", "Edit") } else { self.t("בחירה", "Choose") };
+                let n = if self.going == Some(edit) { self.t("נפתח", "Opening") } else if pen { self.t("עריכה", "Edit") } else if tip { if takes { self.t("משתתף", "Takes part") } else { self.t("לא משתתף", "Left out") } } else if mark && f.ring.mine { if f.ring.asks == Some(s.id) { self.t("להסיר?", "Take it off?") } else { self.t("הסרה", "Take off") } } else if mark { if f.ring.new == Some(s.id) { self.t("ברשימה", "In my list") } else { self.t("לרשימה שלי", "To my list") } } else { self.t("בחירה", "Choose") };
                 let l = g.width(n, 13.0, 700) + 28.0;
-                g.bar(x + (w - l) / 2.0, y + h / 2.0 - 15.0, l, 28.0, 14.0, WHITE);
-                g.text(n, x + w / 2.0, y + h / 2.0 - 1.0, 13.0, 700, DARK, At::Mid, l);
+                // Between the signs above it and the name below it, also on a small one.
+                let top = y + (h / 2.0 - 15.0).max(35.0).min(h - 54.0);
+                g.bar(x + (w - l) / 2.0, top, l, 27.0, 13.5, WHITE);
+                g.text(n, x + w / 2.0, top + 13.5, 13.0, 700, DARK, At::Mid, l);
             }
             if over || on {
-                let n = if i == 0 { self.t(scene::WINDOWS.he, scene::WINDOWS.en) } else { self.t(s.he, s.en) };
+                let n = if pic == Pic::Own { self.t(scene::WINDOWS.he, scene::WINDOWS.en) } else { self.t(s.he, s.en) };
                 let n = if wait && on { if f.soon < 2 { self.t("עובר לשולחן העבודה", "On its way") } else { self.t("לא ירד. מנסה שוב", "Failed. Trying again") } } else { n };
                 let l = g.width(n, 11.5, 600).min(w - 26.0) + 16.0;
                 g.bar(x + (w - l) / 2.0, y + h - 25.0, l, 19.0, 9.5, [0.03, 0.035, 0.045, 0.78]);
                 g.text(n, x + w / 2.0, y + h - 15.5, 11.5, 600, INK, At::Mid, w - 24.0);
                 // The pencil: on whatever the mouse is over, and always on the chosen one.
                 let px = if self.he { x + 7.0 } else { x + w - 37.0 };
-                g.dot(px + 15.0, y + 22.0, 15.0, if pen { WHITE } else { [0.03, 0.035, 0.045, 0.78] });
-                g.icon("pencil", px + 7.5, y + 14.5, 15.0, if pen { DARK } else { INK }, false);
-                self.hits.push((edit, [px - 4.0, y, 38.0, 41.0]));
+                g.dot(px + 15.0, y + 20.0, 14.0, if pen { WHITE } else { [0.03, 0.035, 0.045, 0.78] });
+                g.icon("pencil", px + 7.5, y + 12.5, 15.0, if pen { DARK } else { INK }, false);
+                // Beside it the user's list.
+                if !s.is_windows() {
+                    let qx = px + if self.he { 32.0 } else { -32.0 };
+                    let (sure, new) = (f.ring.asks == Some(s.id), f.ring.new == Some(s.id));
+                    g.dot(qx + 15.0, y + 20.0, 14.0, if f.ring.mine && sure { hex(0xff6b5e, 1.0) } else if new { GREEN } else if mark { WHITE } else { [0.03, 0.035, 0.045, 0.78] });
+                    if !f.ring.mine && f.ring.busy == Some(s.id) { g.dot(qx + 15.0, y + 20.0, 14.0, [0.03, 0.035, 0.045, 0.9]); self.wheel(g, qx + 15.0, y + 20.0, 6.5, 1.5) }
+                    else { g.icon(if f.ring.mine { "trash-2" } else if new { "check" } else { "bookmark" }, qx + 7.5, y + 12.5, 15.0, if mark || sure || new { DARK } else { INK }, false) }
+                    self.hits.push((side, [qx - 1.0, y, 32.0, 38.0]));
+                }
+                self.hits.push((edit, [px - 4.0, y, 36.0, 38.0]));
+            }
+            if let Some(t) = tick {
+                let (cx, v) = (if self.he { x + w - 20.0 } else { x + 20.0 }, self.knob(t, takes));
+                g.dot(cx, y + 20.0, 11.5, [0.03, 0.035, 0.045, 0.62]);
+                g.frame(cx - 10.5, y + 9.5, 21.0, 21.0, 10.5, 1.8, white(if self.hover == Some(t) { 0.95 } else { 0.6 } * (1.0 - v)));
+                if v > 0.01 { g.dot(cx, y + 20.0, 11.0, fade(GREEN, v)); let a = g.alpha; g.alpha *= v; g.icon("check", cx - 7.0, y + 13.0, 14.0, DARK, false); g.alpha = a }
+                self.hits.push((t, [cx - 20.0, y, 40.0, 38.0]));
             }
             if v > 0.01 { g.frame(x + 1.0, y + 1.0, w - 2.0, h - 2.0, 12.0, 2.5, fade(SUN, v)) }
             if wait && !pen {
@@ -1587,14 +1633,70 @@ impl Pen {
                 self.spin(g, x + w / 2.0, y + h * 0.40);
             }
         }
+        if list.is_empty() {
+            // What it is for, and how something comes into it.
+            g.tile(self.l, top, self.r - self.l, 176.0, 18.0, white(0.04));
+            let x = (self.l + self.r) / 2.0;
+            g.dot(x, top + 48.0, 22.0, white(0.09));
+            g.icon("bookmark", x - 11.0, top + 37.0, 22.0, SUN, false);
+            g.text(self.t("כאן נשמרים הרקעים שסידרת", "Backgrounds you made are kept here"), x, top + 96.0, 15.0, 700, INK, At::Mid, self.r - self.l - 40.0);
+            g.text(self.t("כל אחד עם השעון, הצבעים והטקסטים שלו", "Each with its clock, colours and words"), x, top + 121.0, 13.0, 400, MUTE, At::Mid, self.r - self.l - 40.0);
+            g.text(self.t("הסימנייה על רקע, או “לרשימה שלי” בעריכה", "The bookmark on a background, or “To my list” while editing"), x, top + 143.0, 13.0, 400, MUTE, At::Mid, self.r - self.l - 40.0);
+            return top + 176.0;
+        }
         top + list.len().div_ceil(cols) as f32 * (h + 10.0) - 10.0
     }
+    /// One of a few that belong together, with its sign, `a` from the reading start. Returns where the next one begins.
+    #[allow(clippy::too_many_arguments)]
+    fn pill(&mut self, g: &mut Gfx, a: f32, y: f32, icon: &'static str, n: &str, want: Want, on: bool) -> f32 {
+        let w = g.width(n, 13.0, 600) + 46.0;
+        let (x, v) = (self.x(a, w), self.knob(want, on));
+        g.bar(x, y, w, 32.0, 16.0, white(if self.hover == Some(want) { 0.13 } else { 0.07 }));
+        if v > 0.01 { g.bar(x, y, w, 32.0, 16.0, fade(WHITE, v)) }
+        let c = if on { DARK } else { INK };
+        g.icon(icon, if self.he { x + w - 28.0 } else { x + 12.0 }, y + 8.0, 16.0, c, false);
+        g.text(n, if self.he { x + w - 34.0 } else { x + 34.0 }, y + 16.0, 13.0, 600, c, if self.he { At::Right } else { At::Left }, w);
+        self.hits.push((want, [x, y, w, 32.0]));
+        a + w + 8.0
+    }
+    /// Something to do with all of them at once, at the reading end of the same line; only its sign when `a` leaves no room. `can`: there is something to do.
+    #[allow(clippy::too_many_arguments)]
+    fn other(&mut self, g: &mut Gfx, y: f32, a: f32, icon: &'static str, n: &str, want: Want, can: bool) {
+        let (w, room) = (g.width(n, 13.0, 600) + 46.0, self.r - self.l - a);
+        let (w, over) = (if w > room { 40.0 } else { w }, self.hover == Some(want) && can);
+        let x = self.end(0.0, w);
+        g.frame(x + 0.75, y + 0.75, w - 1.5, 30.5, 15.25, 1.5, if !can { white(0.10) } else if over { SUN } else { white(0.24) });
+        if over { g.bar(x, y, w, 32.0, 16.0, fade(SUN, 0.14)) }
+        let c = if can { INK } else { MUTE };
+        g.icon(icon, if self.he { x + w - 28.0 } else { x + 12.0 }, y + 8.0, 16.0, c, false);
+        if w > 40.0 { g.text(n, if self.he { x + w - 34.0 } else { x + 34.0 }, y + 16.0, 13.0, 600, c, if self.he { At::Right } else { At::Left }, w); }
+        self.hits.push((want, [x, y, w, 32.0]));
+    }
+    /// A time that can be made shorter or longer, and beside it the next one at once.
+    fn stepper(&mut self, g: &mut Gfx, y: f32, n: &str, now: u16) {
+        const WIDE: f32 = 178.0;
+        let (x, h) = (self.end(12.0, WIDE), ROW - 20.0);
+        g.bar(x, y + 10.0, WIDE, h, h / 2.0, white(0.09));
+        g.text(n, x + WIDE / 2.0, y + ROW / 2.0, 14.0, 600, INK, At::Mid, WIDE - 76.0);
+        for (longer, icon) in [(false, "minus"), (true, "plus")] {
+            let (want, can) = (Want::Sooner(longer), noon::cycle::step(now, longer) != now);
+            let left = longer == self.he;
+            let cx = if left { x + 20.0 } else { x + WIDE - 20.0 };
+            if can { g.dot(cx, y + ROW / 2.0, 14.0, white(if self.hover == Some(want) { 0.24 } else { 0.12 })); self.hits.push((want, [cx - 20.0, y + 8.0, 40.0, ROW - 16.0])) }
+            g.icon(icon, cx - 7.0, y + ROW / 2.0 - 7.0, 14.0, if can { INK } else { white(0.25) }, false);
+        }
+        let (want, cx) = (Want::Next, self.end(12.0 + WIDE + 10.0, 36.0) + 18.0);
+        g.dot(cx, y + ROW / 2.0, 18.0, white(if self.hover == Some(want) { 0.20 } else { 0.09 }));
+        g.icon(if self.he { "skip-back" } else { "skip-forward" }, cx - 7.5, y + ROW / 2.0 - 7.5, 15.0, INK, false);
+        self.hits.push((want, [cx - 20.0, y + 8.0, 40.0, ROW - 16.0]));
+    }
     /// Something is on its way: eight dots, one after the other.
-    fn spin(&mut self, g: &Gfx, x: f32, y: f32) {
+    fn spin(&mut self, g: &Gfx, x: f32, y: f32) { self.wheel(g, x, y, 9.5, 2.0) }
+    fn wheel(&mut self, g: &Gfx, x: f32, y: f32, r: f32, dot: f32) {
         let turn = (self.now * 1.1).fract() as f32 * 8.0;
         for i in 0..8 {
             let (s, c) = (i as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
-            g.dot(x + 9.5 * s, y - 9.5 * c, 2.0, white(0.20 + 0.80 * (1.0 - (turn - i as f32).rem_euclid(8.0) / 8.0).powi(2)));
+            g.dot(x + r * s, y - r * c, dot, white(0.20 + 0.80 * (1.0 - (turn - i as f32).rem_euclid(8.0) / 8.0).powi(2)));
         }
         self.busy = true;
     }
@@ -1708,8 +1810,6 @@ pub const DESK: usize = 16;
 pub const WALL: usize = 17;
 /// The page of the clock on the whole screen.
 const IDLE: usize = 18;
-/// Where the backgrounds on it begin.
-const SHELF: f32 = 118.0;
 const PICTURE: f32 = 86.0;
 /// The large window: how wide the list of pages is, and how much lower the open one begins.
 const RAIL: f32 = 252.0;
@@ -1755,22 +1855,42 @@ pub fn shots(dir: &str, s: f32) -> Result<()> {
     let outs = [g.target(sizes[0].0, sizes[0].1)?, g.target(sizes[1].0, sizes[1].1)?];
     let word = g.bitmap(&g.dev.pics.decode(include_bytes!("../assets/word.png"), 400)?)?;
     let dawn = g.dev.pics.decode(&picture::small("dawn"), (220.0 * s) as u32).and_then(|p| g.bitmap(&p)).ok();
-    let list = easel::list(&scene::WINDOWS);
+    let list = easel::list(&scene::WINDOWS, false);
     let all: Vec<_> = list.iter().map(|k| picture::thumb(&g.dev.pics, k, (160.0 * s) as u32).and_then(|p| g.bitmap(&p).ok()).map_or(Small::Bad, |b| Small::Here(b, 160.0, 1.0))).collect();
+    // The user's own list, as somebody might have filled it.
+    let mut kept = vec![];
+    for (i, id) in ["night", "sea", "dawn", "palms", "town"].into_iter().enumerate() {
+        let s = scene::copy(990 + i as u32, scene::Of::Ours(scene::scene(id).unwrap()));
+        let (mut look, mut doc) = (s.look(), s.desk());
+        if let Some(k) = s.skies.get(i % 3) { look = s.under(&look, k) }
+        if let Some(e) = doc.get_mut(0) { e.font = ["poster", "tech", "bella", "neon", "wide"][i]; if let Some(a) = &mut e.at { a.0 += [0.0, -0.06, 0.05, 0.0, 0.04][i] } }
+        if i % 2 == 0 { let t = doc.add_text("בוקר טוב"); if let Some(e) = doc.get_mut(t) { e.at = Some((0.5, 0.80, 0.06)) } }
+        kept.push((s, picture::portrait(s, &look, &doc, true).ok().and_then(|p| g.bitmap(&p).ok()).map_or(Small::Bad, |b| Small::Here(b, 160.0, 1.0))));
+    }
+    let (kept, theirs): (Vec<_>, Vec<_>) = kept.into_iter().unzip();
     // How far the lines of each page stand below their old place, for the checks that press on them.
     let mut lower = String::new();
     for he in [true, false] {
         for page in 0..PAGES {
             let set = Settings { preset: 1, preset_desk: he, rtl: he, wall: he, prompt: he, pic: Pic::Scene("dune"), last: "dune", ..Default::default() };
-            let f = Facts { screens: if he { vec![(0, "המסך הראשי".into(), "Main screen".into()), (7, "המסך משמאל".into(), "Left screen".into())] } else { vec![] }, aimed: 0, there: Some(Pic::Scene("dune")), coming: false, every: false, counted: he, spent: true, sure: !he, saved: false, cells: [false, true, true, true, true, true, false, false], deep: None, set, soon: 0, startup: Some(true), updates: true, ready: None, rest: Some(9_437_184), games: noon::games::Notes { last: Some(("hades2".into(), true)), took: Some(1_300_000), ..Default::default() }, now: 52 << 20, free: true, mic_free: true, clips_free: true, access: 1, task_free: true, keys_free: [true; 4], sets: sample(he), cals: vec![("עבודה".into(), 0x6aa8ff, 29_698_242, false), ("Family".into(), 0xff9a62, 29_698_100, true)], why: None, place: (page != DAY || he).then(|| "חיפה".into()), dim: false, places: (!he).then(|| vec![("Haifa".into(), "Haifa District, Israel".into()), ("Haifa".into(), "Tyre, Lebanon".into())]), searching: false, writers: ["WhatsApp", "Outlook", "Chrome", "Discord", "Telegram Desktop", "Microsoft Teams", "Slack", "Spotify"].iter().enumerate().map(|(i, n)| (n.to_string(), i != 7)).collect() };
-            let (high, (w, h), out) = if stage::has(page) { (1260.0, sizes[1], &outs[1]) } else { (H, sizes[0], &outs[0]) };
+            let mut f = Facts { ring: Ring::default(), screens: if he { vec![(0, "המסך הראשי".into(), "Main screen".into()), (7, "המסך משמאל".into(), "Left screen".into())] } else { vec![] }, aimed: 0, there: Some(Pic::Scene("dune")), coming: false, every: false, counted: he, spent: true, sure: !he, saved: false, cells: [false, true, true, true, true, true, false, false], deep: None, set, soon: 0, startup: Some(true), updates: true, ready: None, rest: Some(9_437_184), games: noon::games::Notes { last: Some(("hades2".into(), true)), took: Some(1_300_000), ..Default::default() }, now: 52 << 20, free: true, mic_free: true, clips_free: true, access: 1, task_free: true, keys_free: [true; 4], sets: sample(he), cals: vec![("עבודה".into(), 0x6aa8ff, 29_698_242, false), ("Family".into(), 0xff9a62, 29_698_100, true)], why: None, place: (page != DAY || he).then(|| "חיפה".into()), dim: false, places: (!he).then(|| vec![("Haifa".into(), "Haifa District, Israel".into()), ("Haifa".into(), "Tyre, Lebanon".into())]), searching: false, writers: ["WhatsApp", "Outlook", "Chrome", "Discord", "Telegram Desktop", "Microsoft Teams", "Slack", "Spotify"].iter().enumerate().map(|(i, n)| (n.to_string(), i != 7)).collect() };
+            let (high, (w, h), out) = if stage::has(page) || page == DESK { (1260.0, sizes[1], &outs[1]) } else { (H, sizes[0], &outs[0]) };
             g.rtl = he;
             let mut stage = Stage::default();
             // Every picture of the island that belongs to it.
-            for n in 0..if page == 7 { stage::ALERTS.len() } else { stage::looks(page, &f, 0).len().max(1) } {
+            for n in 0..if page == 7 { stage::ALERTS.len() } else if page == DESK { 4 } else { stage::looks(page, &f, 0).len().max(1) } {
+            // The backgrounds as they come, then with some that take turns, then the user's own list, at first with nothing in it.
+            let (mut all, mut list) = (&all, &list);
+            let none = (vec![], vec![]);
+            if page == DESK && n > 0 {
+                f.set = Settings { cycle: true, every: [30, 90, 1440][n - 1], only: n > 1, ..f.set };
+                f.ring = Ring { mine: n > 1, next: if he { "הבא ב־\u{200e}11:42" } else { "Next at 11:42" }.into(), many: [47, 0, 4][n - 1], new: Some("dawn").filter(|_| n == 1), asks: Some(kept[0].id).filter(|_| n == 3), ..Default::default() };
+                for i in ["dolomites", "lake", "peaks", kept[2].id] { f.ring.cycle.turn(i) }
+                (all, list) = if n == 2 { (&none.0, &none.1) } else if n == 3 { for k in &kept { scene::keep(k) } (&theirs, &kept) } else { (all, list) };
+            }
             let looks = stage::looks(page, &f, n);
             let nth = n.min(looks.len().saturating_sub(1));
-            let mut p = Pen { now: 0.0, going: None, he, l: 0.0, r: 0.0, hover: if page == DESK { Some(if he { Want::Pic(Pic::Scene("night")) } else { Want::Edit(Pic::Scene("night")) }) } else { (page == PRESETS).then_some(Want::Preset(3)) }, down: None, hits: vec![], knobs: vec![], k: 1.0, busy: false, first: true, city: Field::default(), typing: !he, line: Field { text: if he { "" } else { "NOON-7K3F-9Q" }.into(), at: if he { 0 } else { 12 }, from: 0, lines: false }, into: Some(if he { Want::Rename(2) } else { Want::CodeLine }), lifted: (page == 3 && !he).then_some(Want::Lift(4)), at: (430.0, 130.0), fixed: false, name: "" };
+            let mut p = Pen { now: 0.0, going: None, he, l: 0.0, r: 0.0, hover: if page == DESK { Some(if he { Want::Pic(Pic::Scene("night")) } else { Want::Edit(Pic::Scene("night")) }).map(|w| match n { 1 if he => Want::Keep(Pic::Scene("dawn")), 1 => Want::Tick(Pic::Scene("lake")), 3 => Want::Unkeep(Pic::Scene(kept[0].id)), _ => w }) } else { (page == PRESETS).then_some(Want::Preset(3)) }, down: None, hits: vec![], knobs: vec![], k: 1.0, busy: false, first: true, city: Field::default(), typing: !he, line: Field { text: if he { "" } else { "NOON-7K3F-9Q" }.into(), at: if he { 0 } else { 12 }, from: 0, lines: false }, into: Some(if he { Want::Rename(2) } else { Want::CodeLine }), lifted: (page == 3 && !he).then_some(Want::Lift(4)), at: (430.0, 130.0), fixed: false, name: "" };
             let (l, r) = if he { (26.0, W - SIDE - 18.0) } else { (SIDE + 18.0, W - 26.0) };
             let room = stage::Room { x: l, y: UNDER + 2.0, w: r - l, h: if looks.is_empty() { 0.0 } else { stage::high(page, r - l, false, &looks) }, s, big: false };
             if he && n == 0 { lower += &format!("{page} {}\n", if looks.is_empty() { 0.0 } else { room.h + stage::UNDER }) }

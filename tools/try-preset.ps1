@@ -44,7 +44,7 @@ Settings 'presets'; Start-Sleep 2; Shot 'k-left'; Pref 122 104; Await 'Saved aft
 
 # The desktop too: another background, another clock and the widgets. What was there before belongs to the other one.
 Pref 63 248; if (!(Has 'preset-desk on')) { $bad += 'the switch of the desktop does nothing' }
-Page 'desktop'; Pref 105 262; if (!(Chosen 'night')) { $bad += 'the background was not chosen' }; Page 'widgets'; Pref 63 106; Page 'presets'; Shot 'k-desk'; Pref 71 104; Start-Sleep 1
+Page 'desktop'; Pref 105 303; if (!(Chosen 'night')) { $bad += 'the background was not chosen' }; Page 'widgets'; Pref 63 106; Page 'presets'; Shot 'k-desk'; Pref 71 104; Start-Sleep 1
 if ((Kept 'work') -notcontains 'picture night' -or (Kept 'work') -notcontains 'widgets on') { $bad += 'the desktop was not kept' }
 Pref 444 130; if (!(Has 'preset 1' 'picture dawn' 'widgets off') -or (Widgets)) { $bad += 'the desktop did not come back' }; Leave; Start-Sleep 5; Shot 'k-desk-home'
 $cpu = (Get-Process -Id $run.Id).CPU; Keys 0x11, 0x12, 0x50; Await 'The other desktop after' 3 { (Has 'preset 2' 'picture night' 'widgets on') -and (Widgets) }; Start-Sleep 5; Shot 'k-desk-work'; Note 'Processor for it' ('{0:N2} s' -f ((Get-Process -Id $run.Id).CPU - $cpu))

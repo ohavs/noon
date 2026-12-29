@@ -1,8 +1,8 @@
 //! Backgrounds as files: the photo, fetched once when it is chosen, and the finished picture the desktop is drawn from.
 //! The finished one lies on the disk and is read a few rows at a time, so a background takes no memory while it is shown.
 use crate::app::{folder, keep, log};
-use crate::desk::wallpaper;
-use crate::gfx::{Pics, Pixels};
+use crate::desk::{Plan, clock_x, wallpaper};
+use crate::gfx::{Need, Pics, Pixels, Type};
 use crate::update;
 use crate::own;
 use noon::front::Cutter;
@@ -12,6 +12,7 @@ use std::borrow::Cow;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use windows::Win32::Graphics::Gdi::{COLOR_BACKGROUND, GetSysColor};
@@ -30,7 +31,8 @@ pub fn small(id: &str) -> Cow<'static, [u8]> { SMALL.iter().find(|s| s.0 == id).
 /// The picture that is always there, without a clock in it.
 pub fn bare() -> &'static [u8] { first(HERE[0].1).unwrap_or(SMALL[0].1) }
 /// A background to choose from, about this wide. Of the user's own wallpaper there is only what Windows shows now.
-pub fn thumb(p: &Pics, s: &Scene, w: u32) -> Option<Pixels> { if s.is_windows() { p.decode_file(&wallpaper(), w).ok() } else { p.decode(&small(s.id), w).ok() } }
+/// One from the user's list has a picture of its own, with everything on it; until that is there, the one of what it is made of.
+pub fn thumb(p: &Pics, s: &Scene, w: u32) -> Option<Pixels> { if s.is_windows() { p.decode_file(&wallpaper(), w).ok() } else { own::small(s.id).and_then(|b| p.decode(&b, w).ok()).or_else(|| p.decode(&small(s.photo()), w).ok()) } }
 
 /// Small pictures of backgrounds, made aside: who asks for one goes on, and gets it when it is there. They are at work only as long as somebody holds this.
 pub struct Smalls { ask: Sender<(&'static Scene, u32)>, got: Receiver<(&'static str, Option<Pixels>)> }
@@ -156,7 +158,7 @@ fn read_raw(p: &Pics, s: &Scene, l: &Look, c: &Cut, edit: bool) -> Told<Raw> {
     if s.paint != Paint::Photo { return Ok(Raw { pic, photo: None, moon, own: None, day: vec![] }) }
     // Of three photos that differ only in their light no more than two are needed at once, unless one goes through the whole day.
     let (one, two, t) = scene::between(l.day);
-    let id = if s.hours() { scene::DAY[if t < 1.0 { one } else { two }] } else { s.id };
+    let id = if s.hours() { scene::DAY[if t < 1.0 { one } else { two }] } else { s.photo() };
     let (b, at) = pack(id)?;
     let part = |i: usize| &b[at[i]..at[i + 1]];
     p.part(part(0), (c.whole.2, c.whole.3), (c.whole.0, c.whole.1, c.size.0, c.size.1), false, &mut pic).map_err(said)?;
@@ -197,12 +199,30 @@ pub fn apart(p: &Pics, s: &'static Scene, look: &Look, clock_x: f32, w: u32) -> 
     Ok((r.pic, over, c))
 }
 
+/// The small picture of one from the user's list: as it was made, with everything that is written on it.
+pub fn portrait(s: &'static Scene, look: &Look, doc: &Desk, he: bool) -> Told<Pixels> {
+    fetch(s)?;
+    let look = &if s.hours() { Look { day: crate::day::light(he, None), ..*look } } else { *look };
+    let pics = Pics::new().map_err(said)?;
+    let c = Cut::all(640);
+    let (w, h) = c.full();
+    let mut r = raw(&pics, s, look, &c, false)?;
+    let mut over = vec![0; r.pic.len()];
+    Bake::new(s, look, r.photo.as_ref(), Some(&r.moon), (w, h), c.window(), clock_x(doc), true).draw(0, &mut r.pic, &mut over, false);
+    let doc = s.worn(look, doc);
+    let ty = Type::new(Need::Only(&Plan::fonts(&doc))).map_err(said)?;
+    let n = crate::services::now();
+    let plan = Plan { ty: Rc::new(ty), doc, frame: Cut::frame(s, (w as f32, h as f32)), summit: scene::summit(&over, w), he, unit: w as f32 / 1920.0, time: (10, 42), date: noon::dates::Date { y: n.y, m: n.mo as u32, d: n.d as u32 }, tone: (scene::grade(look), s.alpha()), home: s.desk(), tint: None };
+    plan.write(&mut r.pic, &over).map_err(said)?;
+    Ok(Pixels { w: w as u32, h: h as u32, data: r.pic })
+}
+
 // ---------- the finished picture ----------
 const HEAD: usize = 1024;
 /// One for each screen with a background of ours; the main one is 0.
 fn file(on: u32) -> PathBuf { folder().join(if on == 0 { "picture.bin".into() } else { format!("picture-{on:08x}.bin") }) }
 /// Says exactly which picture is meant. The same words, the same picture.
-pub fn key(s: &Scene, look: &Look, c: &Cut, clock_x: f32) -> String { format!("{} {}{} {:?} {:?} {} {}", s.id, look.write().trim(), if s.hours() { format!(" {:.3}", look.day) } else { String::new() }, c.whole, c.size, s.moon_first(look, clock_x), listed(s.id).map_or("", |l| &l.1[..16])) }
+pub fn key(s: &Scene, look: &Look, c: &Cut, clock_x: f32) -> String { format!("{} {}{} {:?} {:?} {} {}", s.id, look.write().trim(), if s.hours() { format!(" {:.3}", look.day) } else { String::new() }, c.whole, c.size, s.moon_first(look, clock_x), listed(s.photo()).map_or("", |l| &l.1[..16])) }
 fn make(s: &'static Scene, look: &Look, c: &Cut, clock_x: f32, on: u32) -> Told<()> {
     let t0 = std::time::Instant::now();
     let mut r = raw(&Pics::new().map_err(said)?, s, look, c, false)?;
@@ -256,7 +276,7 @@ impl Ready {
 pub fn forget(on: u32) { let _ = std::fs::remove_file(file(on)); }
 
 // ---------- work that takes a moment ----------
-fn aside<T: Send + 'static>(f: impl FnOnce() -> Told<T> + Send + 'static) -> Receiver<Told<T>> {
+pub fn aside<T: Send + 'static>(f: impl FnOnce() -> Told<T> + Send + 'static) -> Receiver<Told<T>> {
     let (tx, rx) = channel();
     std::thread::spawn(move || {
         let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
@@ -289,7 +309,7 @@ pub fn write(s: &Scene, l: &Look, d: &Desk) { let _ = std::fs::create_dir_all(fo
 /// Everything this made, for the removal.
 pub fn remove(p: &std::path::Path) {
     for f in std::fs::read_dir(p).into_iter().flatten().flatten() { let n = f.file_name(); let n = n.to_string_lossy(); if n.starts_with("picture") && (n.ends_with(".bin") || n.ends_with(".new")) { let _ = std::fs::remove_file(f.path()); } }
-    let _ = std::fs::remove_file(p.join("screens.txt"));
+    for f in ["screens.txt", "screens.new", "changes.txt", "changes.new"] { let _ = std::fs::remove_file(p.join(f)); }
     for s in noon::scene::SCENES { for (d, e) in [("desks", "txt"), ("desks", "new"), ("pictures", "pack"), ("pictures", "new")] { let _ = std::fs::remove_file(p.join(d).join(format!("{}.{e}", s.id))); } }
     own::remove(p);
     for d in ["desks", "pictures"] { let _ = std::fs::remove_dir(p.join(d)); }

@@ -52,7 +52,7 @@ extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
 fn touched() { if !SEEN.replace(true) { win::note(Ev::Awake) } }
 
 /// How long nobody has touched the computer, in seconds, and when that was.
-fn alone() -> (f64, u32) {
+pub fn alone() -> (f64, u32) {
     let mut i = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
     if !unsafe { GetLastInputInfo(&mut i) }.as_bool() { return (0.0, 0) }
     (unsafe { GetTickCount() }.wrapping_sub(i.dwTime) as f64 / 1000.0, i.dwTime)
