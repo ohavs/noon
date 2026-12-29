@@ -75,7 +75,7 @@ tools/pack.sh                                 # Noon.exe, latest.txt and the zip
 | `src/desk.rs` | the layer behind the desktop icons |
 | `src/scene.rs`, `scene/art.rs` | the 50 backgrounds: what can change in each, inside which limits, and their drawing; the painted ones |
 | `src/picture.rs`, `easel.rs` | fetching a background and finishing it for this screen; the window that edits it |
-| `src/cycle.rs`, `round.rs`, `own.rs` | when the next background comes and which; the list of kept ones; pictures of the user's own |
+| `src/cycle.rs`, `round.rs` | when the next background comes and which; the list of kept ones |
 | `src/raster.rs` | shapes to pixels without a graphics card, for the line and the clock at rest |
 | `src/prefs.rs` | the settings window |
 | `src/preset.rs`, `sets.rs` | what belongs to a preset, and the code that brings one to another computer; keeping them |
